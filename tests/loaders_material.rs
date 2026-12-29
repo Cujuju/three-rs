@@ -64,6 +64,10 @@ fn standard_and_physical_share_handles_and_match_from_json() {
         ("physical", MaterialKind::Physical),
     ] {
         let row = &data[name];
+        let mut input = row["input"].clone();
+        input["envMap"] = json!("shared");
+        let parsed = loader.parse(&input).unwrap().material;
+        assert_eq!(parsed.equirect_env_map.unwrap().id(), shared.id());
         let m = loader.parse(&row["input"]).unwrap().material;
         assert_eq!(m.kind, kind);
         assert_eq!(

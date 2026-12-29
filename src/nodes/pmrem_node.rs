@@ -13,7 +13,8 @@
 //! generated texture and `maxLod` reaching the shader through the uniforms the
 //! node owns.
 //!
-//! The port keeps the *shape* and moves the *trigger*: the state lives on a
+//! Raw PBR material maps are updated by the renderer in `renderer/pmrem_cache.rs`.
+//! For explicit environments the state lives on a
 //! [`PmremEnvironment`], which the application updates through
 //! [`PmremEnvironment::update`] before it renders. The reason is that a node
 //! in this port is an immutable `Rc` graph with no back-reference to the
@@ -116,9 +117,8 @@ impl PmremEnvironment {
     /// `PMREMNode.updateBefore( frame )` — build the PMREM if it is not there
     /// yet.
     ///
-    /// Idempotent: three re-runs only when `texture.pmremVersion` moves, and
-    /// this port's environments are immutable once loaded, so the second call
-    /// is a no-op.
+    /// Explicit environments are snapshots. Use a raw material map for
+    /// automatic refresh on `set_needs_pmrem_update()`.
     pub fn update(&mut self, renderer: &mut Renderer) -> Result<(), crate::error::Error> {
         if self.built {
             return Ok(());

@@ -365,7 +365,8 @@ Loud:
 
 | Field | On | Why |
 |---|---|---|
-| `env_map` | anything but Basic, Phong and Lambert | Those three wrap it in `BasicEnvironmentNode`; a PBR material takes a PMREM through `pmrem_env` (or `scene.environment`) rather than a raw cube, and Toon has no environment in three either. |
+| `env_map` | Toon, Normal, line, points, sprite and shadow kinds | Basic, Phong and Lambert sample a cube directly. Standard and Physical prefilter it. |
+| `equirect_env_map` | Same as `env_map`, plus Basic, Phong and Lambert | Standard and Physical prefilter a 2D longitude/latitude texture. |
 | `pmrem_env` | anything but Standard / Physical | Only `PhysicalLightingModel` reads a PMREM. |
 | `backdrop_node` | Normal | `MeshNormalNodeMaterial`'s flow packs the normal straight into the output, with no lighting step for the blend to sit in. |
 

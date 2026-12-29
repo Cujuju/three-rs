@@ -43,7 +43,7 @@ impl MaterialLoader {
         Self::default()
     }
 
-    /// Replace the UUID dictionary. Use Cube for envMap and Texture2D elsewhere.
+    /// Replace the UUID dictionary. PBR envMap accepts Cube or equirectangular Texture2D.
     pub fn set_textures(mut self, textures: HashMap<String, TextureSource>) -> Self {
         self.textures = textures;
         self

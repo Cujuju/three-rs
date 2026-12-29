@@ -128,12 +128,14 @@ fn assert_no_rebuild(renderer: &Renderer, label: &str) {
 
 #[test]
 fn standard_material_env_map_intensity_and_rotation_are_uniforms_and_isolated_from_scene() {
+    check_standard_environment(true);
+    check_standard_environment(false);
+}
+
+fn check_standard_environment(raw: bool) {
     let _gpu = gpu();
     let mut renderer = renderer();
     let mut camera = camera();
-
-    let mut material_env = PmremEnvironment::new(&directional_cube());
-    material_env.update(&mut renderer).unwrap();
 
     let mut scene_env = PmremEnvironment::new(&solid_cube([64, 0, 64, 255]));
     scene_env.update(&mut renderer).unwrap();
@@ -141,7 +143,13 @@ fn standard_material_env_map_intensity_and_rotation_are_uniforms_and_isolated_fr
     // Smooth metallic front-facing quad: reflection vector is (0, 0, +1),
     // diffuse contribution is 0, Fresnel F0 = 1 -> output is radiance * intensity.
     let mut mat = MeshStandardNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 0.0, 1.0);
-    mat.pmrem_env = Some(material_env.handle());
+    if raw {
+        mat.env_map = Some(directional_cube());
+    } else {
+        let mut material_env = PmremEnvironment::new(&directional_cube());
+        material_env.update(&mut renderer).unwrap();
+        mat.pmrem_env = Some(material_env.handle());
+    }
     let mesh = Mesh::new(Rc::new(plane_geometry(2.0, 2.0, 1, 1)), mat);
 
     let mut scene = Scene::new();
@@ -455,4 +463,167 @@ fn quad_mesh_material_uses_its_own_env_map_rotation() {
     assert_rgb_near(identity, [0, 0, s1], TOL, "quad, no rotation (blue)");
     assert_rgb_near(quarter_turn, [s1, 0, 0], TOL, "quad, +pi/2 Y (red)");
     assert_rgb_near(opposite_turn, [0, s1, 0], TOL, "quad, -pi/2 Y (green)");
+}
+
+#[test]
+fn raw_environment_lifetime_follows_source_and_renderer() {
+    use three_rs::textures::Texture;
+    let _gpu = gpu();
+    let mut first = renderer();
+    let mut camera = camera();
+    let scene = Scene::new();
+    let geometry = Rc::new(plane_geometry(2.0, 2.0, 1, 1));
+    let pixels = |rgba: [u8; 4]| rgba.repeat((W * H) as usize);
+    let map = Texture::data_rgba8(W, H, pixels([64, 0, 0, 255]));
+    let white = Color::new(1.0, 1.0, 1.0);
+    let mut standard = MeshStandardNodeMaterial::standard(white, 0.0, 1.0);
+    standard.equirect_env_map = Some(map.clone());
+    let mesh = Mesh::new(geometry.clone(), standard);
+    scene.add(&mesh);
+    first.compile(&scene, &mut camera);
+    let filter_calls = first.info().render.calls;
+    assert!(filter_calls > 0, "compile must prefilter the environment");
+    let empty = Scene::new();
+    first.render(&empty, &mut camera);
+    first.render(&scene, &mut camera);
+    let compiled = first.info().render.calls;
+    let value = linear_to_srgb_u8(64.0 / 255.0);
+    const TOL: u8 = 4;
+    assert_rgb_near(center_rgb(&mut first), [value, 0, 0], TOL, "first draw");
+    first.render(&scene, &mut camera);
+    let warm = first.info().render.calls;
+    assert_eq!(compiled, warm, "the first draw reuses the compiled PMREM");
+    let cold = warm + filter_calls;
+
+    map.set_data(pixels([0, 64, 0, 255]));
+    first.render(&scene, &mut camera);
+    assert_eq!(first.info().render.calls, warm);
+    assert_rgb_near(
+        center_rgb(&mut first),
+        [value, 0, 0],
+        TOL,
+        "ordinary update",
+    );
+
+    let mut physical = MeshStandardNodeMaterial::physical(white, 0.0, 1.0);
+    physical.equirect_env_map = Some(map.clone());
+    let other = Mesh::new(geometry, physical);
+    scene.remove(&mesh).add(&other);
+    first.render(&scene, &mut camera);
+    assert_eq!(first.info().render.calls, warm, "shared across materials");
+    assert_rgb_near(center_rgb(&mut first), [value, 0, 0], TOL, "shared");
+
+    let mut second = renderer();
+    second.render(&scene, &mut camera);
+    assert_eq!(second.info().render.calls, cold);
+    assert_rgb_near(
+        center_rgb(&mut second),
+        [0, value, 0],
+        TOL,
+        "second renderer",
+    );
+
+    scene.remove(&other).add(&mesh);
+    map.set_needs_pmrem_update();
+    first.render(&scene, &mut camera);
+    assert_eq!(first.info().render.calls, cold);
+    assert_rgb_near(center_rgb(&mut first), [0, value, 0], TOL, "regenerated");
+    first.render(&scene, &mut camera);
+    assert_eq!(first.info().render.calls, warm);
+
+    map.clone().dispose();
+    for renderer in [&mut first, &mut second] {
+        renderer.render(&scene, &mut camera);
+        assert_eq!(renderer.info().render.calls, cold, "disposed source");
+    }
+    drop(second);
+    // Allow both builder states and unnamed programs their four-frame grace.
+    const GRACE: usize = 4;
+    const SHARED_DFG_LUT: usize = 1;
+    const SOURCE_SCRATCH_AND_PMREM: usize = 3;
+    for _ in 0..=2 * (GRACE + 1) {
+        first.render(&scene, &mut camera);
+    }
+    assert_eq!(
+        first.info().memory.textures,
+        SHARED_DFG_LUT + SOURCE_SCRATCH_AND_PMREM
+    );
+    drop((scene, mesh, other, map));
+    for _ in 0..=2 * (GRACE + 1) {
+        first.render(&empty, &mut camera);
+    }
+    assert_eq!(first.info().memory.textures, SHARED_DFG_LUT);
+}
+
+#[test]
+fn cube_camera_refreshes_the_material_pmrem_after_capture() {
+    use three_rs::{textures::TextureType, CubeCamera, CubeRenderTarget};
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let mut camera = camera();
+    let target = CubeRenderTarget::new(16, TextureType::HalfFloat).unwrap();
+    let mut material = MeshStandardNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 0.0, 1.0);
+    material.env_map = Some(target.texture.clone());
+    let mesh = Mesh::new(Rc::new(plane_geometry(2.0, 2.0, 1, 1)), material);
+    let scene = Scene::new();
+    scene.add(&mesh);
+
+    let mut capture = Scene::new();
+    let mut cube = CubeCamera::new(0.1, 10.0, target);
+    for (background, expected) in [(0xff0000, [255, 0, 0]), (0x0000ff, [0, 0, 255])] {
+        capture.set_background(Color::from_hex(background));
+        cube.update(&mut renderer, &mut capture);
+        renderer.render(&scene, &mut camera);
+        assert_rgb_near(center_rgb(&mut renderer), expected, 4, "captured cube");
+    }
+
+    // Offscreen renders never advance the screen-frame eviction clock.
+    renderer.set_render_target(Some(three_rs::RenderTarget::new(W, H)));
+    let mut refresh = || {
+        cube.update(&mut renderer, &mut capture);
+        renderer.render(&scene, &mut camera);
+        renderer.info().memory.textures
+    };
+    let resident = refresh();
+    assert_eq!(refresh(), resident);
+    assert_no_rebuild(&renderer, "offscreen PMREM refresh");
+}
+
+#[test]
+fn unready_cube_masks_scene_and_filtered_cube_skips_generation() {
+    let _gpu = gpu();
+    let mut renderer = renderer();
+    let mut camera = camera();
+    let mut scene = Scene::new();
+    let mut env = PmremEnvironment::new(&directional_cube());
+    env.update(&mut renderer).unwrap();
+    scene.environment = Some(env.handle());
+    scene.environment_intensity = 0.5;
+
+    let mut mat = MeshStandardNodeMaterial::standard(Color::new(1.0, 1.0, 1.0), 0.0, 1.0);
+    mat.env_map = Some(CubeTexture::new(Vec::new()));
+    let mesh = Mesh::new(Rc::new(plane_geometry(2.0, 2.0, 1, 1)), mat);
+    scene.add(&mesh);
+    renderer.render(&scene, &mut camera);
+    let calls = renderer.info().render.calls;
+    assert_eq!(center_rgb(&mut renderer), [0, 0, 0]);
+
+    mesh.borrow_mut().payload.material_mut().unwrap().env_map = Some(env.texture().clone());
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().render.calls, calls);
+    assert_rgb_near(
+        center_rgb(&mut renderer),
+        [0, 0, linear_to_srgb_u8(64.0 / 255.0)],
+        4,
+        "prefiltered material map",
+    );
+
+    mesh.borrow_mut().payload.material_mut().unwrap().env_map = None;
+    renderer.render(&scene, &mut camera);
+    assert_rgb_near(
+        center_rgb(&mut renderer),
+        [0, 0, linear_to_srgb_u8(32.0 / 255.0)],
+        4,
+        "restored scene",
+    );
 }

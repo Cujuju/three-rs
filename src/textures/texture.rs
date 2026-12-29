@@ -88,6 +88,7 @@ pub type Mipmap = Image;
 
 /// The state behind a [`Texture`] handle.
 pub struct TextureInner {
+    pub(crate) pmrem: super::PmremState,
     /// `texture.image.width`.
     pub width: u32,
     /// `texture.image.height`.
@@ -242,12 +243,21 @@ impl std::fmt::Debug for Texture {
 }
 
 impl Texture {
-    /// `texture.dispose()` — drops this handle, and nothing more: a texture
-    /// handle is an `Rc`, so the renderer frees the GPU side once every handle
-    /// is gone, at the top of the next render (`docs/scene-graph.md`,
-    /// "Identity and eviction"). Dropping the handle does the same; this
-    /// exists so three.js code ports line for line.
-    pub fn dispose(self) {}
+    /// Invalidate derived PMREMs in every renderer. The underlying upload
+    /// follows the usual last-handle lifetime.
+    pub fn dispose(self) {
+        self.0.borrow_mut().pmrem.owner.take();
+    }
+
+    /// `texture.needsPMREMUpdate = true`. Independent of ordinary uploads.
+    pub fn set_needs_pmrem_update(&self) {
+        self.0.borrow_mut().pmrem.version += 1;
+    }
+
+    /// `Texture.pmremVersion`, shared by all handles to this texture.
+    pub fn pmrem_version(&self) -> u32 {
+        self.0.borrow().pmrem.version
+    }
 
     /// `new Texture()` defaults: `ClampToEdgeWrapping`, `LinearFilter`,
     /// `LinearMipmapLinearFilter`, `RGBAFormat`, `UnsignedByteType`,
@@ -255,6 +265,7 @@ impl Texture {
     pub fn new(width: u32, height: u32, data: Option<Vec<u8>>) -> Self {
         Self(
             Rc::new(RefCell::new(TextureInner {
+                pmrem: Default::default(),
                 width,
                 height,
                 data,
@@ -707,6 +718,7 @@ impl Texture {
         let content_id = inner.content_id;
         Self(
             Rc::new(RefCell::new(TextureInner {
+                pmrem: Default::default(),
                 width: inner.width,
                 height: inner.height,
                 data: inner.data.clone(),

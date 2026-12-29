@@ -75,6 +75,8 @@ impl Image {
 /// The state behind a [`CubeTexture`] handle.
 #[derive(Debug)]
 pub struct CubeTextureInner {
+    pub(crate) is_pmrem: bool,
+    pub(crate) pmrem: super::PmremState,
     /// `CubeTexture.images`, in the order px, nx, py, ny, pz, nz.
     pub images: Vec<Image>,
     /// `texture.mapping`.
@@ -121,12 +123,21 @@ impl std::fmt::Debug for CubeTexture {
 }
 
 impl CubeTexture {
-    /// `cubeTexture.dispose()` — drops this handle, and nothing more: a texture
-    /// handle is an `Rc`, so the renderer frees the GPU side once every handle
-    /// is gone, at the top of the next render (`docs/scene-graph.md`,
-    /// "Identity and eviction"). Dropping the handle does the same; this
-    /// exists so three.js code ports line for line.
-    pub fn dispose(self) {}
+    /// Invalidate derived PMREMs in every renderer. The underlying upload
+    /// follows the usual last-handle lifetime.
+    pub fn dispose(self) {
+        self.0.borrow_mut().pmrem.owner.take();
+    }
+
+    /// `texture.needsPMREMUpdate = true`. Independent of ordinary uploads.
+    pub fn set_needs_pmrem_update(&self) {
+        self.0.borrow_mut().pmrem.version += 1;
+    }
+
+    /// `Texture.pmremVersion`, shared by all handles to this texture.
+    pub fn pmrem_version(&self) -> u32 {
+        self.0.borrow().pmrem.version
+    }
 
     /// `new CubeTexture()`: `CubeReflectionMapping`, `ClampToEdgeWrapping`,
     /// `LinearFilter` / `LinearMipmapLinearFilter`, `RGBAFormat`,
@@ -134,6 +145,8 @@ impl CubeTexture {
     pub fn new(images: Vec<Image>) -> Self {
         Self(
             Rc::new(RefCell::new(CubeTextureInner {
+                is_pmrem: false,
+                pmrem: Default::default(),
                 images,
                 mapping: Mapping::CubeReflection,
                 color_space: ColorSpace::NoColorSpace,
@@ -218,6 +231,7 @@ impl CubeTexture {
             inner.min_filter = MinFilter::LinearMipmapLinear;
             match levels {
                 Some(levels) => {
+                    inner.is_pmrem = true;
                     inner.mipmaps = (1..levels)
                         .map(|lod| {
                             let face = Image {
@@ -301,6 +315,8 @@ impl CubeTexture {
         let inner = self.0.borrow();
         Self(
             Rc::new(RefCell::new(CubeTextureInner {
+                is_pmrem: false,
+                pmrem: Default::default(),
                 images: inner.images.clone(),
                 mapping: inner.mapping,
                 color_space: inner.color_space,

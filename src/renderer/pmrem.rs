@@ -34,7 +34,7 @@ use crate::cameras::PerspectiveCamera;
 use crate::core::BufferGeometry;
 use crate::error::Error;
 use crate::geometries::box_geometry;
-use crate::materials::{Blending, MeshBasicNodeMaterial, Side};
+use crate::materials::{Blending, MaterialId, MeshBasicNodeMaterial, Side};
 use crate::math::Vector3;
 use crate::nodes::node::{SettableValue, Type};
 use crate::nodes::pmrem_utils;
@@ -181,8 +181,9 @@ pub struct PmremGenerator {
     face_targets: HashMap<(u32, bool), RenderTarget>,
     /// `this._boxMesh.geometry` — `new BoxGeometry( 5, 5, 5 )`.
     box_geometry: Rc<BufferGeometry>,
-    cubemap_material: Option<MeshBasicNodeMaterial>,
-    equirect_material: Option<MeshBasicNodeMaterial>,
+    /// Source texture id and conversion material id. Keeping the graph here
+    /// would keep the source alive through the renderer's weak PMREM cache.
+    conversion: Option<(usize, usize)>,
     ggx: Option<GgxMaterial>,
     integration: Option<IntegrationMaterial>,
 }
@@ -201,8 +202,7 @@ impl PmremGenerator {
             source: None,
             face_targets: HashMap::new(),
             box_geometry: Rc::new(box_geometry(5.0, 5.0, 5.0, 1, 1, 1)),
-            cubemap_material: None,
-            equirect_material: None,
+            conversion: None,
             ggx: None,
             integration: None,
         }
@@ -305,7 +305,7 @@ impl PmremGenerator {
         lod: u32,
         material: &MeshBasicNodeMaterial,
     ) -> Result<(), Error> {
-        let mesh = Mesh::new(self.box_geometry.clone(), material.clone());
+        let mesh = Mesh::new(self.box_geometry.clone(), snapshot(material));
         let mut scene = Scene::new();
         scene.add(&mesh);
         self.render_faces(
@@ -427,20 +427,15 @@ impl PmremGenerator {
         renderer: &mut super::Renderer,
         source: &PmremSource,
     ) -> Result<(), Error> {
-        // Three assigns `envMap.value = texture` on one material per kind; the
-        // port bakes the source into the node, so the material is built for
-        // the texture it is first asked about. `PmremEnvironment` owns one
-        // generator per source texture, so a generator never sees two.
-        let material = match source {
-            PmremSource::Cube(cube) => self
-                .cubemap_material
-                .get_or_insert_with(|| cubemap_material(cube))
-                .clone(),
-            PmremSource::Equirectangular(map) => self
-                .equirect_material
-                .get_or_insert_with(|| equirect_material(map))
-                .clone(),
+        let (id, mut material) = match source {
+            PmremSource::Cube(cube) => (cube.id(), cubemap_material(cube)),
+            PmremSource::Equirectangular(map) => (map.id(), equirect_material(map)),
         };
+        if let Some((_, key)) = self.conversion.filter(|(source_id, _)| *source_id == id) {
+            material.id = MaterialId::of(key);
+        } else {
+            self.conversion = Some((id, material.id.get()));
+        }
         let target = self.source_target(false);
         self.render_cube(renderer, &target, 0, &material)?;
         renderer.generate_cube_mipmaps(&target);
@@ -468,12 +463,14 @@ impl PmremGenerator {
             self.integration.as_ref().expect("three-rs: built above"),
         );
         let (ggx_material, ggx_roughness, ggx_lod_bias) = (
-            ggx.material.clone(),
+            snapshot(&ggx.material),
             ggx.roughness.clone(),
             ggx.lod_bias.clone(),
         );
-        let (integration_material, integration_roughness) =
-            (integration.material.clone(), integration.roughness.clone());
+        let (integration_material, integration_roughness) = (
+            snapshot(&integration.material),
+            integration.roughness.clone(),
+        );
         integration
             .source_lod
             .set(vec![(size as f64 / INTEGRATION_SIZE as f64).log2()]);
@@ -517,6 +514,13 @@ impl PmremGenerator {
         renderer.generate_cube_mipmaps(&source);
         Ok(())
     }
+}
+
+/// Each temporary box draws the same material across faces, mips and refreshes.
+fn snapshot(material: &MeshBasicNodeMaterial) -> MeshBasicNodeMaterial {
+    let mut draw = material.clone();
+    draw.id = MaterialId::of(material.id.get());
+    draw
 }
 
 /// `_getMaterial( type, uniforms, fragmentNode )` — `BackSide`, `NoBlending`,

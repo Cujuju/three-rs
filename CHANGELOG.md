@@ -18,6 +18,10 @@ have their own sections after the release they ship with. The format follows [Ke
   `dispose` and preserve `dithering` without changing WebGPU shading.
   Scene overrides respect `allow_override` and custom blending uses
   `blend_color` and `blend_alpha`.
+- **Automatic PBR environment filtering** (#169). Standard and Physical
+  materials accept a cube in `env_map` or a 2D map in `equirect_env_map`.
+  Each renderer shares the filtered cube until the source is disposed.
+  Call `set_needs_pmrem_update()` after editing the source to refresh it.
 - **Custom events** (#170). Use `core::EventDispatcher` and `EventListener`
   to dispatch string-keyed events. Built-in events keep their typed APIs.
 - `RendererParameters::backend` selects a native backend enabled in wgpu
