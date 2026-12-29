@@ -152,6 +152,17 @@ function material( m ) {
 		out.bump_map = texture( m.bumpMap );
 
 	}
+	if ( m.isMeshPhysicalMaterial ) {
+
+		out.dispersion = m.dispersion;
+		out.sheen_color_map = texture( m.sheenColorMap );
+		out.sheen_roughness_map = texture( m.sheenRoughnessMap );
+		out.specular_intensity_map = texture( m.specularIntensityMap );
+		out.diffuse_roughness_map = texture( m.diffuseRoughnessMap );
+		out.iridescence_map = texture( m.iridescenceMap );
+		out.iridescence_thickness_map = texture( m.iridescenceThicknessMap );
+
+	}
 
 	return out;
 

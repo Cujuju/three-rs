@@ -185,12 +185,9 @@ fn configure(t: &Texture, d: &Value) -> Result<(), Error> {
         }
     }
     t.set_rotation(number(d, "rotation", 0.)?);
-    // The renderer exposes only uv and uv1.
-    let channel = integer(d, "channel", 0)?;
-    if channel > 1 {
+    if !t.try_set_channel(integer(d, "channel", 0)? as usize) {
         return Err(invalid("texture channel"));
     }
-    t.set_channel(channel as usize);
     if d.get("flipY").is_some() {
         t.set_flip_y(boolean(d, "flipY", false)?);
     }

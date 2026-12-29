@@ -737,6 +737,7 @@ fn physical_material_references() {
     material.sheen_color_map = Some(map());
     material.sheen_roughness_map = Some(map());
     material.diffuse_roughness_map = Some(map());
+    material.iridescence_map = Some(map());
     material.specular_intensity_map = Some(map());
     for (name, expected) in [
         ("displacementMap", &material.displacement_map),
@@ -744,6 +745,7 @@ fn physical_material_references() {
         ("sheenColorMap", &material.sheen_color_map),
         ("sheenRoughnessMap", &material.sheen_roughness_map),
         ("diffuseRoughnessMap", &material.diffuse_roughness_map),
+        ("iridescenceMap", &material.iridescence_map),
         ("specularIntensityMap", &material.specular_intensity_map),
     ] {
         let expected = expected.as_ref().unwrap().id();

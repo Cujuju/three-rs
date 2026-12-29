@@ -102,8 +102,8 @@ impl Asset {
     }
 }
 
-/// three.js' scene for `glb`, or `None` outside CI without three.js or node.
-fn reference(glb: &[u8]) -> Option<Value> {
+/// Run the pinned loader, or skip outside CI without three.js or node.
+fn run_reference(glb: &[u8]) -> Option<std::process::Output> {
     let ci = std::env::var_os("CI").is_some();
     let three = three_rs::testing::three_js_dir();
     if !three.join("examples/jsm/loaders/GLTFLoader.js").is_file() {
@@ -129,7 +129,11 @@ fn reference(glb: &[u8]) -> Option<Value> {
         Err(error) => panic!("cannot run node: {error}"),
     };
     child.stdin.take().unwrap().write_all(glb).unwrap();
-    let output = child.wait_with_output().unwrap();
+    Some(child.wait_with_output().unwrap())
+}
+
+fn reference(glb: &[u8]) -> Option<Value> {
+    let output = run_reference(glb)?;
     assert!(
         output.status.success(),
         "reference script failed:\n{}",
@@ -229,6 +233,15 @@ impl Dump {
             out["normal_scale"] = json!([m.normal_scale.x, m.normal_scale.y]);
             out["bump_scale"] = json!(m.bump_scale);
             out["bump_map"] = self.texture(m.bump_map.as_ref());
+        }
+        if m.kind == MaterialKind::Physical {
+            out["dispersion"] = json!(m.dispersion);
+            out["sheen_color_map"] = self.texture(m.sheen_color_map.as_ref());
+            out["sheen_roughness_map"] = self.texture(m.sheen_roughness_map.as_ref());
+            out["specular_intensity_map"] = self.texture(m.specular_intensity_map.as_ref());
+            out["diffuse_roughness_map"] = self.texture(m.diffuse_roughness_map.as_ref());
+            out["iridescence_map"] = self.texture(m.iridescence_map.as_ref());
+            out["iridescence_thickness_map"] = self.texture(m.iridescence_thickness_map.as_ref());
         }
         out
     }
@@ -891,5 +904,229 @@ fn textures_and_bump_maps_match_three_js() {
         });
         one_node_per_mesh(&mut document);
         load_like_three(&asset.clone().glb(document));
+    }
+}
+
+#[test]
+fn physical_extensions_dispersion_matches_three_js() {
+    let mut asset = Asset::default();
+    let position = asset.positions(&TRIANGLE);
+    let materials = [
+        json!({ "extensions": {
+            "KHR_materials_dispersion": { "dispersion": 0.65 },
+            "KHR_materials_transmission": { "transmissionFactor": 1.0 }
+        } }),
+        json!({ "extensions": { "KHR_materials_dispersion": {} } }),
+        json!({}),
+    ];
+    let meshes: Vec<_> = (0..materials.len())
+        .map(|material| {
+            json!({
+                "primitives": [{ "attributes": { "POSITION": position }, "material": material }]
+            })
+        })
+        .collect();
+    let mut document = json!({
+        "extensionsUsed": ["KHR_materials_dispersion", "KHR_materials_transmission"],
+        "extensionsRequired": ["KHR_materials_dispersion"],
+        "materials": materials, "meshes": meshes
+    });
+    one_node_per_mesh(&mut document);
+    let gltf = load_like_three(&asset.glb(document));
+    assert_eq!(gltf.materials[0].dispersion, Some(0.65));
+    assert_eq!(gltf.materials[1].dispersion, Some(0.0));
+    assert_eq!(gltf.materials[2].dispersion, None);
+}
+
+#[test]
+fn physical_extensions_maps_match_three_js() {
+    let mut asset = Asset::default();
+    let position = asset.positions(&TRIANGLE);
+    let png = asset.accessor(&PNG, UNSIGNED_BYTE, "SCALAR", PNG.len());
+    let uv = asset.floats(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0], "VEC2", 2);
+    // Distinct channels and transforms expose swapped maps on the same source image.
+    let mut document = json!({
+        "extensionsUsed": ["KHR_materials_sheen", "KHR_materials_specular",
+            "KHR_materials_iridescence", "KHR_materials_diffuse_roughness", "KHR_texture_transform"],
+        "images": [{ "bufferView": png, "mimeType": "image/png" }],
+        "textures": [{ "source": 0 }],
+        "materials": [{ "extensions": {
+            "KHR_materials_sheen": {
+                "sheenColorFactor": [0.2, 0.4, 0.6], "sheenRoughnessFactor": 0.7,
+                "sheenColorTexture": { "index": 0, "texCoord": 1 },
+                "sheenRoughnessTexture": { "index": 0 }
+            },
+            "KHR_materials_specular": { "specularTexture": { "index": 0, "texCoord": 2 } },
+            "KHR_materials_diffuse_roughness": {
+                "diffuseRoughnessFactor": 0.4,
+                "diffuseRoughnessTexture": { "index": 0, "extensions": {
+                    "KHR_texture_transform": { "texCoord": 3, "scale": [2.0, 3.0] }
+                } }
+            },
+            "KHR_materials_iridescence": {
+                "iridescenceFactor": 0.5,
+                "iridescenceTexture": { "index": 0, "texCoord": 1 },
+                "iridescenceThicknessTexture": { "index": 0, "extensions": {
+                    "KHR_texture_transform": { "scale": [0.5, 0.5] }
+                } }
+            }
+        } }],
+        "meshes": [{ "primitives": [{ "attributes": {
+            "POSITION": position, "TEXCOORD_0": uv, "TEXCOORD_1": uv,
+            "TEXCOORD_2": uv, "TEXCOORD_3": uv
+        }, "material": 0 }] }]
+    });
+    one_node_per_mesh(&mut document);
+    let gltf = load_like_three(&asset.clone().glb(document.clone()));
+    let node = gltf.nodes[0].borrow();
+    let material = node.payload.material().unwrap();
+    assert_physical_bindings(material);
+
+    // The loader must report an unsupported texture coordinate set before drawing.
+    document["materials"][0]["extensions"]["KHR_materials_specular"]["specularTexture"]
+        ["texCoord"] = json!(4);
+    assert!(matches!(
+        GltfLoader::parse(&asset.glb(document), Default::default()),
+        Err(three_rs::Error::Gltf(
+            three_rs::GltfError::UnsupportedTexCoord(4)
+        ))
+    ));
+}
+
+fn assert_physical_bindings(material: &MeshBasicNodeMaterial) {
+    use three_rs::lights::LightKind;
+    use three_rs::materials::phong::LightDesc;
+    use three_rs::materials::{setup, SetupContext};
+    use three_rs::nodes::node::TextureSource;
+    use three_rs::nodes::{BindingDesc, NodeBuilder};
+
+    let context = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Directional,
+            spot: Default::default(),
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(material, &context, None));
+    for name in ["uv", "uv1", "uv2", "uv3"] {
+        assert!(program.attributes.iter().any(|a| a.name == name), "{name}");
+    }
+    let bound = |map: &Option<Texture>| {
+        let id = map.as_ref().unwrap().id();
+        program.groups.iter().flatten().any(|binding| {
+            matches!(binding, BindingDesc::Texture { source: TextureSource::Texture2D(texture), .. } if texture.id() == id)
+        })
+    };
+    assert!(bound(&material.sheen_color_map));
+    assert!(bound(&material.sheen_roughness_map));
+    assert!(bound(&material.specular_intensity_map));
+    assert!(bound(&material.diffuse_roughness_map));
+    assert!(bound(&material.iridescence_thickness_map));
+    assert!(!bound(&material.iridescence_map));
+}
+
+fn shared_physical_asset(extensions: Value) -> Vec<u8> {
+    let mut asset = Asset::default();
+    let position = asset.positions(&TRIANGLE);
+    let png = asset.accessor(&PNG, UNSIGNED_BYTE, "SCALAR", PNG.len());
+    let mut used: Vec<_> = extensions.as_object().unwrap().keys().cloned().collect();
+    used.push("KHR_texture_transform".into());
+    let mut document = json!({
+        "extensionsUsed": used,
+        "images": [{ "bufferView": png, "mimeType": "image/png" }],
+        "textures": [{ "source": 0 }],
+        "materials": [{ "extensions": extensions }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": position }, "material": 0 }] }]
+    });
+    one_node_per_mesh(&mut document);
+    asset.glb(document)
+}
+
+#[test]
+fn shared_physical_texture_color_space_matches_three_js() {
+    let plain = json!({"index": 0});
+    let uv1 = json!({"index": 0, "texCoord": 1});
+    let transformed = json!({"index": 0, "extensions": {
+        "KHR_texture_transform": {"scale": [2.0, 1.0]}
+    }});
+    let no_op = json!({"index": 0, "extensions": {"KHR_texture_transform": {"texCoord": 0}}});
+    for (color, data) in [
+        (&plain, &uv1),
+        (&plain, &no_op),
+        (&plain, &transformed),
+        (&plain, &plain),
+        (&uv1, &plain),
+        (&transformed, &uv1),
+    ] {
+        load_like_three(&shared_physical_asset(json!({
+            "KHR_materials_sheen": {"sheenColorTexture": color, "sheenRoughnessTexture": data},
+            "KHR_materials_diffuse_roughness": {"diffuseRoughnessTexture": data},
+            "KHR_materials_specular": {"specularTexture": data},
+            "KHR_materials_iridescence": {"iridescenceTexture": data}
+        })));
+    }
+    load_like_three(&shared_physical_asset(json!({
+        "KHR_materials_diffuse_roughness": {}, "KHR_materials_sheen": {}
+    })));
+}
+
+#[test]
+fn malformed_physical_texture_references_are_rejected() {
+    for reference in [
+        json!({"index": 1}),
+        json!({"index": u64::from(u32::MAX) + 1}),
+        json!({"index": -1}),
+        json!({"index": 0.5}),
+        json!({}),
+        Value::Null,
+    ] {
+        let glb = shared_physical_asset(json!({
+            "KHR_materials_diffuse_roughness": {"diffuseRoughnessTexture": reference}
+        }));
+        if let Some(output) = run_reference(&glb) {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                !output.status.success()
+                    && stderr.contains("TypeError")
+                    && stderr.contains("GLTFLoader.js"),
+                "{reference}: {stderr}"
+            );
+        }
+        assert!(
+            matches!(
+                GltfLoader::parse(&glb, Default::default()),
+                Err(three_rs::Error::Gltf(
+                    three_rs::GltfError::MissingIndex {
+                        kind: "texture",
+                        ..
+                    } | three_rs::GltfError::InvalidTextureReference("index")
+                ))
+            ),
+            "{reference}"
+        );
+    }
+}
+
+#[test]
+fn texture_coordinates_never_wrap_to_uv_zero() {
+    let beyond_wasm_usize = u64::from(u32::MAX) + 1;
+    for reference in [
+        json!({"index": 0, "texCoord": beyond_wasm_usize}),
+        json!({"index": 0, "extensions": {
+            "KHR_texture_transform": {"texCoord": beyond_wasm_usize}
+        }}),
+    ] {
+        let glb = shared_physical_asset(json!({
+            "KHR_materials_specular": {"specularTexture": reference}
+        }));
+        assert!(matches!(
+            GltfLoader::parse(&glb, Default::default()),
+            Err(three_rs::Error::Gltf(
+                three_rs::GltfError::UnsupportedTexCoord(_)
+                    | three_rs::GltfError::InvalidTextureReference("texCoord")
+            ))
+        ));
     }
 }

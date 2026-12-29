@@ -2743,11 +2743,15 @@ accessor!(
 );
 accessor!(
     /// `uv( 1 )` — the `uv1` attribute (glTF's `TEXCOORD_1`), interpolated.
-    /// `TextureNode.getDefaultUV()` picks between this and [`uv`] by the
-    /// texture's [`channel`](crate::textures::Texture::channel).
     uv1,
     to_varying(None, attribute("uv1", Type::Vec2))
 );
+accessor!(pub(crate) uv2, to_varying(None, attribute("uv2", Type::Vec2)));
+accessor!(pub(crate) uv3, to_varying(None, attribute("uv3", Type::Vec2)));
+
+/// The texture coordinates named by GLTFLoader's ATTRIBUTES table.
+pub(crate) const UV_ACCESSORS: &[fn() -> NodeRef] = &[uv, uv1, uv2, uv3];
+
 accessor!(
     /// `vertexColor()` over a three-component `color` attribute, widened to a
     /// `vec4` with an alpha of 1. See [`vertex_color`].
@@ -4742,10 +4746,7 @@ pub(crate) fn texture_default(map: &Texture) -> NodeRef {
 
 /// `TextureNode.getDefaultUV()` — `uv( texture.channel )`.
 fn default_uv(map: &Texture) -> NodeRef {
-    match map.channel() {
-        0 => uv(),
-        _ => uv1(),
-    }
+    UV_ACCESSORS[map.channel()]()
 }
 
 /// `texture( map )`.

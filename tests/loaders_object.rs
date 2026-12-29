@@ -116,6 +116,19 @@ fn first_material_wins_and_slot_order_preserves_shared_handles() {
 }
 
 #[test]
+fn texture_channels_follow_the_available_uv_accessors() {
+    let mut document = fixture()["input"].take();
+    for channel in [2, 3] {
+        document["textures"][0]["channel"] = json!(channel);
+        let loaded = ObjectLoader::new().parse(&document).unwrap();
+        let TextureSource::Texture2D(pixel) = &loaded.textures["pixel"] else {
+            panic!("texture")
+        };
+        assert_eq!(pixel.channel(), channel);
+    }
+}
+
+#[test]
 fn cameras_lights_and_shadow_targets() {
     let reference = fixture();
     let loaded = ObjectLoader::new().parse(&reference["input"]).unwrap();
@@ -191,7 +204,7 @@ fn malformed_or_unsupported_documents_fail() {
         ("/geometries/1/data/index/array/0", json!(3)),
         ("/images/0/url", json!(["cube.png"])),
         ("/images/0/url/height", json!(u32::MAX)),
-        ("/textures/0/channel", json!(2)),
+        ("/textures/0/channel", json!(4)),
         ("/textures/0/image", json!("missing")),
         ("/object/children", Value::Null),
     ] {

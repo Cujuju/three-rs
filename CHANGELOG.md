@@ -8,6 +8,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **glTF physical materials** (#97) now import dispersion, sheen colour and
+  roughness, specular intensity, diffuse roughness and the iridescence strength
+  map. As in three.js, the built-in WebGPU shader uses scalar iridescence.
 - **Node references, arrays and buffer attributes** (#81): `reference`,
   `reference_buffer`, `material_reference` and `renderer_reference`,
   `buffer_attribute` / `dynamic_buffer_attribute` /
