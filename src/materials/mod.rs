@@ -26,6 +26,7 @@ pub use node_material::{
 pub use blending::{BlendEquation, BlendFactor, BlendMode, Blending};
 
 use std::cell::Cell;
+use std::sync::{Arc, OnceLock, Weak};
 
 use crate::math::Color;
 use crate::nodes::NodeRef;
@@ -46,8 +47,33 @@ use crate::textures::{CubeTexture, Texture};
 /// The renderer snapshots a material into its render list by cloning it, and
 /// takes the key from the source before it does, so that per-frame copy is not
 /// a new material as far as the cache is concerned.
-#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct MaterialId(usize);
+#[derive(Debug, Eq)]
+pub struct MaterialId(usize, OnceLock<Arc<()>>);
+
+// Observing the lifetime must never change a key's equality, order or hash.
+impl PartialEq for MaterialId {
+    fn eq(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+}
+
+impl Ord for MaterialId {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+
+impl PartialOrd for MaterialId {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl std::hash::Hash for MaterialId {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
 
 impl MaterialId {
     fn next() -> Self {
@@ -57,14 +83,19 @@ impl MaterialId {
         MATERIAL_ID.with(|id| {
             let next = id.get();
             id.set(next + 1);
-            MaterialId(next)
+            Self::of(next)
         })
     }
 
     /// The id a snapshot was taken from, for a copy that stands for the
     /// original and is never drawn itself.
     pub(crate) fn of(key: usize) -> Self {
-        MaterialId(key)
+        Self(key, OnceLock::new())
+    }
+
+    /// Allocate only for precompiled originals, never for per-draw snapshots.
+    pub(crate) fn lifetime(&self) -> Weak<()> {
+        Arc::downgrade(self.1.get_or_init(|| Arc::new(())))
     }
 
     /// The number itself, for keying on.

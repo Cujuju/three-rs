@@ -1662,3 +1662,66 @@ fn skin_posed_into_view_is_compiled_and_drawn() {
     let centre = centre_rgb(w, h, &pixels);
     assert!(centre[0] > 200 && centre[2] < 50, "got {centre:?}");
 }
+
+#[test]
+fn replaced_materials_lose_undrawn_compile_pins() {
+    let _gpu = gpu();
+    const REPLACEMENTS: usize = 30;
+    const FRAMES_PAST_GRACE: usize = 10;
+    enum Replacement {
+        Mesh,
+        OverrideSource,
+        Override,
+    }
+    use Replacement::*;
+    let counts = [Mesh, OverrideSource, Override].map(|case| {
+        let mut renderer = new_renderer(false, 32.0);
+        renderer.set_output_color_space(ColorSpace::LinearSrgb);
+        let (mut scene, mut camera) = plane_scene(0xffffff);
+        let mesh = scene.children()[0].clone();
+        if !matches!(case, Mesh) {
+            scene.override_material = Some(MeshBasicNodeMaterial::new());
+        }
+        let replace = |scene: &mut Scene| {
+            let material = MeshBasicNodeMaterial::new();
+            match case {
+                Override => scene.override_material.replace(material),
+                Mesh | OverrideSource => mesh
+                    .borrow_mut()
+                    .mesh_mut()
+                    .unwrap()
+                    .material
+                    .replace(material),
+            }
+        };
+        // An unchanged material must survive unrelated loading frames.
+        renderer.compile(&scene, &mut camera);
+        let (loading, mut loading_camera) = plane_scene(0);
+        for _ in 0..FRAMES_PAST_GRACE {
+            renderer.render(&loading, &mut loading_camera);
+        }
+        assert_eq!(renderer.material_cache_len(), 2);
+
+        let mut detached = Vec::new();
+        for _ in 0..REPLACEMENTS {
+            replace(&mut scene);
+            renderer.compile(&scene, &mut camera);
+            let old = replace(&mut scene);
+            if matches!(case, OverrideSource) {
+                // Keeping the old source elsewhere must not pin it on this mesh.
+                detached.push(old);
+            }
+            renderer.render(&scene, &mut camera);
+        }
+        // Let the last drawn materials age past the cache grace window.
+        for _ in 0..FRAMES_PAST_GRACE {
+            renderer.render(&scene, &mut camera);
+        }
+        renderer.material_cache_len()
+    });
+    assert_eq!(
+        counts,
+        [1, 1, 1],
+        "mesh, override source and override cache sizes"
+    );
+}
