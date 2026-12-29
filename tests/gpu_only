@@ -71,6 +71,7 @@ three-rs/renderer_spot_light_maps
 three-rs/renderer_sprites
 three-rs/renderer_storage_textures
 three-rs/renderer_store_multisampled
+three-rs/renderer_texture_lifetime
 three-rs/renderer_texture_matrix
 three-rs/renderer_texture_updates
 three-rs/renderer_textures

@@ -200,6 +200,10 @@ name = "webgpu_postprocessing_direct"
 path = "examples/webgpu_postprocessing_direct.rs"
 
 [[test]]
+name = "renderer_texture_lifetime"
+harness = false
+
+[[test]]
 name = "e2e"
 path = "tests/e2e/main.rs"
 
