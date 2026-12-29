@@ -280,6 +280,8 @@ pub enum GltfError {
     UnsupportedPrimitiveMode(String),
     /// A texture coordinate set without a corresponding UV accessor.
     UnsupportedTexCoord(usize),
+    /// A material texture reference with a missing or invalid integer field.
+    InvalidTextureReference(&'static str),
     /// A cycle in `nodes[*].children`.
     CyclicNodeHierarchy {
         /// A node index on the cycle.
@@ -417,6 +419,9 @@ impl fmt::Display for GltfError {
             }
             Self::UnsupportedAccessorType(name) => write!(f, "unsupported accessor type {name}"),
             Self::UnsupportedLightType(name) => write!(f, "unexpected light type: {name}"),
+            Self::InvalidTextureReference(field) => {
+                write!(f, "invalid texture reference field {field}")
+            }
             Self::UnsupportedTexCoord(channel) => {
                 write!(f, "unsupported texture coordinate set {channel}")
             }
