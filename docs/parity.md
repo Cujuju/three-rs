@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 58 | 3 | 20 | 23 | 72% |
-| **total** | **1319** | **1100** | **47** | **52** | **120** | **92%** |
+| addons/other | 104 | 59 | 2 | 20 | 23 | 73% |
+| **total** | **1319** | **1101** | **46** | **52** | **120** | **92%** |
 
 TSL by family:
 
@@ -821,7 +821,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `TessellateModifier` | Present | addons::modifiers::TessellateModifier (src/addons/modifiers/tessellate.rs:10) | tests/addons_modifiers.rs (live vs three.js via tools/addons_modifiers_reference.mjs) |  |
 | `Capsule` | Present | addons::math::Capsule (src/addons/math/capsule.rs:7) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
 | `ColorConverter` | Present | addons::math::ColorConverter (src/addons/math/color_converter.rs:24) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
-| `ColorSpaces` | Partial | ColorSpace::{DisplayP3, LinearDisplayP3, LinearRec2020, ExtendedSrgb} (src/math/color_management.rs:102) | tests/math_color_management.rs; tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) | color conversion and textures; the renderer cannot output in these spaces |
+| `ColorSpaces` | Present | ColorSpace::{DisplayP3, LinearDisplayP3, LinearRec2020, ExtendedSrgb} (src/math/color_management.rs:103) | tests/math_color_management.rs; tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs); tests/renderer_output_space.rs | Display P3 and extended sRGB require compatible surfaces. Extended sRGB needs a half-float canvas. |
 | `ConvexHull` | Present | addons::math::ConvexHull (src/addons/math/convex_hull/mod.rs:21) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) |  |
 | `ImprovedNoise` | Present | addons::improved_noise::ImprovedNoise (src/addons/improved_noise.rs:55) | webgpu_volume_perlin |  |
 | `Lut` | Present | addons::math::Lut (src/addons/math/lut.rs:65) | tests/addons_math.rs (live vs three.js via tools/addons_math_reference.mjs) | the canvas is RGBA bytes, custom color maps are per instance |

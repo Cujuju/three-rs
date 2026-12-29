@@ -183,6 +183,14 @@ pub enum Error {
         /// Which requirement it fails.
         reason: String,
     },
+    /// The surface given to `Renderer::surface_output` cannot show the
+    /// renderer's output colour space.
+    SurfaceOutput {
+        /// `renderer.outputColorSpace`.
+        color_space: crate::math::ColorSpace,
+        /// What the surface lacks.
+        reason: String,
+    },
     /// A material field that is set but that no part of the port reads for
     /// this kind of material — see
     /// [`MeshBasicNodeMaterial::check_supported`](crate::materials::MeshBasicNodeMaterial::check_supported)
@@ -375,6 +383,10 @@ impl fmt::Display for Error {
             Self::Readback { reason } => write!(f, "cannot read pixels back: {reason}"),
             Self::FramebufferCopy { reason } => write!(f, "cannot copy the framebuffer: {reason}"),
             Self::CanvasTexture { reason } => write!(f, "canvas texture {reason}"),
+            Self::SurfaceOutput {
+                color_space,
+                reason,
+            } => write!(f, "cannot show {color_space:?} output: {reason}"),
             Self::ComputeDispatch { count, workgroup_size } => write!(f,
                 "cannot dispatch {count} invocations with workgroup size {workgroup_size:?} within the device and u32 index limits"),
             Self::Unsupported { field, kind } => {

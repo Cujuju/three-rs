@@ -6,7 +6,7 @@
 //! be rebased past it — the only hooks into `mod.rs` are the `mod present;`
 //! line, the `present` cache field, and `Renderer::with_instance()`.
 
-use super::{Renderer, CANVAS_FORMAT};
+use super::{canvas_output, Renderer};
 
 /// The fullscreen blit that copies the finished canvas texture into a surface
 /// texture view, cached per target format.
@@ -67,12 +67,17 @@ impl Renderer {
 
     /// Copies the finished canvas texture into `target`.
     ///
-    /// The canvas holds sRGB-encoded bytes in an `rgba8unorm` texture (the
-    /// output pass already applied the colour transform), so the bytes must be
-    /// written through verbatim: pass a view whose format is *not* `-srgb`, or
-    /// the hardware encodes them a second time.
+    /// The output pass already encoded the canvas in the output colour space,
+    /// so its values must be written through verbatim: pass a view whose format
+    /// is *not* `-srgb`, or the hardware encodes them a second time.
+    /// [`surface_output`](Self::surface_output) names the format, and the
+    /// colour space the surface has to be configured with.
     ///
     /// Returns false when there is nothing to present yet (no frame rendered).
+    ///
+    /// # Panics
+    ///
+    /// If the canvas is `rgba16float` and `format` is not, which would clip it.
     pub fn present(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat) -> bool {
         self.sync_canvas();
         if self
@@ -83,6 +88,12 @@ impl Renderer {
         {
             return false;
         }
+
+        assert!(
+            self.canvas_format != wgpu::TextureFormat::Rgba16Float
+                || canvas_output::can_show(self.canvas_format, format),
+            "three-rs: present() would clip an rgba16float canvas to {format:?}"
+        );
 
         let stale = match &self.present {
             Some(present) => present.format != format,
@@ -182,7 +193,7 @@ impl Renderer {
             .and_then(|c| c.color.as_ref())
             .expect("three-rs: present() returns early when there is no canvas colour texture");
         let canvas_view = canvas_color.create_view(&wgpu::TextureViewDescriptor {
-            format: Some(CANVAS_FORMAT),
+            format: Some(self.canvas_format),
             ..Default::default()
         });
 

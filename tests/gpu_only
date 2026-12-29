@@ -50,6 +50,7 @@ three-rs/renderer_material_maps
 three-rs/renderer_mrt
 three-rs/renderer_node_references
 three-rs/renderer_occlusion
+three-rs/renderer_output_space
 three-rs/renderer_pipeline_hooks
 three-rs/renderer_points
 three-rs/renderer_polygon_offset

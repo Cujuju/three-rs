@@ -95,8 +95,9 @@ pub const REC2020_LUMINANCE_COEFFICIENTS: [f64; 3] = [0.2627, 0.6780, 0.0593];
 ///
 /// Three registers linear sRGB (the working space) and sRGB by default, and a
 /// page adds the spaces of `addons/math/ColorSpaces.js` with
-/// `ColorManagement.define()`. The port defines all of them from the start.
-/// They convert colours; the canvas is still sRGB only.
+/// `ColorManagement.define()`. The port defines them all from the start.
+/// [`Renderer::set_output_color_space`](crate::Renderer::set_output_color_space)
+/// says which of them a canvas can hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ColorSpace {
@@ -117,8 +118,8 @@ pub enum ColorSpace {
     /// `LinearRec2020ColorSpace` (`'rec2020-linear'`): Rec. 2020 primaries,
     /// linear transfer.
     LinearRec2020,
-    /// `ExtendedSRGBColorSpace` (`'extended-srgb'`): sRGB for an output that
-    /// shows values above one.
+    /// `ExtendedSRGBColorSpace` (`'extended-srgb'`): sRGB, on a canvas whose
+    /// values above 1 are brighter than white.
     ExtendedSrgb,
 }
 
@@ -157,6 +158,16 @@ pub enum Transfer {
     Linear,
     /// `SRGBTransfer`.
     Srgb,
+}
+
+/// `outputColorSpaceConfig.toneMappingMode`: what a canvas does with a value
+/// above 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToneMappingMode {
+    /// `'standard'`: it is clamped to white.
+    Standard,
+    /// `'extended'`: it is brighter than white, where the display can show it.
+    Extended,
 }
 
 /// `ColorManagement`.
@@ -232,6 +243,28 @@ impl ColorManagement {
     /// `LinearTransfer`, as in three.js.
     pub fn get_transfer(&self, color_space: ColorSpace) -> Transfer {
         color_space.transfer()
+    }
+
+    /// `ColorManagement.getToneMappingMode()`.
+    pub fn get_tone_mapping_mode(&self, color_space: ColorSpace) -> ToneMappingMode {
+        match color_space {
+            ColorSpace::ExtendedSrgb => ToneMappingMode::Extended,
+            _ => ToneMappingMode::Standard,
+        }
+    }
+
+    /// `ColorManagement._getDrawingBufferColorSpace()`: the canvas colour space
+    /// that shows `color_space`, or `None` for one with no
+    /// `outputColorSpaceConfig`, which cannot be an output space.
+    pub(crate) fn drawing_buffer_color_space(color_space: ColorSpace) -> Option<ColorSpace> {
+        match color_space {
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => Some(ColorSpace::Srgb),
+            ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => Some(ColorSpace::DisplayP3),
+            ColorSpace::LinearRec2020 => None,
+        }
     }
 
     /// `ColorManagement.getLuminanceCoefficients()`; `None` means the working

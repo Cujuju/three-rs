@@ -17,7 +17,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::materials::{render_output, MeshBasicNodeMaterial, ToneMapping};
+use crate::materials::{render_output_to, MeshBasicNodeMaterial, ToneMapping};
+use crate::math::ColorSpace;
 use crate::nodes::node::{PipelineCallback, PipelineEvents};
 use crate::nodes::{ContextValue, NodeRef};
 use crate::objects::QuadMesh;
@@ -40,13 +41,14 @@ pub struct RenderPipeline {
     quad_mesh: QuadMesh,
     /// What the quad material's `fragmentNode` was last built from: the
     /// `outputNode`'s identity, `outputColorTransform` and the renderer's
-    /// tone mapping (`_update()` compares `this._toneMapping !==
-    /// this.renderer.toneMapping` and sets `needsUpdate`). `_updateContext()`
+    /// tone mapping and output colour space (`_update()` compares
+    /// `this._toneMapping !== this.renderer.toneMapping`, and the same for
+    /// `outputColorSpace`, and sets `needsUpdate`). `_updateContext()`
     /// assigns the node every render; here the assignment — a fresh
     /// `renderOutput( … )` graph — happens only when either changed, with
     /// `needsUpdate` set alongside, so a steady frame's program is a cache
     /// hit rather than a rebuild.
-    built_for: Option<(usize, bool, ToneMapping)>,
+    built_for: Option<(usize, bool, ToneMapping, ColorSpace)>,
     /// `_contextData.on…PipelineCallbacks`, from the output graph's nodes.
     events: Rc<PipelineEvents>,
     /// [`on_before_render`](Self::on_before_render)'s hooks.
@@ -124,10 +126,16 @@ impl RenderPipeline {
         // the one the application set — that is how the radial-blur example's
         // `NeutralToneMapping` reaches the post-processing shader.
         let tone_mapping = renderer.tone_mapping;
-        let built_for = (output_node.key(), self.output_color_transform, tone_mapping);
+        let color_space = renderer.output_color_space();
+        let built_for = (
+            output_node.key(),
+            self.output_color_transform,
+            tone_mapping,
+            color_space,
+        );
         if self.built_for != Some(built_for) {
             let fragment_node = if self.output_color_transform {
-                render_output(output_node, tone_mapping)
+                render_output_to(output_node, tone_mapping, color_space)
             } else {
                 output_node
             };

@@ -418,12 +418,14 @@ pub enum Ktx2ColorSpace {
 }
 
 impl Ktx2ColorSpace {
-    /// The port's colour space with the same transfer function; it has no P3.
+    /// The same space as `texture.colorSpace` takes it.
     fn engine(self) -> ColorSpace {
         match self {
             Ktx2ColorSpace::NoColorSpace => ColorSpace::NoColorSpace,
-            Ktx2ColorSpace::Srgb | Ktx2ColorSpace::DisplayP3 => ColorSpace::Srgb,
-            Ktx2ColorSpace::LinearSrgb | Ktx2ColorSpace::LinearDisplayP3 => ColorSpace::LinearSrgb,
+            Ktx2ColorSpace::Srgb => ColorSpace::Srgb,
+            Ktx2ColorSpace::LinearSrgb => ColorSpace::LinearSrgb,
+            Ktx2ColorSpace::DisplayP3 => ColorSpace::DisplayP3,
+            Ktx2ColorSpace::LinearDisplayP3 => ColorSpace::LinearDisplayP3,
         }
     }
 
@@ -1235,10 +1237,10 @@ impl Ktx2Texture {
     /// The port's [`Texture`] for this result, carrying the same mipmaps,
     /// filters and colour space three's texture does.
     ///
-    /// The sRGB spaces carry over as they are. [`ColorSpace`] has no Display
-    /// P3, so a P3 texture becomes the sRGB space with the same transfer
-    /// function: it is sampled with the sRGB transfer, as `getFormat()` does,
-    /// but no gamut conversion follows, since the port has no P3 working space.
+    /// A Display P3 texture keeps its colour space, which picks an `-srgb`
+    /// format. As in three's WebGPU backend, sampling it undoes the transfer
+    /// but does not convert its primaries: do that in the material with
+    /// `convert_color_space( texel, LinearDisplayP3, LinearSrgb )`.
     pub fn into_texture(self) -> Result<Texture, Error> {
         let format = self.gpu_format()?;
         let color_space = self.color_space.engine();

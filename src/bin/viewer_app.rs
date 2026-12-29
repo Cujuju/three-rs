@@ -399,7 +399,6 @@ fn pointer_event(
 struct Gpu {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
-    format: wgpu::TextureFormat,
     size: (u32, u32),
 }
 
@@ -430,11 +429,16 @@ impl Viewer {
     fn configure_surface(&mut self) {
         let Some(gpu) = &mut self.gpu else { return };
         let scene = self.scene.as_mut().unwrap();
+        let caps = gpu.surface.get_capabilities(scene.renderer().adapter());
+        let (format, color_space) = scene
+            .renderer()
+            .surface_output(&caps)
+            .expect("unsupported viewer output");
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            format: gpu.format,
-            color_space: wgpu::SurfaceColorSpace::Auto,
-            view_formats: vec![gpu.format],
+            format,
+            color_space,
+            view_formats: vec![format],
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             width: gpu.size.0.max(1),
             height: gpu.size.1.max(1),
@@ -519,16 +523,9 @@ impl Viewer {
                 }
             };
 
-            let view = surface_texture
-                .texture
-                .create_view(&wgpu::TextureViewDescriptor {
-                    format: Some(gpu.format),
-                    ..Default::default()
-                });
-
-            // The canvas holds sRGB-encoded bytes, so `gpu.format` is the
-            // non-srgb view of the surface and the blit writes them verbatim.
-            let presented = scene.renderer().present(&view, gpu.format);
+            let format = surface_texture.texture.format();
+            let view = surface_texture.texture.create_view(&Default::default());
+            let presented = scene.renderer().present(&view, format);
             assert!(presented, "three-rs viewer: nothing to present");
 
             gpu.window.pre_present_notify();
@@ -593,18 +590,6 @@ impl ApplicationHandler for Viewer {
 
         let mut scene = Example::build(self.which, Some(instance.clone()));
 
-        let caps = surface.get_capabilities(scene.renderer().adapter());
-        let preferred = caps.formats[0];
-        // Present to a NON-srgb format: the canvas texture already holds
-        // sRGB-encoded bytes, and an `-srgb` view would encode them twice.
-        let linear = preferred.remove_srgb_suffix();
-        let format = if caps.formats.contains(&linear) {
-            linear
-        } else {
-            preferred
-        };
-        println!("surface formats: {:?} — using {format:?}", caps.formats);
-
         let size = window.inner_size();
         let size = (size.width.max(1), size.height.max(1));
         scene.set_size(size.0, size.1);
@@ -614,7 +599,6 @@ impl ApplicationHandler for Viewer {
         self.gpu = Some(Gpu {
             window: window.clone(),
             surface,
-            format,
             size,
         });
         self.requested_size = size;

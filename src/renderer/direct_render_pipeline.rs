@@ -18,8 +18,8 @@
 use std::cell::RefCell;
 
 use crate::cameras::RenderCamera;
-use crate::materials::{render_output, OutputContext, ToneMapping};
-use crate::math::Color;
+use crate::materials::{render_output_to, OutputContext, ToneMapping};
+use crate::math::{Color, ColorSpace};
 use crate::nodes::node::Type;
 use crate::nodes::tsl::{output_property, uniform_value};
 use crate::nodes::NodeRef;
@@ -28,8 +28,9 @@ use crate::objects::{Background, Scene};
 use super::Renderer;
 
 /// What `DirectRenderPipeline.context` was last built from: the output
-/// node's identity, `outputColorTransform` and the renderer's tone mapping.
-type ContextKey = (usize, bool, ToneMapping);
+/// node's identity, `outputColorTransform` and the renderer's tone mapping and
+/// output colour space.
+type ContextKey = (usize, bool, ToneMapping, ColorSpace);
 
 /// `new DirectRenderPipeline()` — the render path with no intermediate
 /// framebuffer; see the module docs.
@@ -41,7 +42,7 @@ pub struct DirectRenderPipeline {
     /// `renderPipeline.outputColorTransform`, default true.
     pub output_color_transform: bool,
     /// `_contextNode`, and what it was built from: the output node's identity,
-    /// `outputColorTransform` and the renderer's tone mapping, exactly as
+    /// `outputColorTransform` and the renderer's output settings, exactly as
     /// [`RenderPipeline`](super::RenderPipeline) caches its quad's fragment
     /// node. Rebuilding it every frame would give every material a new program
     /// every frame.
@@ -79,7 +80,7 @@ impl DirectRenderPipeline {
         // `_update()` reads the renderer's tone mapping *before* `render()`
         // neutralises it, so the transform the materials bake in is the one
         // the application set.
-        let hook = self.context(renderer.tone_mapping);
+        let hook = self.context(renderer.tone_mapping, renderer.output_color_space());
 
         // `_getBackgroundNode( scene )`: a solid `Color` background is
         // rendered by clearing, which no shader sees — so it would miss the
@@ -103,10 +104,15 @@ impl DirectRenderPipeline {
     }
 
     /// `_updateContext()`'s `getOutput` closure, memoised.
-    fn context(&self, tone_mapping: ToneMapping) -> OutputContext {
+    fn context(&self, tone_mapping: ToneMapping, color_space: ColorSpace) -> OutputContext {
         // `new DirectRenderPipeline( renderer, outputNode = output )`.
         let output_node = self.output_node.clone().unwrap_or_else(output_property);
-        let built_for = (output_node.key(), self.output_color_transform, tone_mapping);
+        let built_for = (
+            output_node.key(),
+            self.output_color_transform,
+            tone_mapping,
+            color_space,
+        );
         let mut cell = self.context.borrow_mut();
         if let Some((key, context)) = cell.as_ref() {
             if *key == built_for {
@@ -114,7 +120,7 @@ impl DirectRenderPipeline {
             }
         }
         let node = if self.output_color_transform {
-            render_output(output_node, tone_mapping)
+            render_output_to(output_node, tone_mapping, color_space)
         } else {
             output_node
         };

@@ -275,6 +275,7 @@ fn main() {
     out.fragment_node = Some(three_rs::materials::output_fragment_node(
         &framebuffer,
         three_rs::ToneMapping::None,
+        three_rs::ColorSpace::Srgb,
     ));
     show("output_color_transform", &out, SetupContext::default());
 
@@ -283,6 +284,7 @@ fn main() {
     out_reinhard.fragment_node = Some(three_rs::materials::output_fragment_node(
         &framebuffer,
         three_rs::materials::ToneMapping::Reinhard,
+        three_rs::ColorSpace::Srgb,
     ));
     show(
         "output_color_transform_reinhard",
@@ -1399,6 +1401,7 @@ fn main() {
     aces.fragment_node = Some(three_rs::materials::output_fragment_node(
         &framebuffer,
         three_rs::ToneMapping::AcesFilmic,
+        three_rs::ColorSpace::Srgb,
     ));
     show(
         "shadowmap_output_color_transform",
@@ -2839,6 +2842,7 @@ fn dump_shadowmap_opacity() {
     out.fragment_node = Some(three_rs::materials::output_fragment_node(
         &framebuffer,
         three_rs::ToneMapping::AgX,
+        three_rs::ColorSpace::Srgb,
     ));
     show(
         "shadowmap_opacity_output_agx",
