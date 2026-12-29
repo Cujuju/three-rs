@@ -2890,6 +2890,40 @@ fn intent_nested_distinguishes_deterministic_math() {
     );
 }
 
+/// An array is cacheable. A second intent captures a non-deterministic array.
+#[test]
+fn intent_loop_distinguishes_live_and_saved_arrays() {
+    let c = to_var(Some("c"), float(1.0));
+    let live = to_var_intent(array(vec![c.clone()]));
+    let saved = to_var_intent(to_var_intent(array(vec![c.clone()])));
+    let fixed = to_var_intent(to_var_intent(array(vec![float(2.0)])));
+    let body = loop_n("k", int(2), |_| {
+        vec![c.add_assign(live.element(0).add(saved.element(0)).add(fixed.element(0)))]
+    });
+    assert_body(
+        "intent_arrays",
+        block(
+            vec![c.clone(), live, saved, fixed, body],
+            vec4_join(vec![c, float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+}
+
+/// The outer intent checks a double intent and can unwrap only one layer.
+#[test]
+fn intent_loop_captures_triple_wrapped_constant_array() {
+    let c = to_var(Some("c"), float(1.0));
+    let saved = to_var_intent(to_var_intent(to_var_intent(array(vec![float(2.0)]))));
+    let body = loop_n("k", int(2), |_| vec![c.add_assign(saved.element(0))]);
+    assert_body(
+        "intent_triple",
+        block(
+            vec![c.clone(), saved, body],
+            vec4_join(vec![c, float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+}
+
 /// Only the uncacheable expression on the enclosing stack is captured.
 #[test]
 fn intent_loop_uses_the_declaration_stack() {

@@ -1140,7 +1140,7 @@ Partial: none.
 | `select` | Present | wgsl_select (src/nodes/tsl.rs:4887) | webgpu_volume_perlin (graded) |  |
 | `Var` | Present | NodeRef::to_var (src/nodes/tsl.rs:454) | tests/nodes_custom.rs | method form |
 | `Const` | Present | NodeRef::to_const (src/nodes/tsl.rs:466) | tests/nodes_custom.rs | method form |
-| `VarIntent` | Present | to_var_intent (src/nodes/tsl.rs:711) | tests/nodes_tsl_batch.rs | assignment scope and loop captures against r187 source (docs/nodes.md §59.1) |
+| `VarIntent` | Present | to_var_intent (src/nodes/tsl.rs:720) | tests/nodes_tsl_batch.rs | assignment scope and loop captures including arrays against r187 source (docs/nodes.md §59.1) |
 | `Discard` | Present | discard (src/nodes/tsl.rs:4875) | webgpu_deferred (graded) |  |
 | `Return` | Present | return_statement (src/nodes/tsl.rs:4870) | tests/nodes_custom.rs |  |
 

@@ -1114,11 +1114,15 @@ fn variable_type(v: &super::node::VarDef) -> String {
     }
 }
 
-/// `NodeBuilder.isDeterministic()` looks through an intent to constant math.
+/// `NodeBuilder.isDeterministic()` unwraps one intent per call, including each operand and array element.
 fn deterministic(node: &NodeRef) -> bool {
-    match node.node() {
+    let value = match node.node() {
+        Node::VarIntent(v) => v.value.node(),
+        other => other,
+    };
+    match value {
         Node::Const { .. } | Node::ConstArray { .. } => true,
-        Node::VarIntent(v) => deterministic(&v.value),
+        Node::Array { values, .. } => values.iter().flatten().all(deterministic),
         Node::Op { a, b, .. } => deterministic(a) && deterministic(b),
         Node::Math { args, .. } => args.iter().all(deterministic),
         Node::Neg { node, .. } | Node::Not { node } | Node::BitNot { node, .. } => {
@@ -1300,8 +1304,9 @@ impl NodeBuilder {
             }
             Node::Custom(custom) => !custom.is_cacheable(),
             Node::Block { statements, .. } => !statements.is_empty(),
-            Node::VarIntent(v) => !deterministic(&v.value),
-            Node::Const { .. }
+            Node::VarIntent(_) => !deterministic(value),
+            Node::Array { .. }
+            | Node::Const { .. }
             | Node::ConstArray { .. }
             | Node::Op { .. }
             | Node::Math { .. }

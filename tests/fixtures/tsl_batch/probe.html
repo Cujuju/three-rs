@@ -324,6 +324,24 @@
 				} );
 				return vec4( c, 0, 0, 1 );
 			} )() );
+			probe( 'intent_arrays', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const live = T.array( [ c ] ).toVarIntent();
+				const saved = T.array( [ c ] ).toVarIntent().toVarIntent();
+				const fixed = T.array( [ float( 2 ) ] ).toVarIntent().toVarIntent();
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => {
+					c.addAssign( live.element( 0 ).add( saved.element( 0 ) ).add( fixed.element( 0 ) ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'intent_triple', () => Fn( () => {
+				const c = float( 1 ).toVar( 'c' );
+				const saved = T.array( [ float( 2 ) ] ).toVarIntent().toVarIntent().toVarIntent();
+				Loop( { start: int( 0 ), end: int( 2 ), name: 'k' }, () => {
+					c.addAssign( saved.element( 0 ) );
+				} );
+				return vec4( c, 0, 0, 1 );
+			} )() );
 			probe( 'intent_loop', () => Fn( () => {
 				const c = float( 1 ).toVar( 'c' );
 				const saved = expression( 'c', 'float' ).toVarIntent();
