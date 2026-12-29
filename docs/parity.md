@@ -20,7 +20,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | materials | 36 | 22 | 8 | 4 | 2 | 65% |
 | textures | 18 | 12 | 4 | 0 | 2 | 75% |
 | loaders | 20 | 11 | 2 | 3 | 4 | 69% |
-| renderers | 39 | 16 | 3 | 2 | 18 | 76% |
+| renderers | 39 | 17 | 2 | 2 | 18 | 81% |
 | nodes | 141 | 129 | 7 | 0 | 5 | 95% |
 | tsl | 683 | 651 | 7 | 0 | 25 | 99% |
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
@@ -450,7 +450,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WebGPURenderer` | Partial | Renderer, RendererParameters (src/renderer/mod.rs), src/renderer/adapter.rs | tests/renderer_adapter.rs, adapter unit tests, tests/e2e/main.rs | Native callers can require a compiled wgpu backend. Adapter requests honor `power_preference` as a hint. Browser still requires WebGPU. r187's `forceWebGL` and automatic fallback need a separate WebGL2 renderer because WebGL2 lacks storage buffers, compute passes and indirect draws. |
 | `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_external_device.rs, tests/renderer_external_buffer.rs | no separate backend object; wgpu is the backend; `Texture::external`, `BufferAttribute::external`, and `InterleavedBuffer::external` cover caller-owned GPU resources |
 | `WebGLBackend` | N.A. | — | — | WebGL-only; three.js falls back to it when WebGPU is unavailable, while this port requires WebGPU with no WebGL2 fallback |
-| `Renderer` | Partial | Renderer (src/renderer/mod.rs:649) | tests/e2e/main.rs, tests/renderer_*.rs, tests/renderer_compile.rs | `compile()` is synchronous (wgpu has no async variant, docs/api.md §15), omits `targetScene` and `onProgress`, skips render hooks, and does not precompile nested `update_before` passes, reflectors, compute nodes, `RenderPipeline`/`DirectRenderPipeline` passes, or lazy mip pipelines |
+| `Renderer` | Present | Renderer (src/renderer/mod.rs:1587) | tests/e2e/main.rs, tests/renderer_*.rs, tests/renderer_compile.rs | Synchronous scene and subtree compilation with progress, hooks, nested node updates and mipmapped uploads. See docs/api.md §15 for pipeline boundaries |
 | `Backend` | N.A. | — | — | single backend |
 | `WebGLCapabilities` | N.A. | — | — | WebGL-only |
 | `Lighting` | Partial | Renderer.lighting_enabled (src/renderer/mod.rs:714) | webgpu_deferred, webgpu_lights_selective | flag only; no swappable Lighting object (TiledLighting) |
@@ -555,7 +555,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ColorSpaceNode` | Present | convert_color_space, working_to_color_space, color_space_to_working (src/nodes/display/color_space.rs:21) | tests/nodes_display_nodes_wgsl.rs (color_spaces_convert_as_three_does), tests/nodes_custom.rs | reads the default ColorManagement; a custom define() has no equivalent |
 | `FrontFacingNode` | Present | front_facing / Builtin::FrontFacing (src/nodes/tsl.rs:2064) | webgpu_loader_gltf_compressed |  |
 | `NormalMapNode` | Present | normal_map_with (src/nodes/tsl/normal_map.rs:62) | tests/nodes_foundation.rs (normal_maps, material_normals) | tangent and object space, including two-channel tangent maps |
-| `PassNode` | Present | pass / PassNode (src/renderer/pass.rs:117,54) | webgpu_postprocessing_bloom; webgpu_portal (a pass of a second scene with its own `backgroundNode`, read at `screenUV` inside the main render); tests/renderer_compile.rs | `.context( { getUV } )` is the narrow `sample()` (#352); `compile()` is synchronous and inherits `Renderer::compile`'s gaps (no nested `update_before` passes, reflectors, compute nodes, or lazy mip pipelines) |
+| `PassNode` | Present | pass / PassNode (src/renderer/pass.rs:117,54) | webgpu_postprocessing_bloom; webgpu_portal (a pass of a second scene with its own `backgroundNode`, read at `screenUV` inside the main render); tests/renderer_compile.rs | `.context( { getUV } )` is the narrow `sample()` (#352); synchronous `compile()` uses the pass target and MRT (docs/api.md §15) |
 | `RenderOutputNode` | Present | render_output (src/materials/node_material.rs:1040) | tests/nodes_custom.rs |  |
 | `ScreenNode` | Present | screen_uv, viewport_size, viewport_coordinate, viewport_uv (src/nodes/tsl.rs) | webgpu_mrt, webgpu_tsl_halftone; tests/nodes_tsl_batch.rs (viewport_coords_match) |  |
 | `ToneMappingNode` | Present | tone_mapping_node (src/materials/node_material.rs:1205), CustomToneMapping (src/materials/mod.rs:206) | tests/nodes_foundation.rs (tone_mapping), tests/renderer_node_references.rs | custom operator passed with the mode in place of a renderer library |

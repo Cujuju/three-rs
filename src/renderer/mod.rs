@@ -2048,6 +2048,11 @@ pub fn adopt_device(adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Q
     ADOPTED_DEVICE.with(|slot| *slot.borrow_mut() = Some((adapter, device, queue)));
 }
 
+struct Compilation<'a> {
+    root: Option<&'a ObjectRef>,
+    on_progress: &'a mut dyn FnMut(usize, usize),
+}
+
 impl Renderer {
     /// `new WebGPURenderer( parameters )`, plus the `init()` three.js does
     /// lazily: picking an adapter and creating a device, either of which the
@@ -2746,7 +2751,7 @@ impl Renderer {
                 allow_borrowed,
                 "render",
                 |renderer, camera| {
-                    renderer.render_scene(scene, camera, PassMode::Draw);
+                    renderer.render_scene(scene, camera, None);
                 },
             );
         });
@@ -2769,15 +2774,10 @@ impl Renderer {
     /// against `camera`, as in three.js, so objects outside the view frustum
     /// are compiled on demand when they become visible.
     ///
-    /// **Not compiled here (built on first render):** nested `update_before`
-    /// passes sampled by a material (call [`PassNode::compile`] to warm a
-    /// [`PassNode`]'s own scene), `reflector()` passes, `compute_node` kernels
-    /// referenced by a material, post-processing / composite passes driven by
-    /// [`RenderPipeline`] or [`DirectRenderPipeline`], and lazy mipmap
-    /// generation pipelines (which `info().build` does not count). Three.js'
-    /// optional `targetScene` and `onProgress` parameters are omitted, and
-    /// unlike three.js' `compileAsync()`, render hooks (`scene.on_before_render`
-    /// and `object.on_before_render`) are not invoked.
+    /// Runs the scene before hook, both object hooks and material node updates.
+    /// Nested renders and compute dispatches can write their own outputs.
+    /// Independent post-processing pipelines and unused mip formats stay lazy.
+    /// See [`Self::compile_with_progress`] and [`Self::compile_object`].
     ///
     /// Precompiled entries stay warm until their owning object (or scene /
     /// light for renderer-owned materials) draws with that material, or the
@@ -2795,31 +2795,65 @@ impl Renderer {
     /// released once rendering resumes, since `compile()` itself does not run
     /// the cache sweep.
     ///
-    /// Leaves no trace the next frame can observe: canvas and render-target
-    /// pixels, [`info`](Self::info) render/build/compute counts,
-    /// [`node_frame`](Self::node_frame) counters, deterministic random draws,
-    /// render callbacks, and renderer settings (including the current render
-    /// target) are untouched. [`Info::memory`]'s `programs` count reflects the
-    /// compiled programs now resident in the cache.
+    /// The outer pass submits no draw. Hooks and node updates can have side
+    /// effects. [`Info::memory`] counts the programs now resident in the cache.
     ///
     /// As with a first render, culling computes and caches a missing
     /// `bounding_sphere` on an instanced, batched or skinned mesh.
     pub fn compile<'a>(&mut self, scene: &Scene, camera: impl IntoSceneCamera<'a>) {
-        self.compile_with_camera(scene, camera.into_scene_camera());
+        self.compile_with_progress(scene, camera, |_, _| {});
     }
 
-    /// The body of [`compile`](Self::compile), past the argument.
-    fn compile_with_camera(&mut self, scene: &Scene, camera: SceneCamera<'_>) {
+    /// Reports (loaded, total) after each queued render item, including
+    /// cache hits. An empty list makes no calls.
+    pub fn compile_with_progress<'a>(
+        &mut self,
+        scene: &Scene,
+        camera: impl IntoSceneCamera<'a>,
+        on_progress: impl FnMut(usize, usize),
+    ) {
+        self.compile_object(&scene.node, camera, scene, on_progress);
+    }
+
+    /// Precompile a subtree before adding it to `target_scene`. Its visible
+    /// lights supplement the subtree's. Other target meshes are not queued.
+    /// Pass `|_, _| {}` to ignore progress.
+    pub fn compile_object<'a>(
+        &mut self,
+        object: &ObjectRef,
+        camera: impl IntoSceneCamera<'a>,
+        target_scene: &Scene,
+        mut on_progress: impl FnMut(usize, usize),
+    ) {
+        let root = (!ObjectRef::ptr_eq(object, &target_scene.node)).then_some(object);
+        if let Some(root) = root {
+            root.update_world_matrix(true, true);
+        }
+        let camera = camera.into_scene_camera();
         self.with_fullscreen_pass(false, |renderer| {
             let allow_borrowed = renderer.call_depth > 0;
             renderer.with_scene_camera(
-                scene,
+                target_scene,
                 camera,
                 allow_borrowed,
                 "compile",
                 |renderer, camera| {
                     let saved_build = renderer.info.build;
-                    renderer.render_scene(scene, camera, PassMode::Compile);
+                    let frame = renderer.node_frame.frame_id;
+                    let previous = renderer.node_frame.enter_call();
+                    renderer.call_depth += 1;
+                    renderer.render_scene(
+                        target_scene,
+                        camera,
+                        Some(Compilation {
+                            root,
+                            on_progress: &mut on_progress,
+                        }),
+                    );
+                    renderer.call_depth -= 1;
+                    // Only close a frame this compile opened for node updates.
+                    let opened = renderer.node_frame.frame_id != frame;
+                    renderer.node_frame.end_render(previous, opened);
                     renderer.info.build = saved_build;
                 },
             );
@@ -2874,10 +2908,20 @@ impl Renderer {
 
     /// The body of [`render`](Self::render) and [`compile`](Self::compile),
     /// once the matrix updates have run.
-    fn render_scene(&mut self, scene: &Scene, camera: &dyn RenderCamera, mode: PassMode) {
+    fn render_scene(
+        &mut self,
+        scene: &Scene,
+        camera: &dyn RenderCamera,
+        compilation: Option<Compilation<'_>>,
+    ) {
+        let mode = if compilation.is_some() {
+            PassMode::Compile
+        } else {
+            PassMode::Draw
+        };
         let shadow_scene = Rc::new(ShadowScene::new(scene, camera, mode));
         let outer = self.shadow_scene.replace(shadow_scene.clone());
-        self.render_scene_lit(scene, camera, &shadow_scene, mode);
+        self.render_scene_lit(scene, camera, &shadow_scene, compilation);
         self.shadow_scene = outer;
     }
 
@@ -2888,8 +2932,9 @@ impl Renderer {
         scene: &Scene,
         camera: &dyn RenderCamera,
         shadow_scene: &ShadowScene,
-        mode: PassMode,
+        compilation: Option<Compilation<'_>>,
     ) {
+        let mode = shadow_scene.mode;
         // `DirectRenderPipeline`'s `getOutput` hook, which every material of
         // this render carries into its own setup. three.js makes the decision
         // inside the closure — `if ( renderer.isOutputTarget === false && … )
@@ -2903,14 +2948,13 @@ impl Renderer {
 
         // `sceneRef.onBeforeRender( this, scene, camera, renderTarget )`,
         // after the matrix updates and before the projection.
-        if mode == PassMode::Draw {
-            self.call_scene_hook(scene, camera, false);
-        }
+        self.call_scene_hook(scene, camera, false);
 
         // `Renderer._renderScene()`: `_projectObject()` walks the real scene
         // graph into the render list, `finish()`/`sort()` order it, and
         // `_background.update()` then unshifts the skybox, so it draws first.
-        let mut render_list = self.project_scene(scene, camera);
+        let mut render_list =
+            self.project_root(scene, camera, compilation.as_ref().and_then(|c| c.root));
 
         let mut items = Vec::with_capacity(render_list.len() + 1);
 
@@ -3142,9 +3186,7 @@ impl Renderer {
         // runs here instead: still after `updateMatrixWorld()` and the
         // scene-level cull, and still before anything reads `_multiDrawCount`,
         // the indirect texture or the bind group built from it.
-        // Skipped during `compile()` so the `BatchedMesh` draw list and
-        // `LineSegments2.resolution` stay untouched before the first render.
-        if mode == PassMode::Draw {
+        {
             let batch_camera = crate::objects::BatchCamera {
                 projection_matrix: camera.projection_matrix(),
                 matrix_world_inverse: camera.matrix_world_inverse(),
@@ -3272,13 +3314,17 @@ impl Renderer {
         // per item that the render-object function passes on — before the
         // `DoubleSide` split, so once for both halves. The port records the
         // whole pass after this, so every item's hook runs before any draw.
-        let hooked = if mode == PassMode::Draw {
-            let hooked = self.hooked_items(&draws);
-            self.call_object_hooks(&hooked, scene, camera, false);
-            hooked
+        let hooked = self.hooked_items(&draws);
+        if compilation.is_some() {
+            // renderObject queues the work between the two hooks.
+            for entry in &hooked {
+                let one = std::slice::from_ref(entry);
+                self.call_object_hooks(one, scene, camera, false);
+                self.call_object_hooks(one, scene, camera, true);
+            }
         } else {
-            Vec::new()
-        };
+            self.call_object_hooks(&hooked, scene, camera, false);
+        }
 
         for SceneDraw { item, side, .. } in draws {
             let object = item.node.borrow();
@@ -3564,20 +3610,19 @@ impl Renderer {
             items.push(renderable);
         }
 
-        if mode == PassMode::Compile {
-            let scene_owner = scene.node.downgrade();
-            self.compile_list(&items, &scene_owner);
-            return;
-        }
-
         // `ReflectorBaseNode.updateBefore()`, which three runs from
         // `_renderObjectDirect()` just before the item that carries it draws:
         // each reflector renders the scene from its mirrored camera, once per
         // `render()`. See `reflector.rs`.
         if crate::nodes::reflector_node::any() {
             self.call_depth += 1;
-            self.update_reflectors(scene, camera, &mut items);
+            self.update_reflectors(scene, camera, &mut items, mode);
             self.call_depth -= 1;
+        }
+
+        if let Some(compilation) = compilation {
+            self.compile_list(&items, &scene.node.downgrade(), compilation.on_progress);
+            return;
         }
 
         // `Background.update()`: a `Color` background becomes the clear colour
@@ -4462,10 +4507,12 @@ impl Renderer {
 
     /// `Renderer._renderScene()`'s render-list half: `renderList.begin()`,
     /// `_projectObject( scene, … )`, `finish()` and `sort()`.
-    ///
-    /// Public so a caller can inspect what a frame would draw — the e2e harness
-    /// and the lights work of later rungs both want the list without the draw.
-    pub(crate) fn project_scene(&self, scene: &Scene, camera: &dyn RenderCamera) -> RenderList {
+    fn project_root(
+        &self,
+        scene: &Scene,
+        camera: &dyn RenderCamera,
+        root: Option<&ObjectRef>,
+    ) -> RenderList {
         let mut render_list = RenderList::new();
         // `PassNode.updateBefore()` writes `camera.layers.mask` and restores it
         // after its render. The port keeps the override on the renderer and
@@ -4475,12 +4522,20 @@ impl Renderer {
             project_camera.layers = layers;
         }
         project_object(
-            &scene.node,
+            root.unwrap_or(&scene.node),
             &project_camera,
             0.0,
             &mut render_list,
             self.sort_objects,
         );
+        if root.is_some() {
+            scene.node.traverse_visible(&mut |node| {
+                let object = node.borrow();
+                if object.is_light && object.layers.test(&project_camera.layers) {
+                    render_list.lights.push(node.clone());
+                }
+            });
+        }
         render_list.sort();
         render_list
     }
@@ -4655,8 +4710,13 @@ impl Renderer {
     /// Precompile counterpart of [`render_list`](Self::render_list): build
     /// every renderable's program and pipeline for the target the next render
     /// would draw into, plus the output quad's when going through the internal
-    /// framebuffer target, without touching pass attachments or submitting.
-    fn compile_list(&mut self, items: &[Renderable], scene_owner: &WeakObjectRef) {
+    /// framebuffer target. Only node updates and texture uploads can submit.
+    fn compile_list(
+        &mut self,
+        items: &[Renderable],
+        scene_owner: &WeakObjectRef,
+        on_progress: &mut dyn FnMut(usize, usize),
+    ) {
         let use_frame_buffer_target =
             self.needs_frame_buffer_target() && self.render_target.is_none();
 
@@ -4677,7 +4737,21 @@ impl Renderer {
             None => self.canvas_pass_format(true),
         };
 
-        self.compile_items(items, &format, scene_owner);
+        for (index, item) in items.iter().enumerate() {
+            if let Some(node) = self.compile_item(item, &format, scene_owner) {
+                if !(node.update_before.is_empty()
+                    && node.update.is_empty()
+                    && node.update_after.is_empty()
+                    && node.texture_slots.is_empty())
+                {
+                    self.node_frame.open(crate::utils::now_ms());
+                }
+                let subject = self.update_material(item, &node);
+                self.compile_texture_mipmaps(&node);
+                self.finish_material_update(&node, subject);
+            }
+            on_progress(index + 1, items.len());
+        }
 
         if use_frame_buffer_target {
             let output = self.output_renderable(target.as_ref().expect(
@@ -4685,6 +4759,32 @@ impl Renderer {
             ));
             let canvas_format = self.canvas_pass_format(true);
             self.compile_items(&[output], &canvas_format, scene_owner);
+        }
+    }
+
+    /// Three's binding update uploads sampled textures. Use the normal
+    /// upload paths for mip chains so their format-specific pipelines are warm.
+    fn compile_texture_mipmaps(&mut self, node: &NodeProgram) {
+        for desc in node.groups.iter().flatten() {
+            let BindingDesc::Texture { source, .. } = desc else {
+                continue;
+            };
+            let slot = source.slot_value();
+            match slot.as_ref().unwrap_or(source) {
+                TextureSource::Texture2D(texture)
+                    if texture.borrow().own_gpu && texture.mip_level_count() > 1 =>
+                {
+                    self.ensure_texture_2d(texture);
+                    self.update_storage_mipmaps(texture);
+                }
+                TextureSource::DataArray(texture) if texture.mip_level_count() > 1 => {
+                    self.ensure_data_array_texture(texture);
+                }
+                TextureSource::Cube(texture) if texture.mip_level_count() > 1 => {
+                    self.ensure_cube_texture(texture);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -4696,17 +4796,73 @@ impl Renderer {
         fallback_owner: &WeakObjectRef,
     ) {
         for item in items {
-            let owner = item
-                .object
-                .as_ref()
-                .map(ObjectRef::downgrade)
-                .unwrap_or_else(|| fallback_owner.clone());
-            if let Some((program, _)) =
-                self.compile_item_pipeline(item, format, PassMode::Compile, Some(&owner))
-            {
-                self.compile_slot_shadows(&program.light_reads);
+            self.compile_item(item, format, fallback_owner);
+        }
+    }
+
+    fn compile_item(
+        &mut self,
+        item: &Renderable,
+        format: &PassFormat,
+        fallback_owner: &WeakObjectRef,
+    ) -> Option<Rc<NodeProgram>> {
+        let owner = item.object.as_ref().map(ObjectRef::downgrade);
+        let (program, _) = self.compile_item_pipeline(
+            item,
+            format,
+            PassMode::Compile,
+            Some(owner.as_ref().unwrap_or(fallback_owner)),
+        )?;
+        self.compile_slot_shadows(&program.light_reads);
+        Some(program)
+    }
+
+    fn update_material(
+        &mut self,
+        item: &Renderable,
+        node: &NodeProgram,
+    ) -> Option<Rc<crate::nodes::frame::FrameSubject>> {
+        let has_updates = !(node.update_before.is_empty()
+            && node.update.is_empty()
+            && node.update_after.is_empty());
+        let subject = has_updates.then(|| {
+            // The item holds a copy; the callback sees the source's id.
+            let mut material = item.material.clone();
+            material.id = materials::MaterialId::of(item.key.id);
+            Rc::new(crate::nodes::frame::FrameSubject {
+                object: item.object.clone(),
+                material,
+            })
+        });
+        let outer_subject = self.node_frame.enter_draw(subject.clone());
+        for entry in &node.update_before {
+            self.update_before_node(entry);
+        }
+        // A swapped `uniformTexture()` may hold another pass's texture.
+        for slot in &node.texture_slots {
+            let value = slot.slot_value().map(|value| value.id());
+            if let Some(entry) = value.and_then(crate::nodes::frame::texture_update) {
+                self.update_before_node(&entry);
             }
         }
+        for entry in &node.update {
+            self.update_node(entry);
+        }
+        self.node_frame.enter_draw(outer_subject);
+
+        subject
+    }
+
+    fn finish_material_update(
+        &mut self,
+        node: &NodeProgram,
+        subject: Option<Rc<crate::nodes::frame::FrameSubject>>,
+    ) {
+        let outer_subject = self.node_frame.enter_draw(subject);
+        for entry in &node.update_after {
+            self.update_after_node(entry);
+        }
+        self.node_frame.enter_draw(outer_subject);
     }
 
     /// Attachment formats and sample count of `render_target`, matching
@@ -4930,33 +5086,7 @@ impl Renderer {
             // renderObject )`.
             //
             // `nodeFrame.object` / `.material` are this draw's for each phase.
-            let has_updates = !(node.update_before.is_empty()
-                && node.update.is_empty()
-                && node.update_after.is_empty());
-            let subject = has_updates.then(|| {
-                // The item holds a copy; the callback sees the source's id.
-                let mut material = item.material.clone();
-                material.id = materials::MaterialId::of(item.key.id);
-                Rc::new(crate::nodes::frame::FrameSubject {
-                    object: item.object.clone(),
-                    material,
-                })
-            });
-            let outer_subject = self.node_frame.enter_draw(subject.clone());
-            for entry in &node.update_before {
-                self.update_before_node(entry);
-            }
-            // A swapped `uniformTexture()` may hold another pass's texture.
-            for slot in &node.texture_slots {
-                let value = slot.slot_value().map(|value| value.id());
-                if let Some(entry) = value.and_then(crate::nodes::frame::texture_update) {
-                    self.update_before_node(&entry);
-                }
-            }
-            for entry in &node.update {
-                self.update_node(entry);
-            }
-            self.node_frame.enter_draw(outer_subject);
+            let subject = self.update_material(item, &node);
 
             // After the updates above, which place the shadow cameras.
             let mut slot_lights = slot_states(&node.light_reads, &camera_uniforms.camera_view);
@@ -5208,11 +5338,7 @@ impl Renderer {
             // `nodes.updateAfter( renderObject )`, once the draw is made. The
             // object's borrow ends first, so an update may touch it.
             drop(object);
-            let outer_subject = self.node_frame.enter_draw(subject);
-            for entry in &node.update_after {
-                self.update_after_node(entry);
-            }
-            self.node_frame.enter_draw(outer_subject);
+            self.finish_material_update(&node, subject);
         }
 
         // Every framebuffer copy, by the index of the draw it goes before:

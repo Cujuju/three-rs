@@ -17,6 +17,10 @@ have their own sections after the release they ship with. The format follows [Ke
   (for example, enable wgpu's `dx12` feature on Windows). An unavailable
   backend returns an error. `power_preference` hints at GPU choice
   on native and browser adapter requests. Existing devices keep their adapter.
+- **Renderer warm-up** (#167). Use `compile_object` for a subtree with its
+  destination scene and `compile_with_progress` for whole-scene progress.
+  Compilation now invokes render hooks and node updates, including sampled
+  passes, reflections and compute dispatches, and uploads sampled mip chains.
 
 - **Display P3 and extended sRGB output** (#101). Use `Renderer::surface_output`
   to select a compatible surface. Extended sRGB requires a half-float canvas.

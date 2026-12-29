@@ -33,6 +33,7 @@ impl Renderer {
         scene: &Scene,
         camera: &dyn RenderCamera,
         items: &mut [Renderable],
+        mode: super::PassMode,
     ) {
         // The same colour, depth and sample count as the scene draw.
         let format = match &self.render_target {
@@ -53,8 +54,7 @@ impl Renderer {
             };
 
             let owner = object.downgrade();
-            let program =
-                self.node_builder_state(item, &format, super::PassMode::Draw, Some(&owner));
+            let program = self.node_builder_state(item, &format, mode, Some(&owner));
             let mut reflectors: Vec<Reflector> = Vec::new();
             for desc in program.groups.iter().flatten() {
                 if let BindingDesc::Texture {

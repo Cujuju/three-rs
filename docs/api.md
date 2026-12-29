@@ -803,21 +803,39 @@ exception is a user-written `CustomNode` that itself owns a pass over the scene
 it is compiled in: programs always own the custom nodes in a material's graph,
 so that scene is not released if it is dropped before its first draw.
 
-Deliberate differences from three.js' `compileAsync()` (see
-`Renderer::compile`'s rustdoc for the exact list of what is compiled and what
-is still built on first render):
+### What compilation runs
 
-- **No render callbacks.** three.js calls `scene.onBeforeRender` and
-  `object.onBeforeRender` while precompiling; the port skips them so
-  `compile()` has no user-visible callback or scene-object side effects.
-- **Shadow passes and the canvas output pass are compiled.** three.js skips
-  shadow-map rendering while precompiling and does not compile the output
-  quad; the port compiles both so the first `render()` creates no shadow or
-  output pipelines either.
-- **Frustum culling stays.** As in three.js, `compile()` culls against
-  `camera` rather than walking hidden or off-frustum objects.
-- **`targetScene` and `onProgress` are omitted.** Neither is needed for
-  whole-scene precompilation without an async yield loop.
+[Renderer.compileAsync at r187](https://github.com/mrdoob/three.js/blob/5f610f5/src/renderers/common/Renderer.js#L896-L1123)
+queues visible work, then updates nodes and bindings for each item. The Rust
+entry points share that walk.
+
+- `compile_with_progress(scene, camera, |loaded, total| …)` reports one-based
+  completion for every queued item, including cache hits, background draws
+  and separate sides. Empty queues emit nothing. Extra shadow and canvas
+  output pipelines are outside this count.
+- `compile_object(root, camera, target_scene, on_progress)` warms a detached
+  subtree using the destination scene's lighting, environment, fog, overrides
+  and background. Camera layers and frustum culling apply. Other destination
+  meshes stay out of the main queue. Use `|_, _| {}` to ignore progress.
+- The scene's before hook runs before projection. Objects receive both hooks
+  as work is queued. The outer scene's after hook only runs on render.
+  Hooks can change scene state, including batch draw lists and line resolution.
+- Material updates can render sampled passes and reflections and dispatch
+  compute kernels. A pass over the same scene recursively compiles its target
+  without drawing, since WebGPU forbids sampling a current color attachment.
+  The outer pass does not draw. Nested work can change textures, counters
+  and the node clock.
+- [Texture uploads](https://github.com/mrdoob/three.js/blob/5f610f5/src/renderers/common/Textures.js#L410-L419)
+  generate automatic mip chains for sampled mipmapped textures. Manual levels
+  need no generation. Mips produced by later framebuffer copies or target
+  draws stay lazy. Neither renderer prebuilds a catalog of mip formats.
+- Neither renderer discovers a separate `RenderPipeline` composite or
+  `DirectRenderPipeline` output transform from the scene. Those depend on
+  the pipeline's own render call. Standalone compute flows are outside this
+  scene walk too.
+- The port also warms shadow and canvas output pipelines. r187
+  [skips shadow updates](https://github.com/mrdoob/three.js/blob/5f610f5/src/nodes/lighting/ShadowNode.js#L796)
+  during compilation and leaves the output quad to rendering.
 
 ## Where each decision came from
 
