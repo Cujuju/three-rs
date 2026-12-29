@@ -26,6 +26,30 @@ use std::sync::Mutex;
 use three_rs::loaders::{Ktx2Loader, Ktx2Support, Ktx2Texture};
 use three_rs::textures::{MinFilter, TextureFilter};
 
+#[test]
+fn texture_keeps_p3_primaries_and_transfer() {
+    use three_rs::{loaders::Ktx2ColorSpace, ColorSpace};
+    let file = three_rs::testing::three_js_dir().join("examples/textures/ktx2/2d_bc7.ktx2");
+    if !file.exists() {
+        eprintln!("skipping P3 upload metadata: no three.js fixture");
+        return;
+    }
+    let mut decoded = Ktx2Loader::new().load(file).unwrap();
+    for (space, expected, srgb) in [
+        (Ktx2ColorSpace::DisplayP3, ColorSpace::DisplayP3, true),
+        (
+            Ktx2ColorSpace::LinearDisplayP3,
+            ColorSpace::LinearDisplayP3,
+            false,
+        ),
+    ] {
+        decoded.color_space = space;
+        let texture = decoded.clone().into_texture().unwrap();
+        assert_eq!(texture.color_space(), expected);
+        assert_eq!(texture.format().is_srgb(), srgb);
+    }
+}
+
 /// The device profiles `tools/ktx2_reference.mjs` knows.
 const PROFILES: [&str; 4] = ["rgba", "bc", "astc", "etc2"];
 

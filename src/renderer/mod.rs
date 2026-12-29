@@ -4,6 +4,7 @@
 //! texture, read back.
 
 mod bindings;
+mod canvas_output;
 mod canvas_target;
 pub mod cube_render_target;
 mod direct_render_pipeline;
@@ -1678,6 +1679,8 @@ pub struct Renderer {
 
     /// `Renderer._outputBufferType`, `HalfFloatType` by default.
     output_buffer_type: TextureType,
+    /// `WebGPUUtils.getPreferredCanvasFormat()`, from `parameters.outputType`.
+    canvas_format: wgpu::TextureFormat,
 
     mipmap_shader: MipmapShader,
     /// Compiled programs, keyed by the node builder's cache key — one per
@@ -1920,6 +1923,11 @@ pub struct RendererParameters {
     /// perspective cameras and linear depth for orthographic cameras.
     /// Off by default. Effects reading raw depth must support this encoding.
     pub logarithmic_depth_buffer: bool,
+    /// `parameters.outputType` — the canvas's own type: `UnsignedByte`, which
+    /// is what `None` means, or `HalfFloat` for a canvas that keeps values
+    /// above 1, as [`ColorSpace::ExtendedSrgb`](crate::ColorSpace::ExtendedSrgb)
+    /// needs. A constructor panics on any other type.
+    pub output_type: Option<TextureType>,
 }
 
 /// The wgpu backend every entry point in this crate asks an instance for, in
@@ -2188,6 +2196,7 @@ impl Renderer {
             screen_reads: None,
             screen_read_textures: screen_reads::Destinations::default(),
             output_buffer_type: TextureType::HalfFloat,
+            canvas_format: canvas_output::canvas_format(parameters.output_type),
             mipmap_shader,
             programs: HashMap::new(),
             node_builder_states: HashMap::new(),
@@ -2306,7 +2315,8 @@ impl Renderer {
     /// allocates. `None` goes back.
     ///
     /// This is [`CanvasTarget::set_texture`] on the current canvas target. The
-    /// texture must be `Rgba8Unorm`, 2D, single-sample,
+    /// texture must be `Rgba8Unorm` (`Rgba16Float` when
+    /// [`RendererParameters::output_type`] is `HalfFloat`), 2D, single-sample,
     /// single-mip, single-layer, match the drawing buffer's size, and include
     /// `RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING`.
     ///
@@ -2426,9 +2436,12 @@ impl Renderer {
                 antialias: self.samples > 0,
                 stencil: self.stencil,
                 logarithmic_depth_buffer: self.logarithmic_depth_buffer,
+                output_type: (self.canvas_format == wgpu::TextureFormat::Rgba16Float)
+                    .then_some(TextureType::HalfFloat),
             },
             instance,
         )?;
+        renderer.output_color_space = self.output_color_space;
         renderer.shadow_map_enabled = self.shadow_map_enabled;
         renderer.shadow_map_type = self.shadow_map_type;
         renderer.shadow_map_transmitted = self.shadow_map_transmitted;
@@ -4673,7 +4686,7 @@ impl Renderer {
     /// [`canvas_pass`](Self::canvas_pass) without touching `self.canvas`.
     fn canvas_pass_format(&self, needs_depth: bool) -> PassFormat {
         PassFormat {
-            color_format: CANVAS_FORMAT,
+            color_format: self.canvas_format,
             color_attachments: 1,
             extra_color_targets: [None; MAX_EXTRA_COLOR_ATTACHMENTS],
             color_blend: None,
@@ -5476,10 +5489,17 @@ impl Renderer {
     fn output_renderable(&mut self, render_target: &RenderTarget) -> Renderable {
         let texture = render_target.texture();
         // The variant is what `getOutputNode( texture )` was built from.
-        let key = MaterialKey::of(&self.output_material)
-            .variant(hash_of(&(texture.id(), self.tone_mapping)));
+        let key = MaterialKey::of(&self.output_material).variant(hash_of(&(
+            texture.id(),
+            self.tone_mapping,
+            self.output_color_space,
+        )));
         let mut material = self.output_material.clone();
-        material.fragment_node = Some(materials::output_fragment_node(&texture, self.tone_mapping));
+        material.fragment_node = Some(materials::output_fragment_node(
+            &texture,
+            self.tone_mapping,
+            self.output_color_space,
+        ));
 
         Renderable {
             object: None,
@@ -5876,6 +5896,11 @@ impl Renderer {
         #[cfg(target_arch = "wasm32")]
         {
             let (texture, width, height) = self.canvas_color()?;
+            if texture.format() != wgpu::TextureFormat::Rgba8Unorm {
+                return Err(Error::Readback {
+                    reason: format!("{:?} is not rgba8unorm", texture.format()),
+                });
+            }
             let readback = self.submit_readback_at(&texture, 0, 0, width, height)?;
             self.await_readback(readback).await
         }
@@ -5912,7 +5937,7 @@ impl Renderer {
         {
             if let Some(texture) = &self.canvas_target.state().texture {
                 let (width, height) = self.drawing_buffer_size();
-                check_canvas_texture(texture, width, height)?;
+                check_canvas_texture(texture, self.canvas_format, width, height)?;
             }
             let sample_count = self.canvas.as_ref().map_or(1, |c| c.sample_count);
             self.prepare_canvas(false, sample_count);
@@ -6068,14 +6093,7 @@ impl Renderer {
         }
 
         let (width, height, bytes) = self.read_texture_bytes(&texture, 0, width, height)?;
-        let pixels = bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|half| crate::extras::from_half_float(u16::from_le_bytes(*half)))
-            .collect();
-
-        Ok((width, height, pixels))
+        Ok((width, height, decode_rgba16f(&bytes)))
     }
 
     /// The one copy-to-buffer-and-map path both RGBA8 readbacks above go
@@ -9936,30 +9954,10 @@ impl Renderer {
     /// `Renderer.needsFrameBufferTarget` — true when the output needs tone
     /// mapping or a colour-space conversion: `isOutputTarget && ( toneMapping
     /// !== NoToneMapping || outputColorSpace !== workingColorSpace )`.
-    /// The port has no `toneMapping` on the renderer, so the first term is
-    /// always false and the predicate is the second: the output space differs
-    /// from the working space, and `neutral_output` has not zeroed both.
     fn needs_frame_buffer_target(&self) -> bool {
-        !self.neutral_output && self.output_color_space != crate::math::ColorSpace::LinearSrgb
-    }
-
-    /// `renderer.outputColorSpace = …`. Setting it to the working space,
-    /// `LinearSRGBColorSpace`, is what `webgpu_tsl_interoperability` does:
-    /// `needsFrameBufferTarget` then answers false and the scene is drawn into
-    /// the canvas with no colour-transform pass behind it.
-    ///
-    /// The canvas is only ever configured for sRGB, so any other space is
-    /// refused with a warning and the current one stays.
-    pub fn set_output_color_space(&mut self, color_space: crate::math::ColorSpace) {
-        use crate::math::ColorSpace;
-        if !matches!(
-            color_space,
-            ColorSpace::Srgb | ColorSpace::LinearSrgb | ColorSpace::NoColorSpace
-        ) {
-            eprintln!("three-rs: Renderer: output colour space {color_space:?} is not supported");
-            return;
-        }
-        self.output_color_space = color_space;
+        !self.neutral_output
+            && (self.tone_mapping != ToneMapping::None
+                || self.output_color_space != crate::math::ColorSpace::LinearSrgb)
     }
 
     /// `RenderPipeline.render()`'s save/set/restore of `renderer.toneMapping`
@@ -10325,7 +10323,7 @@ impl Renderer {
             depth_slice: None,
             depth: depth.clone(),
             depth_texture: canvas.depth.clone(),
-            color_format: CANVAS_FORMAT,
+            color_format: self.canvas_format,
             depth_format: depth.map(|_| depth_buffer_format(self.stencil)),
             sample_count: canvas.sample_count,
             width: canvas.width,
@@ -10347,7 +10345,7 @@ impl Renderer {
         let (width, height) = self.drawing_buffer_size();
         let host = self.canvas_target.state().texture.clone();
         if let Some(texture) = &host {
-            if let Err(error) = check_canvas_texture(texture, width, height) {
+            if let Err(error) = check_canvas_texture(texture, self.canvas_format, width, height) {
                 panic!("three-rs: {error}");
             }
         }
@@ -10359,7 +10357,7 @@ impl Renderer {
             {
                 let color = canvas.color.is_none().then(|| match &host {
                     Some(texture) => texture.clone(),
-                    None => create_canvas_color(&self.device, width, height),
+                    None => create_canvas_color(&self.device, self.canvas_format, width, height),
                 });
                 let depth = (needs_depth && canvas.depth.is_none()).then(|| {
                     self.create_depth_buffer(width, height, sample_count, self.stencil, false)
@@ -10380,7 +10378,7 @@ impl Renderer {
 
         let color = match &host {
             Some(texture) => texture.clone(),
-            None => create_canvas_color(&self.device, width, height),
+            None => create_canvas_color(&self.device, self.canvas_format, width, height),
         };
 
         let msaa = (sample_count > 1).then(|| {
@@ -10394,7 +10392,7 @@ impl Renderer {
                 mip_level_count: 1,
                 sample_count,
                 dimension: wgpu::TextureDimension::D2,
-                format: CANVAS_FORMAT,
+                format: self.canvas_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
             })
@@ -10701,17 +10699,17 @@ impl std::future::Future for MapFuture {
     }
 }
 
-/// The canvas colour format. Chrome's preferred WebGPU canvas format on this
-/// platform is `bgra8unorm`; `rgba8unorm` is the same 8-bit-per-channel unorm
-/// target with the channels already in readback order.
-const CANVAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-
 /// Usages required on the canvas colour texture (renderer-owned or host-supplied).
 const CANVAS_USAGES: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
     .union(wgpu::TextureUsages::COPY_SRC)
     .union(wgpu::TextureUsages::TEXTURE_BINDING);
 
-fn create_canvas_color(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Texture {
+fn create_canvas_color(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+) -> wgpu::Texture {
     device.create_texture(&wgpu::TextureDescriptor {
         label: Some("three-rs canvas"),
         size: wgpu::Extent3d {
@@ -10722,20 +10720,22 @@ fn create_canvas_color(device: &wgpu::Device, width: u32, height: u32) -> wgpu::
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: CANVAS_FORMAT,
+        format,
         usage: CANVAS_USAGES,
         view_formats: &[],
     })
 }
 
 /// Whether a host texture can be the canvas of a `width` x `height` drawing buffer.
-fn check_canvas_texture(texture: &wgpu::Texture, width: u32, height: u32) -> Result<(), Error> {
+fn check_canvas_texture(
+    texture: &wgpu::Texture,
+    format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+) -> Result<(), Error> {
     let size = (texture.width(), texture.height());
-    let reason = if texture.format() != CANVAS_FORMAT {
-        format!(
-            "format must be {CANVAS_FORMAT:?}, got {:?}",
-            texture.format()
-        )
+    let reason = if texture.format() != format {
+        format!("format must be {format:?}, got {:?}", texture.format())
     } else if texture.dimension() != wgpu::TextureDimension::D2 {
         format!("dimension must be D2, got {:?}", texture.dimension())
     } else if texture.sample_count() != 1 {

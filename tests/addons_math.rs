@@ -412,6 +412,8 @@ fn color_spaces() -> Value {
     let style = |space: &ColorSpace| json!(Color::new(0.3, 0.5, 0.7).get_style_in(*space));
     json!({
         "convert": all.map(|from| all.map(|to| convert(from, to))),
+        "getRGB": all.map(|space| Color::new(1.0, 0.25, 0.125).get_rgb(space).to_array()),
+        "setRGB": all.map(|space| Color::default().set_rgb(0.5, 0.5, 0.5, space).to_array()),
         "primaries": all.map(|space| management.get_primaries(space)),
         "luminance": all.map(|space| management.get_luminance_coefficients(Some(space))),
         "style": all[..5].iter().map(style).collect::<Value>(),

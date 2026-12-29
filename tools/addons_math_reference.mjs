@@ -280,6 +280,8 @@ function colorSpaces() {
 	const all = [ THREE.LinearSRGBColorSpace, THREE.SRGBColorSpace, ...Object.keys( spaces ) ];
 	return {
 		convert: all.map( from => all.map( to => ColorManagement.convert( new Color( 0.3, 0.5, 0.7 ), from, to ).toArray() ) ),
+		getRGB: all.map( space => new Color( 1, 0.25, 0.125 ).getRGB( new Color(), space ).toArray() ),
+		setRGB: all.map( space => new Color().setRGB( 0.5, 0.5, 0.5, space ).toArray() ),
 		primaries: all.map( space => ColorManagement.getPrimaries( space ) ),
 		luminance: all.map( space => vector( ColorManagement.getLuminanceCoefficients( new Vector3(), space ) ) ),
 		style: all.slice( 0, - 1 ).map( space => new Color( 0.3, 0.5, 0.7 ).getStyle( space ) ),

@@ -11,6 +11,7 @@ use super::toon;
 use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
 use crate::lights::LightKind;
+use crate::math::ColorSpace;
 use crate::nodes::lighting::{push_lighting, LightingInputs, NodeLighting};
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::FogNode;
@@ -1192,23 +1193,34 @@ pub fn instanced_range(
 pub fn output_fragment_node(
     framebuffer: &crate::textures::Texture,
     tone_mapping: ToneMapping,
+    color_space: ColorSpace,
 ) -> NodeRef {
     let coord = frag_coord().xy().div(viewport_size());
     let color = texture_uv(framebuffer, coord);
-    render_output(color, tone_mapping)
+    render_output_to(color, tone_mapping, color_space)
 }
 
-/// `RenderOutputNode.setup()` with an sRGB output space: the alpha clamp and
-/// unpremultiply, then `toneMapping` — which `ToneMappingNode` applies to the
-/// colour only — then the sRGB OETF and the premultiply back.
+/// `renderOutput( color, toneMapping, SRGBColorSpace )`. Use
+/// [`render_output_to`] when the renderer's output space is not sRGB.
 pub fn render_output(color: NodeRef, tone_mapping: ToneMapping) -> NodeRef {
+    render_output_to(color, tone_mapping, ColorSpace::Srgb)
+}
+
+/// `renderOutput( color, toneMapping, outputColorSpace )`: the alpha clamp and
+/// unpremultiply, then `toneMapping` — which `ToneMappingNode` applies to the
+/// colour only — then the working space to `color_space` and the premultiply
+/// back.
+pub fn render_output_to(
+    color: NodeRef,
+    tone_mapping: ToneMapping,
+    color_space: ColorSpace,
+) -> NodeRef {
     let clamped = vec4_join(vec![color.rgb(), color.a().clamp(float(0.0), float(1.0))]);
     let unpremultiplied = unpremultiply_alpha(clamped);
     // `outputNode.toneMapping( toneMapping )` with the renderer's
     // `toneMappingExposure` uniform.
     let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), unpremultiplied);
-    let encoded = vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]);
-    premultiply_alpha(encoded)
+    premultiply_alpha(working_to_color_space(mapped, color_space))
 }
 
 /// `color.toneMapping( mode, exposure )` —

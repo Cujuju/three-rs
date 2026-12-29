@@ -32,7 +32,7 @@ pub use box2::Box2;
 pub use box3::Box3;
 pub(crate) use color::srgb_to_linear;
 pub use color::{Color, Hsl};
-pub use color_management::{ColorManagement, ColorSpace, Transfer};
+pub use color_management::{ColorManagement, ColorSpace, ToneMappingMode, Transfer};
 pub use cylindrical::Cylindrical;
 pub use euler::{Euler, EulerOrder};
 pub use frustum::Frustum;

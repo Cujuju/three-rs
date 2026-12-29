@@ -8,6 +8,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Display P3 and extended sRGB output** (#101). Use `Renderer::surface_output`
+  to select a compatible surface. Extended sRGB requires a half-float canvas.
+  KTX2 textures keep their P3 colour space.
 - **glTF physical materials** (#97) now import dispersion, sheen colour and
   roughness, specular intensity, diffuse roughness and the iridescence strength
   map. As in three.js, the built-in WebGPU shader uses scalar iridescence.
