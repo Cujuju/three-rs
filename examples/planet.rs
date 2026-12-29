@@ -3,5 +3,5 @@
 pub mod landscapes;
 
 fn main() {
-    landscapes::save(landscapes::scene::planet(), "planet");
+    landscapes::save([("planet", landscapes::scene::planet())]);
 }

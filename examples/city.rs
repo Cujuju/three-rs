@@ -3,5 +3,5 @@
 pub mod landscapes;
 
 fn main() {
-    landscapes::save(landscapes::scene::city(), "city");
+    landscapes::save([("city", landscapes::scene::city())]);
 }

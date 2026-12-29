@@ -153,14 +153,6 @@ impl App {
         }
     }
 
-    /// Release scene handles before the renderer sweeps its upload caches.
-    pub fn dispose(self, renderer: &mut Renderer) {
-        self.scene.node.clear();
-        let mut camera = self.camera;
-        drop((self.instances, self.globe, self.outline, self.leader));
-        renderer.render(&self.scene, &mut camera);
-    }
-
     pub fn resize(&mut self, renderer: &mut Renderer, width: f64, height: f64) {
         self.camera.aspect = width / height;
         self.camera.update_projection_matrix();
