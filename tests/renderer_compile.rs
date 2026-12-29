@@ -1962,3 +1962,17 @@ fn compile_object_counts_attached_lights_once() {
     assert_eq!(renderer.info().build.programs_compiled, 0);
     assert_eq!(renderer.info().build.pipelines_built, 0);
 }
+
+#[test]
+fn compile_object_refreshes_a_manual_local_matrix_after_parent_motion() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, mut camera) = plane_scene(0);
+    let mesh = scene.children()[0].clone();
+    let parent = three_rs::objects::Group::new();
+    parent.add(&mesh);
+    parent.update_matrix_world(true);
+    mesh.borrow_mut().matrix_auto_update = false;
+    parent.borrow_mut().position.x = 100.0;
+    renderer.compile_object(&mesh, &mut camera, &scene, |_, _| panic!("off screen"));
+}
