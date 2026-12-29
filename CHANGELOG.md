@@ -518,6 +518,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Windows shutdown** (#192). Renderer-owned sampled 2D uploads and viewport
+  copies no longer keep the GPU device alive through thread-local cleanup.
 - **glTF metalness and roughness maps** (#154) can now be edited independently
   when they use a nonzero `texCoord` or a texture transform. Maps with default
   UVs still share one texture.

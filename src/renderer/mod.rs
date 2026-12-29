@@ -8552,8 +8552,6 @@ impl Renderer {
     ) {
         let source = self.ensure_texture_2d(src_texture);
         let destination = self.ensure_copy_destination(dst_texture);
-        // The copy can make the CPU image stale. Keep its result alive.
-        dst_texture.set_gpu(destination.clone());
 
         let (src_gpu_w, src_gpu_h) = (source.width(), source.height());
         let (dst_gpu_w, dst_gpu_h) = (destination.width(), destination.height());
@@ -8662,6 +8660,9 @@ impl Renderer {
             },
         );
         self.queue.submit([encoder.finish()]);
+
+        // The copy can make the CPU image stale. Keep its result alive.
+        dst_texture.set_gpu(destination.clone());
 
         // `generate_mipmaps` checks the uploaded GPU texture's mip count and
         // `RENDER_ATTACHMENT` usage, so manual mipmaps and 1-mip uploads are

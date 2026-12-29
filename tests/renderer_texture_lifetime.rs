@@ -32,7 +32,7 @@ fn quad(scene: &Scene, material: MeshBasicNodeMaterial, z: f64) {
 }
 
 fn probe(case: &str) {
-    let mut renderer = renderer();
+    let mut first = renderer();
     let scene = Scene::new();
     let white = Color::from_hex(0xffffff);
     match case {
@@ -62,7 +62,14 @@ fn probe(case: &str) {
         }
         _ => unreachable!(),
     }
-    assert!(draw(&mut renderer, &scene)[0] > 0);
+    let pixel = draw(&mut first, &scene);
+    assert!(pixel[0] > 0);
+    let mut second = renderer();
+    assert_eq!(draw(&mut second, &scene), pixel);
+    drop(second);
+    assert_eq!(draw(&mut first, &scene), pixel);
+    drop(first);
+    assert_eq!(draw(&mut renderer(), &scene), pixel);
 }
 
 fn sharing() {
@@ -89,6 +96,8 @@ fn sharing() {
     assert_eq!(first.info().build.textures_uploaded, 0);
     image.with_gpu(|gpu| assert_eq!(gpu.width(), 1));
     image.set_data(GREEN.to_vec());
+    assert_eq!(draw(&mut first, &scene), GREEN);
+    assert_eq!(first.info().build.textures_uploaded, 1);
     image.set_needs_update();
     assert_eq!(draw(&mut first, &scene), GREEN);
     assert_eq!(first.info().build.textures_uploaded, 1);
