@@ -492,6 +492,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Browser texture probe** uses software video encoding on Windows and
+  reports recorder and playback errors instead of timing out (#127).
 - **Custom node setup** (#103) sees the material's side and flat shading,
   the geometry's normal and tangent attributes, and the camera projection.
   A custom node reading `normal_world_geometry()` on a mesh without normals

@@ -159,31 +159,49 @@ function probeHtml( crossOriginPngUrl ) {
     const recorder = new MediaRecorder(stream, { mimeType: mime });
     const chunks = [];
     recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
-    const stopped = new Promise((resolve) => { recorder.onstop = resolve; });
-    recorder.start();
-
-    // First half (~450 ms): solid RED; second half (~450 ms): solid BLUE.
-    for (let i = 0; i < 15; i++) {
-      ctx.fillStyle = "#ff0000";
-      ctx.fillRect(0, 0, 32, 32);
-      await new Promise((r) => setTimeout(r, 30));
+    try {
+      recorder.start();
+      await Promise.all([waitEvent(recorder, "stop"), paintRecording()]);
+    } finally {
+      for (const track of stream.getTracks()) track.stop();
     }
-    for (let i = 0; i < 15; i++) {
-      ctx.fillStyle = "#0000ff";
-      ctx.fillRect(0, 0, 32, 32);
-      await new Promise((r) => setTimeout(r, 30));
-    }
-    recorder.stop();
-    await stopped;
+    if (!chunks.length) throw new Error("MediaRecorder produced no " + mime + " data");
     const blob = new Blob(chunks, { type: mime });
     recordedBlobUrl = URL.createObjectURL(blob);
     return recordedBlobUrl;
+
+    async function paintRecording() {
+      // Two ~450 ms intervals straddle the red and blue seek positions.
+      const framesPerColor = 15;
+      const frameIntervalMs = 30;
+      for (const color of ["#ff0000", "#0000ff"]) {
+        ctx.fillStyle = color;
+        for (let i = 0; i < framesPerColor; i++) {
+          if (recorder.state === "inactive") return;
+          ctx.fillRect(0, 0, recCanvas.width, recCanvas.height);
+          await new Promise((r) => setTimeout(r, frameIntervalMs));
+        }
+      }
+      recorder.stop();
+    }
   }
 
   function waitEvent(target, name, timeoutMs = 10000) {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    let timer;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("timeout waiting for " + name)), timeoutMs);
-      target.addEventListener(name, () => { clearTimeout(timer); resolve(); }, { once: true });
+      timer = setTimeout(() => reject(new Error("timeout waiting for " + name)), timeoutMs);
+      target.addEventListener(name, () => resolve(), { signal });
+      target.addEventListener("error", (event) => {
+        const cause = target.error
+          ? "MediaError " + target.error.code + ": " + target.error.message
+          : "MediaRecorder: " + (event.error || "recording failed");
+        reject(new Error(name + " failed: " + cause));
+      }, { signal });
+    }).finally(() => {
+      clearTimeout(timer);
+      controller.abort();
     });
   }
 
@@ -324,7 +342,24 @@ function probeHtml( crossOriginPngUrl ) {
     throw new Error("unknown async harness command: " + cmd);
   }
 
+  async function checkInvalidRecording() {
+    const video = document.createElement("video");
+    const url = URL.createObjectURL(new Blob(["invalid WebM"], { type: "video/webm" }));
+    try {
+      const metadata = waitEvent(video, "loadedmetadata");
+      video.src = url;
+      await metadata;
+      throw new Error("invalid WebM unexpectedly loaded");
+    } catch (error) {
+      if (!video.error || !error.message.includes("MediaError " + video.error.code)
+          || !error.message.includes(video.error.message)) throw error;
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   try {
+    await checkInvalidRecording();
     await init();
     const report = await probe_external_image(canvas, harness, asyncHarness);
     window.__probe_result = { ok: true, report };
@@ -427,12 +462,15 @@ async function main() {
 	const crossOriginUrl = `http://127.0.0.1:${taintServer.address().port}/taint.png`;
 	const server = await serve( options.dist, probeHtml( crossOriginUrl ) );
 	const origin = `http://localhost:${server.address().port}`;
-	const flags = options.hardware ? HARDWARE_FLAGS : SOFTWARE_FLAGS;
+	const flags = [ ...( options.hardware ? HARDWARE_FLAGS : SOFTWARE_FLAGS ), '--no-sandbox', '--hide-scrollbars' ];
+
+	// Windows accelerated VP8 can emit a header-only WebM (#127), independent of WebGPU.
+	if ( process.platform === 'win32' ) flags.push( '--disable-accelerated-video-encode' );
 
 	const browser = await puppeteer.launch( {
 		executablePath,
 		headless: true,
-		args: [ ...flags, '--no-sandbox', '--hide-scrollbars' ],
+		args: flags,
 		userDataDir: profile,
 	} );
 	try {
