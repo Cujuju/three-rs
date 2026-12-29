@@ -2827,7 +2827,17 @@ impl Renderer {
     ) {
         let root = (!ObjectRef::ptr_eq(object, &target_scene.node)).then_some(object);
         if let Some(root) = root {
-            root.update_world_matrix(true, true);
+            let mut attached = false;
+            root.traverse_ancestors(&mut |node| {
+                attached |= ObjectRef::ptr_eq(node, &target_scene.node);
+            });
+            // The target scene updates attached subtrees in with_scene_camera.
+            if !attached {
+                if let Some(parent) = root.parent() {
+                    parent.update_world_matrix(true, false);
+                }
+                root.update_matrix_world(false);
+            }
         }
         let camera = camera.into_scene_camera();
         self.with_fullscreen_pass(false, |renderer| {
@@ -2919,7 +2929,8 @@ impl Renderer {
         } else {
             PassMode::Draw
         };
-        let shadow_scene = Rc::new(ShadowScene::new(scene, camera, mode));
+        let subtree = compilation.as_ref().and_then(|c| c.root);
+        let shadow_scene = Rc::new(ShadowScene::new(scene, subtree, camera, mode));
         let outer = self.shadow_scene.replace(shadow_scene.clone());
         self.render_scene_lit(scene, camera, &shadow_scene, compilation);
         self.shadow_scene = outer;
@@ -3092,6 +3103,10 @@ impl Renderer {
         // `UniformSource::Light*( i )` and the shadow maps index, is creation
         // order, not the `RenderList.lightsArray` traversal order.
         render_list.lights.sort_by_key(|node| node.borrow().id);
+        if compilation.as_ref().is_some_and(|c| c.root.is_some()) {
+            // Attached subtree lights also occur in the target scene walk.
+            render_list.lights.dedup_by(|a, b| ObjectRef::ptr_eq(a, b));
+        }
 
         // A later caster's updateBefore can change an earlier light. Finish
         // all shadow passes before reading the main pass's light descriptors.

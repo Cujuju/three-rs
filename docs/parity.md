@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 61 | 0 | 20 | 23 | 75% |
-| **total** | **1319** | **1104** | **43** | **52** | **120** | **92%** |
+| **total** | **1319** | **1105** | **42** | **52** | **120** | **92%** |
 
 TSL by family:
 

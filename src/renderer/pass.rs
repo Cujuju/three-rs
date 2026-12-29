@@ -811,11 +811,10 @@ impl NodeUpdate for PassState {
             // pipelines without submitting a WebGPU read/write conflict.
             if renderer.shadow_scene.as_ref().is_some_and(|outer| {
                 outer.mode == super::PassMode::Compile
-                    && outer
-                        .root
-                        .as_ref()
-                        .is_some_and(|root| ObjectRef::ptr_eq(root, &scene.node))
+                    && outer.scene_id == Some(scene.node.borrow().id)
             }) {
+                // Downstream display nodes can bind these attachments immediately.
+                renderer.init_render_target(&self.render_target);
                 renderer.compile(&scene, &camera);
             } else {
                 renderer.render(&scene, &camera);

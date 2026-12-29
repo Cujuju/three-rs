@@ -281,6 +281,8 @@ impl SlotTargets {
 pub(super) struct ShadowScene {
     /// `None` draws an empty map.
     pub(super) root: Option<ObjectRef>,
+    /// A detached caster root still belongs to the destination scene's pass.
+    pub(super) scene_id: Option<u32>,
     pub(super) layers: Layers,
     pub(super) coordinate_system: CoordinateSystem,
     pub(super) mode: PassMode,
@@ -289,9 +291,15 @@ pub(super) struct ShadowScene {
 }
 
 impl ShadowScene {
-    pub(super) fn new(scene: &Scene, camera: &dyn RenderCamera, mode: PassMode) -> Self {
+    pub(super) fn new(
+        scene: &Scene,
+        subtree: Option<&ObjectRef>,
+        camera: &dyn RenderCamera,
+        mode: PassMode,
+    ) -> Self {
         Self {
-            root: Some(scene.node.clone()),
+            root: Some(subtree.unwrap_or(&scene.node).clone()),
+            scene_id: Some(scene.node.borrow().id),
             layers: camera.layers(),
             coordinate_system: camera.coordinate_system(),
             mode,
@@ -302,6 +310,7 @@ impl ShadowScene {
     fn empty() -> Self {
         Self {
             root: None,
+            scene_id: None,
             layers: Layers::default(),
             coordinate_system: CoordinateSystem::WebGpu,
             mode: PassMode::Draw,
@@ -330,8 +339,14 @@ impl Renderer {
     /// `ShadowNode.updateBefore()`. A quad has no scene of its own to cast
     /// shadows, so it reads the map as a scene render left it.
     pub(crate) fn render_slot_shadow(&mut self, slot: &LightSlot) {
-        let targets = self.slot_targets.of(slot);
         let scene = self.shadow_scene.clone();
+        // Both the pipeline walk and the material update can request a slot.
+        if scene.as_ref().is_some_and(|scene| {
+            scene.mode == PassMode::Compile && !scene.compiled.borrow_mut().insert(slot.index)
+        }) {
+            return;
+        }
+        let targets = self.slot_targets.of(slot);
         let cube_depth = {
             let object = slot.light.borrow();
             let light = object.light().expect("three-rs: a slot holds a light");
@@ -404,13 +419,8 @@ impl Renderer {
     /// [`compile`](Self::compile)'s half: the casters' programs for every map
     /// `reads` owns.
     pub(super) fn compile_slot_shadows(&mut self, reads: &[LightRead]) {
-        let Some(scene) = self.shadow_scene.clone() else {
-            return;
-        };
         for read in reads.iter().filter(|read| read.own_map) {
-            if scene.compiled.borrow_mut().insert(read.slot.index) {
-                self.render_slot_shadow(&read.slot);
-            }
+            self.render_slot_shadow(&read.slot);
         }
     }
 }
