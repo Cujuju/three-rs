@@ -392,6 +392,66 @@ fn michelle_material() {
     assert_eq!(specular.color_space(), ColorSpace::Srgb);
 }
 
+// three.js 5f610f5 GLTFParser.loadMaterial assigns each slot independently.
+// The cached texture is shared for default UVs and no-op transforms.
+fn metallic_roughness_maps(
+    texture: serde_json::Value,
+) -> (three_rs::textures::Texture, three_rs::textures::Texture) {
+    let doc = serde_json::json!({
+        "asset": { "version": "2.0" },
+        "extensionsUsed": ["KHR_texture_transform"],
+        "images": [{ "uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP438DwHwAGgAJ/EEwb4QAAAABJRU5ErkJggg==" }],
+        "textures": [{ "source": 0 }],
+        "materials": [{ "pbrMetallicRoughness": { "metallicRoughnessTexture": texture } }],
+        "accessors": [{ "componentType": 5126, "count": 3, "type": "VEC3",
+                        "min": [0, 0, 0], "max": [0, 0, 0] }],
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": 0 }, "material": 0 }] }],
+        "nodes": [{ "mesh": 0 }],
+        "scenes": [{ "nodes": [0] }]
+    });
+    let gltf = GltfLoader::parse(doc.to_string().as_bytes(), Default::default()).unwrap();
+    let node = gltf.primitives[0].node.borrow();
+    let material = node.payload.material().unwrap();
+    (
+        material.metalness_map.clone().unwrap(),
+        material.roughness_map.clone().unwrap(),
+    )
+}
+
+#[test]
+fn metallic_roughness_no_op_transform_stays_shared() {
+    let (metalness, roughness) = metallic_roughness_maps(serde_json::json!({
+        "index": 0,
+        "extensions": { "KHR_texture_transform": { "texCoord": 0 } }
+    }));
+    assert_eq!(metalness.id(), roughness.id());
+    metalness.set_channel(1);
+    assert_eq!(roughness.channel(), 1);
+}
+
+#[test]
+fn metallic_roughness_tex_coord_is_independent() {
+    let (metalness, roughness) =
+        metallic_roughness_maps(serde_json::json!({ "index": 0, "texCoord": 1 }));
+    assert_ne!(metalness.id(), roughness.id());
+    assert_eq!(metalness.channel(), 1);
+    metalness.set_channel(0);
+    assert_eq!(roughness.channel(), 1);
+}
+
+#[test]
+fn metallic_roughness_transform_is_independent() {
+    let (metalness, roughness) = metallic_roughness_maps(serde_json::json!({
+        "index": 0,
+        "extensions": { "KHR_texture_transform": { "offset": [0.25, 0.5] } }
+    }));
+    assert_ne!(metalness.id(), roughness.id());
+    let offset = three_rs::math::Vector2::new(0.25, 0.5);
+    assert_eq!(metalness.borrow().offset, offset);
+    metalness.set_offset(0.75, 1.0);
+    assert_eq!(roughness.borrow().offset, offset);
+}
+
 /// `coffeeMug.glb`'s one material carries `KHR_materials_unlit`, so
 /// `GLTFMaterialsUnlitExtension` makes it a `MeshBasicMaterial`: its
 /// `baseColorTexture` is an sRGB `map`, `doubleSided` is kept, and its

@@ -3419,7 +3419,7 @@ impl GltfLoader {
         };
         out.map = assign(&material.base_color_texture, Srgb)?;
         out.metalness_map = assign(&material.metallic_roughness_texture, NoColorSpace)?;
-        out.roughness_map = out.metalness_map.clone();
+        out.roughness_map = assign(&material.metallic_roughness_texture, NoColorSpace)?;
 
         out.clearcoat_map = assign(&material.clearcoat_texture, NoColorSpace)?;
         out.clearcoat_roughness_map = assign(&material.clearcoat_roughness_texture, NoColorSpace)?;
