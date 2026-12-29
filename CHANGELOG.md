@@ -8,6 +8,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **3D chart examples** (#172). Render a dynamic wave surface or instanced
+  bars with orbit controls, picking and CSS2D axis labels.
 - **CSS2D labels** (#171). Bind native host elements or HTML elements on
   wasm32. Labels now support before and after render hooks, presentation,
   stacking, hiding and automatic detachment when a label is removed.
