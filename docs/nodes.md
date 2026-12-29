@@ -1535,7 +1535,13 @@ camera looks at.
 * **Three's `PI` literal, not `f64::consts::PI`.** `PMREMUtils.js` writes
   `3.14159265359`, one digit short of the constant, and the difference is
   visible in the WGSL. Reproduced literally, with an `#[allow]` for clippy.
-* **`updateBefore` became `PmremEnvironment::update`.** In three a `PMREMNode`
+* **Raw PBR material maps.** The renderer resolves `env_map` (cube) or
+  `equirect_env_map` (2D) before shader setup. Compile and draw both
+  prefilter the map on first use. Each renderer caches one PMREM per source. A cube camera capture
+  or `set_needs_pmrem_update()` refreshes it in place on next use. Ordinary
+  uploads leave it unchanged. Disposal or last-handle drop expires the weak
+  cache entry. Bound textures follow the normal program cache grace period.
+* **Explicit `pmrem_env` takes precedence.** In three a `PMREMNode`
   carries `NodeUpdateType.RENDER` and builds the PMREM from inside the node,
   during the render. A node here is an immutable `Rc` graph with no
   back-reference to the renderer, and `Renderer` methods take `&mut self`, so
@@ -10124,7 +10130,7 @@ three reads it.
 
 ### 99.4 Not ported
 
-* **`envNode`** and a raw `envMap` on Standard and Physical, which take a PMREM.
+* **`envNode`** on Standard and Physical. Raw `envMap` is supported (§13).
 
 ## 100. `SpotLight.map`, `colorNode`, `IESSpotLight` and `ProjectorLight`
 

@@ -15,6 +15,7 @@ mod mipmap;
 mod occlusion;
 mod pass;
 pub mod pmrem;
+mod pmrem_cache;
 /// Additive seam for the interactive viewer; see `present.rs`.
 mod present;
 mod programs;
@@ -884,6 +885,7 @@ impl ComputeEntry {
 /// function. Its variant cannot be requested after that asset is dropped.
 #[derive(Clone)]
 enum VariantOwner {
+    Pmrem(Weak<()>),
     Node(Weak<crate::nodes::node::Node>),
     Environment(
         Weak<dyn Fn(crate::nodes::NodeRef, crate::nodes::NodeRef) -> crate::nodes::NodeRef>,
@@ -899,6 +901,7 @@ impl VariantOwner {
 
     fn is_alive(&self) -> bool {
         match self {
+            VariantOwner::Pmrem(w) => w.strong_count() > 0,
             VariantOwner::Node(w) => w.strong_count() > 0,
             VariantOwner::Environment(w) => w.strong_count() > 0,
             VariantOwner::RenderObjectFunction(w) => w.strong_count() > 0,
@@ -1829,6 +1832,7 @@ pub struct Renderer {
     /// Distinct live `Texture2DUpload` allocations held by `textures_2d`.
     live_textures_2d: usize,
     cube_textures: HashMap<usize, CubeTextureEntry>,
+    pmrems: HashMap<usize, pmrem_cache::CachedPmrem>,
     /// `WebGPUTexturePassUtils.transferPipelines`, keyed by texture format.
     mipmap_pipelines: HashMap<wgpu::TextureFormat, wgpu::RenderPipeline>,
     /// `BufferNode` / `InstanceBuffer` storage, keyed by the node's own
@@ -2298,6 +2302,7 @@ impl Renderer {
             texture_2d_uploads: HashMap::new(),
             live_textures_2d: 0,
             cube_textures: HashMap::new(),
+            pmrems: HashMap::new(),
             mipmap_pipelines: HashMap::new(),
             buffers: HashMap::new(),
             attribute_buffers: HashMap::new(),
@@ -3642,6 +3647,10 @@ impl Renderer {
             items.push(renderable);
         }
 
+        for item in &mut items {
+            self.resolve_env_map(item);
+        }
+
         // `ReflectorBaseNode.updateBefore()`, which three runs from
         // `_renderObjectDirect()` just before the item that carries it draws:
         // each reflector renders the scene from its mirrored camera, once per
@@ -4608,7 +4617,7 @@ impl Renderer {
         let mut material = quad.material.snapshot();
         material.vertex_node = Some(materials::quad_vertex_node());
 
-        let items = [Renderable {
+        let mut items = [Renderable {
             object: None,
             fog: None,
             geometry: self.quad_geometry(),
@@ -4637,6 +4646,7 @@ impl Renderer {
             texture_overrides: Vec::new(),
             group: None,
         }];
+        self.resolve_env_map(&mut items[0]);
 
         let camera_uniforms = self.quad_camera_uniforms();
         // `QuadMesh.render()` is `renderer.render( _scene, _camera )`, so it
@@ -9826,6 +9836,8 @@ impl Renderer {
             }
             self.live_textures_2d = unique_2d.len();
         }
+        self.pmrems
+            .retain(|_, entry| entry.owner.strong_count() > 0);
         self.cube_textures
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.info.memory.textures = self.live_textures_2d + self.cube_textures.len();
@@ -11305,11 +11317,13 @@ fn scene_env_rotation(scene: &Scene) -> Option<Matrix4> {
 }
 
 /// Whether `material` carries its own environment map (`material.envMap` in
-/// three.js): `pmrem_env` on PBR kinds, `env_map` on the kinds that take a cube.
+/// three.js), including raw maps prefiltered for PBR materials.
 fn has_material_env_map(material: &MeshBasicNodeMaterial) -> bool {
     match material.kind {
         materials::MaterialKind::Standard | materials::MaterialKind::Physical => {
             material.pmrem_env.is_some()
+                || material.env_map.is_some()
+                || material.equirect_env_map.is_some()
         }
         materials::MaterialKind::Basic
         | materials::MaterialKind::Lambert

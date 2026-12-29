@@ -300,7 +300,11 @@ fn material_properties_hash(material: &MeshBasicNodeMaterial) -> String {
     ]
     .map(|map| map.as_ref().map(texture_hash));
     // CubeTexture exposes identity but no UV transform in this port.
-    let env_map = m.env_map.as_ref().map(|map| map.id());
+    let env_map = m
+        .env_map
+        .as_ref()
+        .map(|map| map.id())
+        .or_else(|| m.equirect_env_map.as_ref().map(Texture::id));
     let physical = (
         (m.transparent, m.opacity, m.alpha_test, m.alpha_to_coverage),
         (m.side, m.vertex_colors, m.visible, m.blending, m.wireframe),
@@ -390,6 +394,11 @@ mod tests {
         let original = material_properties_hash(&material);
         assert_eq!(original, material_properties_hash(&material.clone()));
         material.env_map = Some(CubeTexture::new(Vec::new()));
+        assert_ne!(original, material_properties_hash(&material));
+        material.env_map = None;
+        material.equirect_env_map = Some(texture.clone());
+        let original = material_properties_hash(&material);
+        material.equirect_env_map = Some(texture.clone_texture());
         assert_ne!(original, material_properties_hash(&material));
     }
 }

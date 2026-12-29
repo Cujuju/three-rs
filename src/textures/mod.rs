@@ -44,6 +44,20 @@ pub(crate) struct TextureId(usize);
 /// erased.
 pub(crate) type TextureOwner = std::rc::Weak<dyn std::any::Any>;
 
+/// Only textures used as raw environments need a disposal token. Both
+/// explicit disposal and dropping the last handle expire all renderer entries.
+#[derive(Debug, Default)]
+pub(crate) struct PmremState {
+    pub version: u32,
+    owner: std::cell::OnceCell<std::rc::Rc<()>>,
+}
+
+impl PmremState {
+    pub fn owner(&self) -> std::rc::Weak<()> {
+        std::rc::Rc::downgrade(self.owner.get_or_init(Default::default))
+    }
+}
+
 impl TextureId {
     pub fn next() -> Self {
         thread_local! {

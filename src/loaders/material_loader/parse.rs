@@ -82,6 +82,15 @@ impl MaterialLoader {
                     m.env_map = match source()? {
                         None => None,
                         Some(TextureSource::Cube(t)) => Some(t.clone()),
+                        Some(TextureSource::Texture2D(t))
+                            if matches!(
+                                m.kind,
+                                MaterialKind::Standard | MaterialKind::Physical
+                            ) =>
+                        {
+                            m.equirect_env_map = Some(t.clone());
+                            None
+                        }
                         _ => return Err(bad()),
                     }
                 }

@@ -40,6 +40,7 @@ pub(crate) enum Field {
     Reflectivity,
     RefractionRatio,
     EnvMap,
+    EquirectEnvMap,
     PmremEnv,
     EnvMapIntensity,
     EnvMapRotation,
@@ -157,7 +158,7 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 117] = {
+    pub(crate) const ALL: [Field; 118] = {
         use Field::*;
         [
             Color,
@@ -165,6 +166,7 @@ impl Field {
             Reflectivity,
             RefractionRatio,
             EnvMap,
+            EquirectEnvMap,
             PmremEnv,
             EnvMapIntensity,
             EnvMapRotation,
@@ -289,6 +291,7 @@ impl Field {
             Reflectivity => "reflectivity",
             RefractionRatio => "refractionRatio",
             EnvMap => "envMap",
+            EquirectEnvMap => "envMap (equirectangular)",
             PmremEnv => "envMap (PMREM)",
             EnvMapIntensity => "envMapIntensity",
             EnvMapRotation => "envMapRotation",
@@ -412,6 +415,7 @@ impl Field {
         let m = material;
         match self {
             EnvMap => m.env_map.is_some(),
+            EquirectEnvMap => m.equirect_env_map.is_some(),
             PmremEnv => m.pmrem_env.is_some(),
             ColorNode => m.color_node.is_some(),
             OpacityNode => m.opacity_node.is_some(),
@@ -732,7 +736,7 @@ impl MaterialKind {
                     BASIC_ENVIRONMENT,
                     &[FlatShading],
                 ],
-                loud: &[PmremEnv],
+                loud: &[EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Phong => KindTable {
                 flow: Flow::Phong { specular: true },
@@ -746,7 +750,7 @@ impl MaterialKind {
                     BASIC_ENVIRONMENT,
                     PHONG_SPECULAR,
                 ],
-                loud: &[PmremEnv],
+                loud: &[EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Lambert => KindTable {
                 flow: Flow::Phong { specular: false },
@@ -759,7 +763,7 @@ impl MaterialKind {
                     BACKDROP,
                     BASIC_ENVIRONMENT,
                 ],
-                loud: &[PmremEnv],
+                loud: &[EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Toon => KindTable {
                 flow: Flow::Phong { specular: false },
@@ -772,7 +776,7 @@ impl MaterialKind {
                     BACKDROP,
                     &[GradientMap],
                 ],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Standard => KindTable {
                 flow: Flow::Physical,
@@ -785,9 +789,8 @@ impl MaterialKind {
                     BACKDROP,
                     STANDARD,
                 ],
-                // A plain cube three would PMREM on the fly; the port takes
-                // a PMREM through `pmrem_env` (or `scene.environment`).
-                loud: &[EnvMap],
+                // The renderer supplies raw envMap as a filtered SetupContext environment.
+                loud: &[],
             },
             MaterialKind::Physical => KindTable {
                 flow: Flow::Physical,
@@ -801,7 +804,7 @@ impl MaterialKind {
                     STANDARD,
                     PHYSICAL,
                 ],
-                loud: &[EnvMap],
+                loud: &[],
             },
             MaterialKind::Normal => KindTable {
                 flow: Flow::Normal,
@@ -809,7 +812,7 @@ impl MaterialKind {
                 // opacity reaches the packed normal's `w`.
                 reads: &[&[Opacity, OpacityNode, AlphaMap], AO, NORMAL],
                 // No lighting step for a backdrop blend to sit in.
-                loud: &[EnvMap, PmremEnv, BackdropNode],
+                loud: &[EnvMap, EquirectEnvMap, PmremEnv, BackdropNode],
             },
             MaterialKind::Sprite => KindTable {
                 flow: Flow::Unlit,
@@ -821,7 +824,7 @@ impl MaterialKind {
                     BACKDROP,
                     &[ScaleNode, RotationNode, Rotation, SizeAttenuation],
                 ],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Points => KindTable {
                 flow: Flow::Unlit,
@@ -835,7 +838,7 @@ impl MaterialKind {
                     BACKDROP,
                     &[ScaleNode, RotationNode, SizeNode, Size, SizeAttenuation],
                 ],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Line2 => KindTable {
                 flow: Flow::Unlit,
@@ -848,13 +851,13 @@ impl MaterialKind {
                     &[Linewidth, WorldUnits, Dashed],
                     DASHED,
                 ],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, EquirectEnvMap, PmremEnv],
             },
             MaterialKind::LineDashed => KindTable {
                 flow: Flow::Unlit,
                 // `LineDashedNodeMaterial.setupVariants()`.
                 reads: &[DIFFUSE, AO, UNLIT_EMISSIVE, BACKDROP, DASHED],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Shadow => KindTable {
                 flow: Flow::Shadow,
@@ -863,7 +866,7 @@ impl MaterialKind {
                 // `normalWorld` in `ShadowNode`'s normal bias), and
                 // `setupLighting()`'s backdrop and `emissiveNode` tail.
                 reads: &[DIFFUSE, AO, NORMAL, UNLIT_EMISSIVE, BACKDROP],
-                loud: &[EnvMap, PmremEnv],
+                loud: &[EnvMap, EquirectEnvMap, PmremEnv],
             },
             MaterialKind::Matcap => KindTable {
                 flow: Flow::Unlit,
@@ -1129,6 +1132,7 @@ mod tests {
                 m.refraction_ratio = 0.5;
             }
             EnvMap => m.env_map = Some(t.cubes[&EnvMap].clone()),
+            EquirectEnvMap => m.equirect_env_map = t.map(field),
             PmremEnv => {
                 m.pmrem_env = Some(PmremHandle {
                     texture: t.cubes[&PmremEnv].clone(),
@@ -1471,6 +1475,7 @@ mod tests {
             assert!(material.unsupported_fields().is_empty(), "{kind:?}");
             for field in [
                 EnvMap,
+                EquirectEnvMap,
                 PmremEnv,
                 BackdropNode,
                 LightMap,
@@ -1481,12 +1486,17 @@ mod tests {
             }
             let expected: &[&str] = match kind {
                 MaterialKind::Basic | MaterialKind::Phong | MaterialKind::Lambert => {
-                    &["envMap (PMREM)"]
+                    &["envMap (equirectangular)", "envMap (PMREM)"]
                 }
                 MaterialKind::Matcap => &[],
-                MaterialKind::Standard | MaterialKind::Physical => &["envMap"],
-                MaterialKind::Normal => &["envMap", "envMap (PMREM)", "backdropNode"],
-                _ => &["envMap", "envMap (PMREM)"],
+                MaterialKind::Standard | MaterialKind::Physical => &[],
+                MaterialKind::Normal => &[
+                    "envMap",
+                    "envMap (equirectangular)",
+                    "envMap (PMREM)",
+                    "backdropNode",
+                ],
+                _ => &["envMap", "envMap (equirectangular)", "envMap (PMREM)"],
             };
             assert_eq!(material.unsupported_fields(), expected, "{kind:?}");
         }

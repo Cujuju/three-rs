@@ -17,7 +17,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | lights | 11 | 11 | 0 | 0 | 0 | 100% |
 | helpers | 13 | 13 | 0 | 0 | 0 | 100% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
-| materials | 36 | 23 | 7 | 4 | 2 | 68% |
+| materials | 36 | 27 | 3 | 4 | 2 | 79% |
 | textures | 18 | 12 | 4 | 0 | 2 | 75% |
 | loaders | 20 | 11 | 2 | 3 | 4 | 69% |
 | renderers | 39 | 17 | 2 | 2 | 18 | 81% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 61 | 0 | 20 | 23 | 75% |
-| **total** | **1319** | **1106** | **41** | **52** | **120** | **92%** |
+| **total** | **1319** | **1110** | **37** | **52** | **120** | **93%** |
 
 TSL by family:
 
@@ -337,7 +337,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## materials
 
-36 rows: 23 Present, 7 Partial, 4 Absent, 2 N.A.
+36 rows: 27 Present, 3 Partial, 4 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -346,8 +346,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `PointsMaterial` | Present | MaterialKind::Points, ::points (src/materials/mod.rs:1112) | tests/nodes_points_wgsl.rs, tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | same impl as PointsNodeMaterial, so it is sized on a `Sprite` too, where three.js leaves a plain `PointsMaterial` unsized |
-| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:1625), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (sheen, diffuse-roughness and specular-intensity maps, node inputs, dispersion), tests/nodes_physical_lobes_wgsl.rs (anisotropy, retroreflection) | a raw envMap is ignored and reported (needs pmrem_env); `iridescenceMap` is available to explicit references and unused by the built-in WebGPU shader, as in three |
-| `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:1516), src/materials/physical.rs | webgpu_lights_physical, webgpu_loader_gltf, webgpu_deferred, tests/renderer_env_map_params.rs, tests/nodes_material_maps_wgsl.rs | a raw envMap is ignored and reported (needs pmrem_env) |
+| `MeshPhysicalMaterial` | Present | MaterialKind::Physical, ::physical (src/materials/mod.rs:1688), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; tests/nodes_material_maps_wgsl.rs, tests/renderer_env_map_params.rs, tests/renderer_material_maps.rs (sheen, diffuse-roughness and specular-intensity maps, node inputs, dispersion), tests/nodes_physical_lobes_wgsl.rs (anisotropy, retroreflection) | Renderer prefilters cube `env_map` and 2D `equirect_env_map`; `iridescenceMap` is available to explicit references and unused by the built-in WebGPU shader, as in three |
+| `MeshStandardMaterial` | Present | MaterialKind::Standard, ::standard (src/materials/mod.rs:1673), src/materials/physical.rs | webgpu_lights_physical, webgpu_loader_gltf, webgpu_deferred, tests/renderer_env_map_params.rs, tests/nodes_material_maps_wgsl.rs | Renderer prefilters cube `env_map` and 2D `equirect_env_map` |
 | `MeshPhongMaterial` | Present | MaterialKind::Phong, ::phong (src/materials/mod.rs:1462) | webgpu_lights_phong, webgpu_shadowmap; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light, specular, environment and displacement maps) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
 | `MeshToonMaterial` | Present | MaterialKind::Toon, ::toon (src/materials/mod.rs:1492) | webgpu_materials_toon; tests/nodes_material_maps_wgsl.rs (light map) |  |
 | `MeshNormalMaterial` | Present | MaterialKind::Normal, ::normal (src/materials/mod.rs:1426) | webgpu_materials; tests/nodes_material_maps_wgsl.rs (object-space, two-channel and flat double-sided normal maps) |  |
@@ -368,8 +368,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshBasicNodeMaterial` | Present | MaterialKind::Basic, MeshBasicNodeMaterial (src/materials/mod.rs:304) | webgpu_materials_basic, webgpu_materials; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light map, specular map, `combine`, refraction) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
 | `MeshLambertNodeMaterial` | Present | MeshLambertNodeMaterial alias, MaterialKind::Lambert, ::lambert (src/materials/mod.rs:1476) | webgpu_postprocessing_outline; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light, environment and displacement maps) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
 | `MeshPhongNodeMaterial` | Present | MeshPhongNodeMaterial alias, MaterialKind::Phong, ::phong (src/materials/mod.rs:1462) | webgpu_lights_phong, webgpu_shadowmap; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (light, specular, environment and displacement maps) | an equirectangular envMap goes through `CubeRenderTarget::from_equirectangular_texture` first |
-| `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias, MaterialKind::Standard, ::standard (src/materials/mod.rs:1516), src/materials/physical.rs | webgpu_lights_physical, webgpu_loader_gltf, webgpu_deferred, tests/renderer_env_map_params.rs, tests/nodes_material_maps_wgsl.rs | a raw envMap is ignored and reported (needs pmrem_env) |
-| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias, MaterialKind::Physical, ::physical (src/materials/mod.rs:1625), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs (sheen, diffuse-roughness and specular-intensity maps, node inputs, dispersion), tests/nodes_physical_lobes_wgsl.rs (anisotropy, retroreflection) | a raw envMap is ignored and reported (needs pmrem_env); `iridescenceMap` is available to explicit references and unused by the built-in WebGPU shader, as in three |
+| `MeshStandardNodeMaterial` | Present | MeshStandardNodeMaterial alias, MaterialKind::Standard, ::standard (src/materials/mod.rs:1673), src/materials/physical.rs | webgpu_lights_physical, webgpu_loader_gltf, webgpu_deferred, tests/renderer_env_map_params.rs, tests/nodes_material_maps_wgsl.rs | Renderer prefilters cube `env_map` and 2D `equirect_env_map` |
+| `MeshPhysicalNodeMaterial` | Present | MeshPhysicalNodeMaterial alias, MaterialKind::Physical, ::physical (src/materials/mod.rs:1688), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; tests/nodes_material_maps_wgsl.rs, tests/renderer_env_map_params.rs, tests/renderer_material_maps.rs (sheen, diffuse-roughness and specular-intensity maps, node inputs, dispersion), tests/nodes_physical_lobes_wgsl.rs (anisotropy, retroreflection) | Renderer prefilters cube `env_map` and 2D `equirect_env_map`; `iridescenceMap` is available to explicit references and unused by the built-in WebGPU shader, as in three |
 | `MeshSSSNodeMaterial` | Absent | — | — | not ported |
 | `MeshToonNodeMaterial` | Present | MeshToonNodeMaterial alias, MaterialKind::Toon, ::toon (src/materials/mod.rs:1492) | webgpu_materials_toon; tests/nodes_material_maps_wgsl.rs (light map) |  |
 | `MeshMatcapNodeMaterial` | Present | MeshMatcapNodeMaterial alias, MaterialKind::Matcap, ::matcap (src/materials/mod.rs:1506) | tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs |  |
@@ -415,7 +415,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DataTextureLoader` | Present | DataTextureLoader (src/loaders/data_texture_loader.rs:139) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs); tests/hdr_loader.rs, tests/loaders_images.rs | implemented by `HdrLoader`, `ExrLoader`, `TgaLoader` and `TiffLoader` |
 | `TextureLoader` | Present | TextureLoader (src/loaders/texture_loader.rs:21) | tests/loaders_webp.rs; webgpu_textures_2d, webgpu_sprites | synchronous; no AVIF |
 | `ObjectLoader` | Partial | src/loaders/object_loader | tests/loaders_object.rs (5f610f5) | #79. Synchronous import of UUID-bearing Scene, Group, Object3D, Mesh, perspective and orthographic cameras, ambient, directional, point, spot, hemisphere and area lights. Box, plane, sphere (up to 2²⁰ quads) and plain BufferGeometry. Inline RGBA8, local and data URL images (PNG, JPEG, GIF, WebP). Shared image content with independent CPU copies per texture. Native perspective cameras require positive film gauge and derived film width even without an offset. Shared definitions, geometry and textures. Mesh material values are independent snapshots. No exporter, network fetches, AVIF, cube images, texture backgrounds, environment maps, view offsets, pivots, animation, skinning, morphs or instancing. |
-| `MaterialLoader` | Partial | src/loaders/material_loader | tests/loaders_material.rs (5f610f5) | 14 built-ins. No generic, distance, shader or custom materials, clipping planes or iridescenceMap. Only default line caps, joins, wireframe width and depth packing. Caller supplies 2D maps and cube envMap. |
+| `MaterialLoader` | Partial | src/loaders/material_loader | tests/loaders_material.rs (5f610f5) | 14 built-ins. No generic, distance, shader or custom materials, clipping planes or iridescenceMap. Only default line caps, joins, wireframe width and depth packing. Caller supplies maps, including cube or equirectangular PBR envMap. |
 | `BufferGeometryLoader` | Present | BufferGeometryLoader (src/loaders/buffer_geometry_loader.rs:23) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs), tests/loaders_buffer_geometry.rs, tests/renderer_attribute_usage.rs; webgpu_instance_mesh | synchronous, path-based; `usage` and `gpuType` values three does not define are refused |
 | `DefaultLoadingManager` | Present | default_loading_manager (src/loaders/loading_manager.rs:110) | tests/loaders_core.rs (QUnit port) | one per thread |
 | `LoadingManager` | Present | LoadingManager (src/loaders/loading_manager.rs:93) | tests/loaders_core.rs (QUnit port, and every callback vs three r187dev) | `addHandler` takes a predicate where three takes a `RegExp`; loads are synchronous, so `abort()` acts from a callback |

@@ -437,7 +437,11 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshPhongMaterial.envMap` — `setupEnvironment()` turns it into
     /// `BasicEnvironmentNode( cubeTexture( envMap ) )`, read along the reflect
     /// or refract vector its [`Mapping`](crate::textures::Mapping) names.
+    /// Standard and Physical prefilter the cube automatically.
     pub env_map: Option<CubeTexture>,
+    /// A 2-D longitude/latitude `envMap` for Standard and Physical.
+    /// An explicit `pmrem_env` takes precedence, then `env_map`, then this map.
+    pub equirect_env_map: Option<Texture>,
     /// `material.combine` — how [`env_map`](Self::env_map) blends into the
     /// outgoing light, on the kinds that read it.
     pub combine: Combine,
@@ -451,7 +455,7 @@ pub struct MeshBasicNodeMaterial {
     pub pmrem_env: Option<environment::PmremHandle>,
     /// `MeshStandardMaterial.envMapIntensity` — scales the radiance and
     /// irradiance of the material's own [`pmrem_env`](Self::pmrem_env)
-    /// (`materialEnvIntensity`). When `pmrem_env` is unset,
+    /// (`materialEnvIntensity`). Without a material environment,
     /// `Scene::environment_intensity` is used instead, matching three.js
     /// `MaterialProperties.js`.
     pub env_map_intensity: f64,
@@ -1227,6 +1231,7 @@ impl Default for MeshBasicNodeMaterial {
             reflectivity: 1.0,
             refraction_ratio: 0.98,
             env_map: None,
+            equirect_env_map: None,
             combine: Combine::Multiply,
             pmrem_env: None,
             env_map_intensity: 1.0,
