@@ -481,6 +481,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Shadows follow animated meshes** (#106). Directional, spot and point lights
+  now apply morph targets, and point lights also follow the skeleton's pose.
 - **Resized render targets** initialize fresh depth even with `auto_clear`
   disabled. Resizing a target that borrows a depth texture preserves the
   owner's depth, and warmed targets retain copied depth (#134).
