@@ -1725,3 +1725,61 @@ fn replaced_materials_lose_undrawn_compile_pins() {
         "mesh, override source and override cache sizes"
     );
 }
+
+#[test]
+fn grouped_compile_pins_follow_material_slots_across_loading_frames() {
+    const FRAMES_PAST_GRACE: usize = 10;
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    renderer.set_output_color_space(ColorSpace::LinearSrgb);
+    let (loading, mut loading_camera) = plane_scene(0);
+    let mut load = |renderer: &mut Renderer| {
+        for _ in 0..FRAMES_PAST_GRACE {
+            renderer.render(&loading, &mut loading_camera);
+        }
+    };
+
+    let scene = Scene::new();
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 20.0);
+    camera.node.borrow_mut().position.set(0.0, 0.0, 5.0);
+    let mut geometry = plane_geometry(2.0, 2.0, 1, 1);
+    // One triangle per slot, with distinct shaders so rebuilds are observable.
+    geometry.add_group(0, 3, 0);
+    geometry.add_group(3, 3, 1);
+    let material = |red| {
+        let mut mat = MeshBasicNodeMaterial::new();
+        mat.color_node = Some(vec3(red, 0.0, 0.0));
+        mat
+    };
+    let mesh = Mesh::with_materials(Rc::new(geometry), vec![material(0.2), material(0.4)]);
+    scene.add(&mesh);
+    renderer.compile(&scene, &mut camera);
+    load(&mut renderer);
+    assert_eq!(renderer.material_cache_len(), 3, "loading and both slots");
+
+    let detached = std::mem::replace(
+        &mut mesh.borrow_mut().mesh_mut().unwrap().materials[1],
+        material(0.6),
+    );
+    load(&mut renderer);
+    assert_eq!(renderer.material_cache_len(), 2, "loading and slot zero");
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().render.calls, 2);
+    assert_eq!(
+        renderer.info().build.programs_compiled,
+        1,
+        "only the replacement"
+    );
+    drop(detached);
+
+    renderer.compile(&scene, &mut camera);
+    mesh.borrow_mut().mesh_mut().unwrap().materials.swap(0, 1);
+    load(&mut renderer);
+    assert_eq!(renderer.material_cache_len(), 1, "only loading remains");
+    renderer.render(&scene, &mut camera);
+    assert_eq!(
+        renderer.info().build.programs_compiled,
+        2,
+        "both slots moved"
+    );
+}
