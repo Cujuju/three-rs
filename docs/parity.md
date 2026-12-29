@@ -7,7 +7,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | area | rows | Present | Partial | Absent | N.A. | Present of applicable |
 |---|---|---|---|---|---|---|
 | math | 29 | 29 | 0 | 0 | 0 | 100% |
-| core | 29 | 25 | 1 | 0 | 3 | 96% |
+| core | 29 | 26 | 0 | 0 | 3 | 100% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
 | extras | 21 | 19 | 0 | 0 | 2 | 100% |
 | animation | 14 | 14 | 0 | 0 | 0 | 100% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 59 | 2 | 20 | 23 | 73% |
-| **total** | **1319** | **1101** | **46** | **52** | **120** | **92%** |
+| **total** | **1319** | **1102** | **45** | **52** | **120** | **92%** |
 
 TSL by family:
 
@@ -130,7 +130,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## core
 
-29 rows: 25 Present, 1 Partial, 0 Absent, 3 N.A.
+29 rows: 26 Present, 0 Partial, 0 Absent, 3 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Object3D` | Present | Object3D (src/core/object3d.rs:32) + scene-graph ObjectRef (src/core/object_ref.rs:28) | tests/core_object3d.rs | toJSON/clone/copy QUnit cases skipped; `pivot` checked against values from three 5f610f5 |
 | `Raycaster` | Present | Raycaster (src/core/raycaster.rs:179) | tests/core_raycaster.rs; webgpu_lines_fat_raycasting | no reversed-depth cases |
 | `Layers` | Present | Layers (src/core/layers.rs:12) | tests/core_layers.rs; webgpu_layers |  |
-| `EventDispatcher` | Partial | typed per dispatcher: SceneEvent + ObjectRef::add_event_listener (src/core/events.rs) | tests/core_event_dispatcher.rs, tests/core_object3d.rs | no string-keyed dispatcher by design (docs/api.md decision 12); the mixer's `loop`/`finished` are a drained `MixerEvent` queue (#326); `OrbitControls`' are a drained `ControlsEvent` queue |
+| `EventDispatcher` | Present | EventDispatcher, EventListener (src/core/event_dispatcher.rs) | tests/core_custom_events.rs, tests/core_event_dispatcher.rs | Custom events use string keys. Built-in events retain their typed APIs (docs/api.md decision 12). |
 | `Clock` | Present | Clock (src/core/clock.rs:10) | tests/core_clock.rs | deprecated in r183, as in three; prefer `Timer` |
 | `Timer` | Present | Timer (src/core/timer.rs:26) | webgpu_shadowmap, webgpu_deferred, webgpu_loader_gltf | no connect()/page-visibility (DOM) |
 | `RendererUtils` | Present | save/reset/restore functions (src/renderer/renderer_utils.rs:44) | unit tests in the module and src/renderer/renderer_state.rs, tests/renderer_render_target_3d.rs | `backgroundNode` is saved with `background`, one field in the port |
@@ -1705,7 +1705,7 @@ Every graded example passes, so graded examples cannot rank the gaps. The rankin
 The first refresh of this matrix closed the previous top five. Velocity (`velocity`, `positionPrevious`, `VelocityNode`, `MotionBlur`), the screen reads (`viewportSharedTexture`, `viewportTexture`, `viewportDepthTexture`, `viewportLinearDepth`, `linearDepth`, `viewportSafeUV`), `SkyMesh`, `CubeCamera` with a layered `CubeRenderTarget`, and the light probes (`LightProbe`, `LightProbeGenerator`, `LightProbeNode`, `LightProbeHelperGPU`, `getShIrradianceAt`) are Present. So is `transformNormalToView` (6 pages), with the rest of the accessors batch; `webgpu_tsl_raging_sea` now calls it. The shared copy and the depth reads have graded pages behind them; the other screen reads are gated on three's WGSL and on the GPU.
 
 1. **The screen-space effect nodes** (`denoise` 6 pages). The supplementary table separates the checked paths from the remaining gaps. For example, `SSRNode` passes the graded reflection page but still lacks orthographic cameras and logarithmic depth. `SSSNode` supports both cameras and logarithmic depth, with separate WGSL and GPU tests.
-2. **EventDispatcher** (issues 153, 159). 8 pages subscribe to `change` or `finished` events. In ordinary use these are render-on-demand behind OrbitControls and chaining animation clips when one ends. The scene graph's `added`/`removed`/`childadded`/`childremoved` are a typed `SceneEvent` now (#159), `AnimationMixer`'s `loop`/`finished` are a `MixerEvent` queue drained with `take_events()` (#326), and `OrbitControls`' `start`/`change`/`end` are a `ControlsEvent` queue drained with `take_events()` (and `TransformControls` returns `Vec<TransformControlsEvent>`). `FlyControls` and the other controls queue theirs the same way or return them as values.
+2. **EventDispatcher** supports custom events (#170). 8 pages subscribe to `change` or `finished` events. In ordinary use these are render-on-demand behind OrbitControls and chaining animation clips when one ends. The scene graph's `added`/`removed`/`childadded`/`childremoved` are a typed `SceneEvent` now (#159), `AnimationMixer`'s `loop`/`finished` are a `MixerEvent` queue drained with `take_events()` (#326), and `OrbitControls`' `start`/`change`/`end` are a `ControlsEvent` queue drained with `take_events()` (and `TransformControls` returns `Vec<TransformControlsEvent>`). `FlyControls` and the other controls queue theirs the same way or return them as values.
 3. **The TransformControls pages** (`webgpu_modifier_curve`, `webgpu_shadowmap_progressive`, `webgpu_tsl_compute_attractors_particles`). `FirstPersonControls` (8 pages), `FlyControls` (1), `TransformControls` and the rest of `examples/jsm/controls` are ported and gated against three's classes (`docs/controls.md`). What is left is wiring the gizmo into the pages: `webgpu_modifier_curve`'s port still leaves it out, and the viewer's controls hook is typed for `OrbitControls`.
 4. **Display passes.** `RetroPassNode` handles both environment samples for standard materials. Other material kinds still bypass conversion. Several display passes also lack explicit disposal or a shared builder context.
 

@@ -530,13 +530,23 @@ opaque: their fields are private, so the only way to get one is the
 constructor or accessor the owning type hands out, and a caller can never
 forge one that names a slot the table never allocated.
 
-## 12. Events are typed enums, render callbacks are closure fields, and `Drop` is `dispose()`
+## 12. Custom events, typed built-in events, render callbacks and disposal
 
-three.js has one event mechanism, `EventDispatcher`: string-keyed listener
-arrays on objects, materials, geometries, textures, render targets, the
-animation mixer and the controls, with an untyped event object. The port has
-no such trait (issue #153, option C). Each thing three dispatches on gets the
-shape its events need:
+Use `core::EventDispatcher<T>` for application-defined event names. Embed it
+in the object that emits events. Use `()` for notifications, a data type for
+a shared payload shape or an enum for several shapes. An `EventListener::new`
+callback receives the name, `&mut T` and the dispatching `&EventDispatcher<T>`.
+The borrowed target is available for the call, like three's temporary
+`event.target`. Payload changes are visible to later listeners and the caller.
+
+Pass the same listener or a clone to `add_event_listener`, `has_event_listener`
+and `remove_event_listener`. Each name registers that identity once.
+`dispatch_event` snapshots registrations in order before calling them, so
+changes take effect on the next dispatch, even if it starts inside a callback.
+
+Built-in event sets are closed. Typed names and payloads catch mistakes at
+compile time. Registering a custom event named `"added"` does not subscribe
+to tree changes.
 
 - **The scene graph** dispatches a `SceneEvent`: `Added`, `Removed`,
   `ChildAdded(child)` and `ChildRemoved(child)`, the four events
@@ -593,15 +603,6 @@ shape its events need:
   `RenderTarget`, `CubeRenderTarget` and `MeshBasicNodeMaterial`, and
   `dispose(self: Rc<Self>)` on `BufferGeometry`, are documented no-ops that
   consume the handle, so three.js code ports line for line.
-
-Why not a string-keyed `EventDispatcher` trait: the event sets are closed and
-small, the data each event carries differs, and the one place three's
-dispatch does real work — the renderer releasing GPU memory on `dispose` —
-is already done by `Rc` counts with no call to forget. A string dispatcher
-would trade a compile error on a misspelt event or a wrong payload for a
-listener that silently never fires, and give every listener a `dyn Any` to
-downcast. A typed enum keeps three's names, one variant per event, and
-gains a variant if three's set grows.
 
 **Render callbacks** are `Option<Box<dyn ...>>` fields, set by assignment
 or by a `set_on_before_render` / `set_on_after_render` that spares writing

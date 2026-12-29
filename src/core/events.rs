@@ -2,13 +2,9 @@
 //! `EventDispatcher` as it is used on an `Object3D`, and the
 //! `onBeforeRender` / `onAfterRender` callbacks.
 //!
-//! three.js dispatches by string (`'added'`, `'childadded'`, ...) with an
-//! untyped event object. The port has a closed [`SceneEvent`] enum instead,
-//! because the four events an `Object3D` dispatches are the whole set and
-//! each carries known data; `docs/api.md` decision 12 says why there is no
-//! string-keyed dispatcher. The listener list lives on the [`Object3D`] and
-//! the methods that add, remove and dispatch are on [`ObjectRef`], next to the
-//! tree methods that dispatch.
+//! Use [`crate::core::EventDispatcher`] for custom events. The four built-in
+//! scene events use [`SceneEvent`]. Their listener list lives on [`Object3D`]
+//! and the tree methods on [`ObjectRef`] dispatch them.
 
 use std::cell::Cell;
 use std::fmt;

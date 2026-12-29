@@ -8,6 +8,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Custom events** (#170). Use `core::EventDispatcher` and `EventListener`
+  to dispatch string-keyed events. Built-in events keep their typed APIs.
 - **Display P3 and extended sRGB output** (#101). Use `Renderer::surface_output`
   to select a compatible surface. Extended sRGB requires a half-float canvas.
   KTX2 textures keep their P3 colour space.

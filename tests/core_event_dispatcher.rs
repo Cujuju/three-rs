@@ -1,20 +1,6 @@
-//! Port of `three.js/test/unit/src/core/EventDispatcher.tests.js`, onto the
-//! typed [`SceneEvent`] the scene graph dispatches (`docs/api.md` decision
-//! 12).
-//!
-//! three's tests use an `'anyType'` string and a bare `EventDispatcher`; the
-//! port's dispatcher is the [`ObjectRef`] and its event types are closed, so they
-//! use `SceneEventType::Added`, and `dispatch_event` is called directly with
-//! no tree change behind it. The listener `{}` three passes stands for a
-//! function's identity, which is the [`ListenerHandle`] here. Past the four
-//! QUnit cases are the copy-then-call cases three's `dispatchEvent()`
-//! comments on ("Make a copy, in case listeners are removed while
-//! iterating"), which it has no test for.
-//!
-//! Skipped: `Instancing` (there is no separate dispatcher to make), and the
-//! `_listeners` shape checks (`_listeners === undefined` by default, an empty
-//! array left behind once the last listener goes), which inspect a private
-//! field.
+//! The scene graph's typed equivalents of the EventDispatcher QUnit cases,
+//! plus ObjectRef-specific mutation and borrowing tests. The standalone
+//! string-keyed port lives in core_custom_events.rs.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
