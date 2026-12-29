@@ -451,7 +451,7 @@ impl TemporalReprojectNode {
             target.texture().clear_gpu();
         }
         if let Some(depth) = state.history.depth_texture() {
-            depth.inner().borrow_mut().gpu = None;
+            depth.inner().borrow_mut().gpu = Default::default();
         }
     }
 

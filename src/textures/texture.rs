@@ -8,7 +8,7 @@
 use std::cell::{Cell, Ref, RefCell};
 use std::rc::Rc;
 
-use super::TextureId;
+use super::{GpuTexture, TextureId};
 use super::{Image, TextureFilter};
 use crate::math::{ColorSpace, Transfer};
 use crate::math::{Matrix3, Vector2};
@@ -142,7 +142,7 @@ pub struct TextureInner {
     pub(crate) own_gpu: bool,
     /// `texture.isExternalTexture`: `gpu` is the caller's `sourceTexture`.
     pub(crate) is_external: bool,
-    pub(crate) gpu: Option<wgpu::Texture>,
+    pub(crate) gpu: GpuTexture,
     /// The format to use if the renderer has to create it (render targets).
     pub format: wgpu::TextureFormat,
     /// `Texture.version` — "starts at 0 and counts how many times
@@ -287,7 +287,7 @@ impl Texture {
                 channel: 0,
                 own_gpu: true,
                 is_external: false,
-                gpu: None,
+                gpu: GpuTexture::Empty,
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 version: 0,
                 content_id: next_content_id(),
@@ -742,7 +742,11 @@ impl Texture {
                 own_gpu: inner.own_gpu,
                 is_external: inner.is_external,
                 // `ExternalTexture.copy()`: `this.sourceTexture = source.sourceTexture`.
-                gpu: inner.gpu.clone().filter(|_| inner.is_external),
+                gpu: if inner.is_external {
+                    inner.gpu.clone()
+                } else {
+                    GpuTexture::Empty
+                },
                 format: inner.format,
                 version: inner.version,
                 content_id,
@@ -1061,18 +1065,36 @@ impl Texture {
     }
 
     pub(crate) fn set_gpu(&self, gpu: wgpu::Texture) {
-        let mut inner = self.0.borrow_mut();
-        if inner.gpu.as_ref() != Some(&gpu) {
-            inner.gpu = Some(gpu);
+        self.0.borrow_mut().gpu = GpuTexture::Owned(gpu);
+    }
+
+    /// Another renderer may have selected its own upload since our last draw.
+    pub(crate) fn rebind_upload(&self, gpu: &Rc<wgpu::Texture>) {
+        let current = match &self.0.borrow().gpu {
+            GpuTexture::Cached(weak) => weak.as_ptr() == Rc::as_ptr(gpu),
+            GpuTexture::Owned(owned) => owned == gpu.as_ref(),
+            GpuTexture::Empty => false,
+        };
+        if !current {
+            self.bind_upload(gpu);
         }
     }
 
+    pub(crate) fn bind_upload(&self, gpu: &Rc<wgpu::Texture>) {
+        let mut inner = self.0.borrow_mut();
+        inner.gpu = if !inner.is_storage && (inner.data.is_some() || !inner.mipmaps.is_empty()) {
+            GpuTexture::Cached(Rc::downgrade(gpu))
+        } else {
+            GpuTexture::Owned(gpu.as_ref().clone())
+        };
+    }
+
     pub(crate) fn clear_gpu(&self) {
-        self.0.borrow_mut().gpu = None;
+        self.0.borrow_mut().gpu = GpuTexture::Empty;
     }
 
     pub(crate) fn has_gpu(&self) -> bool {
-        self.0.borrow().gpu.is_some()
+        self.0.borrow().gpu.get().is_some()
     }
 
     /// Exchange the GPU textures behind two handles, leaving both identities —
@@ -1088,13 +1110,18 @@ impl Texture {
     }
 
     /// Runs `f` with the uploaded GPU texture. Panics if the texture has not
-    /// been uploaded yet.
+    /// been uploaded yet or its renderer-owned upload expired.
     ///
     /// Compatible clones from [`clone_texture`](Self::clone_texture) share the
     /// same underlying `wgpu::Texture` handle.
     pub fn with_gpu<R>(&self, f: impl FnOnce(&wgpu::Texture) -> R) -> R {
-        let inner = self.0.borrow();
-        f(inner.gpu.as_ref().expect("three-rs: texture not uploaded"))
+        let gpu = self
+            .0
+            .borrow()
+            .gpu
+            .get()
+            .expect("three-rs: texture not uploaded");
+        f(&gpu)
     }
 
     /// The GPU format this texture uploads as, or renders into.
@@ -1169,7 +1196,7 @@ impl TextureInner {
         self.width = gpu.width();
         self.height = gpu.height();
         self.format = format;
-        self.gpu = Some(gpu);
+        self.gpu = GpuTexture::Owned(gpu);
     }
 
     /// Mint a fresh content id after replacing the CPU image.

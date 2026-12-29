@@ -10,6 +10,7 @@ have their own sections after the release they ship with. The format follows [Ke
 
 - **3D chart examples** (#172). Render a dynamic wave surface or instanced
   bars with orbit controls, picking and CSS2D axis labels.
+- Add instanced city and planet examples with picking and CSS2D labels (#173).
 - **CSS2D labels** (#171). Bind native host elements or HTML elements on
   wasm32. Labels now support before and after render hooks, presentation,
   stacking, hiding and automatic detachment when a label is removed.
@@ -517,6 +518,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Windows shutdown** (#192). Renderer-owned sampled 2D uploads and viewport
+  copies no longer keep the GPU device alive through thread-local cleanup.
+  Call `Texture::with_gpu` while the renderer that uploaded the image is live.
 - **glTF metalness and roughness maps** (#154) can now be edited independently
   when they use a nonzero `texCoord` or a texture transform. Maps with default
   UVs still share one texture.

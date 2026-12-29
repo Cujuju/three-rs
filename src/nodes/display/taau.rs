@@ -342,7 +342,7 @@ impl TaauState {
     /// `this.depthNode.value.image`'s size, once the pass has allocated it.
     fn depth_size(&self) -> Option<(u32, u32)> {
         let inner = self.depth.inner().borrow();
-        inner.gpu.as_ref().map(|gpu| (gpu.width(), gpu.height()))
+        inner.gpu.get().map(|gpu| (gpu.width(), gpu.height()))
     }
 }
 
@@ -396,7 +396,7 @@ impl NodeUpdate for TaauState {
             if self
                 .previous_depth
                 .depth_texture()
-                .is_some_and(|depth| depth.inner().borrow().gpu.is_none())
+                .is_some_and(|depth| depth.inner().borrow().gpu.get().is_none())
             {
                 renderer.init_render_target(&self.previous_depth);
             }

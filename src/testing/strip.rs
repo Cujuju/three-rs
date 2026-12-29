@@ -324,6 +324,29 @@ const TEXT: [u8; 4] = [170, 170, 170, 255];
 /// A frame that built something: the number the strip exists to show.
 const BUILT: [u8; 4] = [255, 176, 64, 255];
 
+/// Paint a centred caption in a readback using the strip font. Skip clipped captions.
+pub fn draw_label(canvas: &mut [u8], width: u32, x: f64, y: f64, text: &str) {
+    let w = text.chars().count() as u32 * ADVANCE + 2 * PAD;
+    let h = GLYPH_HEIGHT * SCALE + 2 * PAD;
+    let left = x.round() - f64::from(w) / 2.0;
+    let top = y.round() - f64::from(h) / 2.0;
+    if width == 0
+        || !(0.0..=f64::from(width) - f64::from(w)).contains(&left)
+        || !(0.0..=(canvas.len() / 4 / width as usize) as f64 - f64::from(h)).contains(&top)
+    {
+        return;
+    }
+    let (x, y) = (left as u32, top as u32);
+    for row in y..y + h {
+        let start = ((row * width + x) * 4) as usize;
+        canvas[start..start + w as usize * 4]
+            .as_chunks_mut::<4>()
+            .0
+            .fill(BACKGROUND);
+    }
+    draw_text(canvas, width, x + PAD, y + PAD, text, LABEL);
+}
+
 /// `text` at `( x, y )`, one [`glyph`] per character.
 fn draw_text(canvas: &mut [u8], canvas_width: u32, x: u32, y: u32, text: &str, colour: [u8; 4]) {
     for (index, character) in text.chars().enumerate() {

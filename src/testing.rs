@@ -11,7 +11,7 @@ use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::process::Command;
 
-pub use strip::{strip, Step, Strip, StripFrame};
+pub use strip::{draw_label, strip, Step, Strip, StripFrame};
 
 /// `Math.random` as the grader replaces it:
 ///

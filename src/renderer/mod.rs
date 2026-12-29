@@ -1223,7 +1223,7 @@ impl Texture2DKey {
 
 /// One uploaded 2D `wgpu::Texture`, potentially shared by compatible clones.
 struct Texture2DUpload {
-    gpu: wgpu::Texture,
+    gpu: Rc<wgpu::Texture>,
     key: Texture2DKey,
 }
 
@@ -1244,10 +1244,12 @@ impl Texture2DEntry {
     /// copied at `version`, with `texture`'s size matching what is on the GPU.
     fn keep_upload(&mut self, texture: &Texture, version: u32) -> wgpu::Texture {
         self.version = version;
+        // The unready source cannot recreate the last good frame.
+        texture.set_gpu(self.upload.gpu.as_ref().clone());
         let mut inner = texture.borrow_mut_inner();
         inner.width = self.upload.key.width;
         inner.height = self.upload.key.height;
-        self.upload.gpu.clone()
+        self.upload.gpu.as_ref().clone()
     }
 }
 
@@ -7555,7 +7557,7 @@ impl Renderer {
                     .inner()
                     .borrow()
                     .gpu
-                    .clone()
+                    .get()
                     .expect("three-rs: the depth texture has not been rendered into yet");
                 (depth.id(), gpu, None)
             }
@@ -8040,8 +8042,8 @@ impl Renderer {
         upload: Rc<Texture2DUpload>,
         version: u32,
     ) -> wgpu::Texture {
-        let gpu = upload.gpu.clone();
-        texture.set_gpu(gpu.clone());
+        let gpu = upload.gpu.as_ref().clone();
+        texture.bind_upload(&upload.gpu);
         if let Some(prev) = self.textures_2d.insert(
             texture.id(),
             Texture2DEntry {
@@ -8083,8 +8085,9 @@ impl Renderer {
         let id = texture.id();
         let version = texture.version();
         if let Some(entry) = self.textures_2d.get(&id) {
+            texture.rebind_upload(&entry.upload.gpu);
             if entry.version == version {
-                return entry.upload.gpu.clone();
+                return entry.upload.gpu.as_ref().clone();
             }
         }
 
@@ -8129,6 +8132,7 @@ impl Renderer {
                 let upload = entry.upload.clone();
                 entry.version = version;
                 if should_upload && self.write_texture_2d(&upload.gpu, texture) {
+                    texture.bind_upload(&upload.gpu);
                     self.textures_2d
                         .get_mut(&id)
                         .expect("three-rs: entry was just found")
@@ -8142,7 +8146,7 @@ impl Renderer {
                 {
                     self.texture_2d_uploads.insert(key, Rc::downgrade(&upload));
                 }
-                return upload.gpu.clone();
+                return upload.gpu.as_ref().clone();
             }
         }
 
@@ -8161,6 +8165,7 @@ impl Renderer {
                 entry.version = version;
                 let copied = !should_upload || self.write_texture_2d(&upload.gpu, texture);
                 if copied {
+                    texture.bind_upload(&upload.gpu);
                     self.unpublish_upload(&upload);
                     drop(upload);
                     let entry = self
@@ -8177,9 +8182,9 @@ impl Renderer {
                         self.texture_2d_uploads
                             .insert(key, Rc::downgrade(&entry.upload));
                     }
-                    return entry.upload.gpu.clone();
+                    return entry.upload.gpu.as_ref().clone();
                 }
-                return upload.gpu.clone();
+                return upload.gpu.as_ref().clone();
             }
         }
 
@@ -8274,7 +8279,10 @@ impl Renderer {
             self.info.build.textures_uploaded += 1;
         }
 
-        let upload = Rc::new(Texture2DUpload { gpu, key });
+        let upload = Rc::new(Texture2DUpload {
+            gpu: Rc::new(gpu),
+            key,
+        });
         if publish {
             self.texture_2d_uploads.insert(key, Rc::downgrade(&upload));
         }
@@ -8344,7 +8352,7 @@ impl Renderer {
             let old_key = old_upload.key;
             drop(old_upload);
             let upload = Rc::new(Texture2DUpload {
-                gpu: detached_gpu,
+                gpu: Rc::new(detached_gpu),
                 key: old_key,
             });
             self.live_textures_2d += 1;
@@ -8657,6 +8665,9 @@ impl Renderer {
         );
         self.queue.submit([encoder.finish()]);
 
+        // The copy can make the CPU image stale. Keep its result alive.
+        dst_texture.set_gpu(destination.clone());
+
         // `generate_mipmaps` checks the uploaded GPU texture's mip count and
         // `RENDER_ATTACHMENT` usage, so manual mipmaps and 1-mip uploads are
         // skipped even when the flag is on.
@@ -8693,8 +8704,8 @@ impl Renderer {
     /// be [copyable](DepthTexture::set_copyable), single-sample and allocated.
     pub(crate) fn copy_depth_texture(&mut self, source: &DepthTexture, destination: &DepthTexture) {
         let (source_gpu, destination_gpu) = (
-            source.inner().borrow().gpu.clone(),
-            destination.inner().borrow().gpu.clone(),
+            source.inner().borrow().gpu.get(),
+            destination.inner().borrow().gpu.get(),
         );
         let (Some(source_gpu), Some(destination_gpu)) = (source_gpu, destination_gpu) else {
             return;
@@ -10507,7 +10518,7 @@ impl Renderer {
                     .inner()
                     .borrow()
                     .gpu
-                    .clone()
+                    .get()
                     .expect("three-rs: prepare_render_target() created the depth texture"),
             ),
             (None, Some(depth)) => Some(depth.clone()),
@@ -10847,33 +10858,35 @@ impl Renderer {
             let format = depth_texture.gpu_format();
             let transient = inner.transient_depth();
             let mut depth = depth_texture.inner().borrow_mut();
-            if depth.gpu.is_none() {
+            if depth.gpu.get().is_none() {
                 depth.width = width;
                 depth.height = height;
                 depth.initialized = false;
-                depth.gpu = Some(self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("three-rs depth texture"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
+                depth.gpu = crate::textures::GpuTexture::Owned(self.device.create_texture(
+                    &wgpu::TextureDescriptor {
+                        label: Some("three-rs depth texture"),
+                        size: wgpu::Extent3d {
+                            width,
+                            height,
+                            depth_or_array_layers: 1,
+                        },
+                        mip_level_count: 1,
+                        sample_count,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: attachment_usage(
+                            transient,
+                            wgpu::TextureUsages::TEXTURE_BINDING
+                                | wgpu::TextureUsages::COPY_SRC
+                                | if depth.copyable {
+                                    wgpu::TextureUsages::COPY_DST
+                                } else {
+                                    wgpu::TextureUsages::empty()
+                                },
+                        ),
+                        view_formats: &[],
                     },
-                    mip_level_count: 1,
-                    sample_count,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: attachment_usage(
-                        transient,
-                        wgpu::TextureUsages::TEXTURE_BINDING
-                            | wgpu::TextureUsages::COPY_SRC
-                            | if depth.copyable {
-                                wgpu::TextureUsages::COPY_DST
-                            } else {
-                                wgpu::TextureUsages::empty()
-                            },
-                    ),
-                    view_formats: &[],
-                }));
+                ));
             }
         }
     }

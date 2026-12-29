@@ -1,0 +1,179 @@
+//! Use real main-thread teardown. Rust's test worker exits before process shutdown.
+use std::{process::Command, rc::Rc};
+use three_rs::nodes::display::{viewport_linear_depth, viewport_shared_texture};
+use three_rs::{
+    plane_geometry, AmbientLight, Color, ColorSpace, Mesh, MeshBasicNodeMaterial,
+    MeshStandardNodeMaterial, OrthographicCamera, RectAreaLight, RenderTarget, Renderer,
+    RendererParameters, Scene, Texture,
+};
+
+const RED: [u8; 4] = [255, 0, 0, 255];
+const GREEN: [u8; 4] = [0, 255, 0, 255];
+
+fn renderer() -> Renderer {
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_size(16.0, 16.0);
+    renderer
+}
+
+fn draw(renderer: &mut Renderer, scene: &Scene) -> [u8; 4] {
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+    camera.node.borrow_mut().position.z = 3.0;
+    renderer.render(scene, &mut camera);
+    renderer.read_canvas_pixels().unwrap().2[..4]
+        .try_into()
+        .unwrap()
+}
+
+fn quad(scene: &Scene, material: MeshBasicNodeMaterial, z: f64) {
+    let mesh = Mesh::new(Rc::new(plane_geometry(2.0, 2.0, 1, 1)), material);
+    mesh.borrow_mut().position.z = z;
+    scene.add(&mesh);
+}
+
+fn probe(case: &str) {
+    let mut first = renderer();
+    let scene = Scene::new();
+    if case == "rewrite" {
+        thread_local! {
+            static IMAGE: Texture = Texture::new(1,1,Some(RED.to_vec()));
+        }
+        IMAGE.with(|image| {
+            let source = Texture::new(1, 1, Some(GREEN.to_vec()));
+            first.copy_texture_to_texture(&source, image, None, None);
+            let mut material = MeshBasicNodeMaterial::new();
+            material.map = Some(image.clone());
+            quad(&scene, material, 0.0);
+            assert_eq!(draw(&mut first, &scene), GREEN);
+            image.set_data(RED.to_vec());
+            assert_eq!(draw(&mut first, &scene), RED);
+        });
+        return;
+    }
+    let white = Color::from_hex(0xffffff);
+    match case {
+        "physical" | "area" => {
+            scene.add(&AmbientLight::new(white, 1.0));
+            if case == "area" {
+                let light = RectAreaLight::new(white, 2.0, 2.0, 2.0);
+                light.borrow_mut().position.z = 2.0;
+                scene.add(&light);
+            }
+            quad(
+                &scene,
+                MeshStandardNodeMaterial::standard(white, 0.5, 0.0),
+                0.0,
+            );
+        }
+        "color" | "depth" => {
+            quad(&scene, MeshBasicNodeMaterial::new(), 0.0);
+            let mut material = MeshBasicNodeMaterial::new();
+            material.transparent = true;
+            material.color_node = Some(if case == "color" {
+                viewport_shared_texture().rgb()
+            } else {
+                viewport_linear_depth().swizzle("xxx")
+            });
+            quad(&scene, material, 1.0);
+        }
+        _ => unreachable!(),
+    }
+    let pixel = draw(&mut first, &scene);
+    assert!(pixel[0] > 0);
+    let mut second = renderer();
+    assert_eq!(draw(&mut second, &scene), pixel);
+    drop(second);
+    assert_eq!(draw(&mut first, &scene), pixel);
+    drop(first);
+    assert_eq!(draw(&mut renderer(), &scene), pixel);
+}
+
+fn sharing() {
+    let image = Texture::new(1, 1, Some(RED.to_vec()));
+    let scene = Scene::new();
+    let mut material = MeshBasicNodeMaterial::new();
+    material.map = Some(image.clone());
+    quad(&scene, material, 0.0);
+    let mut first = renderer();
+    assert_eq!(draw(&mut first, &scene), RED);
+    assert_eq!(first.info().build.textures_uploaded, 1);
+    {
+        let mut second = renderer();
+        assert_eq!(draw(&mut second, &scene), RED);
+        assert_eq!(second.info().build.textures_uploaded, 1);
+        for _ in 0..4 {
+            for r in [&mut first, &mut second] {
+                assert_eq!(draw(r, &scene), RED);
+                assert_eq!(r.info().build.textures_uploaded, 0);
+            }
+        }
+    }
+    assert_eq!(draw(&mut first, &scene), RED);
+    assert_eq!(first.info().build.textures_uploaded, 0);
+    image.with_gpu(|gpu| assert_eq!(gpu.width(), 1));
+    image.with_gpu(|_| {
+        image.set_data(GREEN.to_vec());
+        assert_eq!(draw(&mut first, &scene), GREEN);
+    });
+    assert_eq!(first.info().build.textures_uploaded, 1);
+    image.set_needs_update();
+    assert_eq!(draw(&mut first, &scene), GREEN);
+    assert_eq!(first.info().build.textures_uploaded, 1);
+    image.clone().dispose();
+    assert_eq!(draw(&mut first, &scene), GREEN);
+    drop(first);
+    assert_eq!(draw(&mut renderer(), &scene), GREEN);
+}
+
+fn storage_rebind() {
+    let texture = Texture::storage(1, 1);
+    let scene = Scene::new();
+    let mut material = MeshBasicNodeMaterial::new();
+    material.map = Some(texture.clone());
+    quad(&scene, material, 0.0);
+    let mut first = renderer();
+    let mut second = renderer();
+    draw(&mut first, &scene);
+    let original = texture.with_gpu(Clone::clone);
+    draw(&mut second, &scene);
+    assert_ne!(texture.with_gpu(Clone::clone), original);
+    texture.set_needs_update();
+    draw(&mut first, &scene);
+    assert_eq!(texture.with_gpu(Clone::clone), original);
+}
+
+fn owned_pixels() {
+    let mut renderer = renderer();
+    let target = RenderTarget::new(8, 8);
+    renderer.init_render_target(&target);
+    let color = target.texture();
+    let host = Texture::external(color.with_gpu(Clone::clone), ColorSpace::NoColorSpace);
+    let src = Texture::new(1, 1, Some(RED.to_vec()));
+    let dst = Texture::new(1, 1, Some(GREEN.to_vec()));
+    renderer.copy_texture_to_texture(&src, &dst, None, None);
+    drop(renderer);
+    assert_eq!(color.with_gpu(Clone::clone), host.with_gpu(Clone::clone));
+    dst.with_gpu(|gpu| assert_eq!(gpu.width(), 1));
+}
+
+fn main() {
+    const CHILD: &str = "THREE_RS_TEXTURE_EXIT_CASE";
+    if let Ok(case) = std::env::var(CHILD) {
+        return probe(&case);
+    }
+    let mut failed = Vec::new();
+    for case in ["physical", "area", "color", "depth", "rewrite"] {
+        let status = Command::new(std::env::current_exe().unwrap())
+            .env(CHILD, case)
+            .status()
+            .unwrap();
+        println!("{case}: {status}");
+        if !status.success() {
+            failed.push(case);
+        }
+    }
+    assert!(failed.is_empty(), "failed child processes: {failed:?}");
+    sharing();
+    storage_rebind();
+    owned_pixels();
+}

@@ -768,7 +768,7 @@ impl RenderTarget {
         inner.depth = None;
         if let Some(depth) = &inner.depth_texture {
             if self.owns_depth_texture(depth) {
-                depth.inner().borrow_mut().gpu = None;
+                depth.inner().borrow_mut().gpu = Default::default();
             }
         } else {
             inner.depth_initialized = false;

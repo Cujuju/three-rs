@@ -118,7 +118,7 @@ impl ShadowTargets {
                 .expect("three-rs: the shadow target is an UnsignedByte colour type");
                 let depth = self.light_depth.clone().unwrap_or_default();
                 // A light can move to a new target with a different size.
-                depth.inner().borrow_mut().gpu = None;
+                depth.inner().borrow_mut().gpu = Default::default();
                 depth.set_filters(TextureFilter::Linear, TextureFilter::Linear);
                 target.set_depth_texture(depth);
                 target

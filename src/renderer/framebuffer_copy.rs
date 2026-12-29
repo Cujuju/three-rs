@@ -4,7 +4,7 @@
 use super::screen_reads::{bind_color, bind_depth, DestinationShape};
 use super::{RenderTarget, Renderer};
 use crate::math::{Vector2, Vector4};
-use crate::textures::{DepthTexture, Texture};
+use crate::textures::{DepthTexture, GpuTexture, Texture};
 use crate::Error;
 
 /// The part of the framebuffer [`Renderer::copy_framebuffer_to_texture`]
@@ -132,7 +132,7 @@ impl Renderer {
             "three-rs FramebufferTexture",
         );
         texture.borrow_mut_inner().own_gpu = false;
-        bind_color(texture, &destination);
+        bind_color(texture, GpuTexture::Owned(destination.as_ref().clone()));
 
         self.submit_framebuffer_copy(&source, &destination, region, slice);
         if texture.borrow().mipmaps_auto_update {
@@ -152,7 +152,7 @@ impl Renderer {
             Some(target) => {
                 let inner = target.inner().borrow();
                 match &inner.depth_texture {
-                    Some(depth_texture) => depth_texture.inner().borrow().gpu.clone(),
+                    Some(depth_texture) => depth_texture.inner().borrow().gpu.get(),
                     None => inner.depth.clone(),
                 }
             }
@@ -181,7 +181,7 @@ impl Renderer {
             },
             "three-rs FramebufferTexture",
         );
-        bind_depth(depth, &destination);
+        bind_depth(depth, GpuTexture::Owned(destination.as_ref().clone()));
         self.submit_framebuffer_copy(&source, &destination, region, 0);
         depth.inner().borrow_mut().initialized = true;
         Ok(())

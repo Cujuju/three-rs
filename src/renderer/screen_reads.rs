@@ -24,8 +24,9 @@
 
 use super::{PassTarget, RenderTarget, Renderer};
 use std::collections::HashMap;
+use std::rc::Rc;
 
-use crate::textures::{DepthTexture, Texture, TextureOwner, TextureType};
+use crate::textures::{DepthTexture, GpuTexture, Texture, TextureOwner, TextureType};
 
 /// What [`Renderer::draw`] knows about the pass it is building, for the copy
 /// requests made while it builds.
@@ -76,12 +77,12 @@ type DestinationKey = (usize, Option<usize>);
 struct Destination {
     texture: TextureOwner,
     target: Option<TextureOwner>,
-    gpu: wgpu::Texture,
+    gpu: Rc<wgpu::Texture>,
 }
 
 enum BoundRead {
-    Color(Texture, wgpu::Texture),
-    Depth(DepthTexture, wgpu::Texture),
+    Color(Texture, Rc<wgpu::Texture>),
+    Depth(DepthTexture, Rc<wgpu::Texture>),
 }
 
 impl BoundRead {
@@ -94,25 +95,26 @@ impl BoundRead {
 
     fn bind(&self) {
         match self {
-            Self::Color(texture, gpu) => bind_color(texture, gpu),
-            Self::Depth(depth, gpu) => bind_depth(depth, gpu),
+            Self::Color(texture, gpu) => {
+                bind_color(texture, GpuTexture::Cached(Rc::downgrade(gpu)))
+            }
+            Self::Depth(depth, gpu) => bind_depth(depth, GpuTexture::Cached(Rc::downgrade(gpu))),
         }
     }
 }
 
 /// Make `gpu` the texture behind `texture`.
-pub(super) fn bind_color(texture: &Texture, gpu: &wgpu::Texture) {
-    if texture.has_gpu() && texture.with_gpu(|current| current == gpu) {
-        return;
-    }
+pub(super) fn bind_color(texture: &Texture, binding: GpuTexture) {
+    let gpu = binding.get().expect("live framebuffer destination");
     texture.set_size(gpu.width(), gpu.height());
     texture.set_format(gpu.format());
-    texture.set_gpu(gpu.clone());
+    texture.borrow_mut_inner().gpu = binding;
 }
 
 /// Make `gpu` the texture behind `depth`. The type follows the source, as
 /// three's `updateTexture( framebufferTexture, { renderTarget } )` does.
-pub(super) fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
+pub(super) fn bind_depth(depth: &DepthTexture, binding: GpuTexture) {
+    let gpu = binding.get().expect("live depth destination");
     let texture_type = match gpu.format() {
         wgpu::TextureFormat::Depth32Float => TextureType::Float,
         _ => TextureType::UnsignedInt,
@@ -123,7 +125,7 @@ pub(super) fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
     let mut inner = depth.inner().borrow_mut();
     inner.width = gpu.width();
     inner.height = gpu.height();
-    inner.gpu = Some(gpu.clone());
+    inner.gpu = binding;
 }
 
 /// What a destination has to match to be used again.
@@ -138,7 +140,7 @@ pub(super) struct DestinationShape {
 
 impl Destinations {
     /// The texture made for `key`, unless the pass has changed shape since.
-    fn get(&self, key: &DestinationKey, shape: DestinationShape) -> Option<wgpu::Texture> {
+    fn get(&self, key: &DestinationKey, shape: DestinationShape) -> Option<Rc<wgpu::Texture>> {
         let gpu = &self.0.get(key)?.gpu;
         let made = DestinationShape {
             width: gpu.width(),
@@ -248,14 +250,15 @@ impl Renderer {
             "three-rs FramebufferTexture",
         );
         let Some(reads) = self.screen_reads.as_mut() else {
-            bind_color(texture, &gpu);
+            bind_color(texture, GpuTexture::Cached(Rc::downgrade(&gpu)));
             return;
         };
         reads.bind(BoundRead::Color(texture.clone(), gpu.clone()));
         if copy {
-            reads
-                .copies
-                .push((reads.draw_index, FramebufferCopy::Color(gpu)));
+            reads.copies.push((
+                reads.draw_index,
+                FramebufferCopy::Color(gpu.as_ref().clone()),
+            ));
         }
     }
 
@@ -299,14 +302,15 @@ impl Renderer {
             "three-rs viewport DepthTexture",
         );
         let Some(reads) = self.screen_reads.as_mut() else {
-            bind_depth(depth, &gpu);
+            bind_depth(depth, GpuTexture::Cached(Rc::downgrade(&gpu)));
             return;
         };
         reads.bind(BoundRead::Depth(depth.clone(), gpu.clone()));
         if copy {
-            reads
-                .copies
-                .push((reads.draw_index, FramebufferCopy::Depth(gpu)));
+            reads.copies.push((
+                reads.draw_index,
+                FramebufferCopy::Depth(gpu.as_ref().clone()),
+            ));
         }
     }
 
@@ -318,7 +322,7 @@ impl Renderer {
         owner: TextureOwner,
         shape: DestinationShape,
         label: &'static str,
-    ) -> wgpu::Texture {
+    ) -> Rc<wgpu::Texture> {
         let target = self
             .screen_reads
             .as_ref()
@@ -335,12 +339,12 @@ impl Renderer {
         target: Option<(usize, TextureOwner)>,
         shape: DestinationShape,
         label: &'static str,
-    ) -> wgpu::Texture {
+    ) -> Rc<wgpu::Texture> {
         let key = (id, target.as_ref().map(|(id, _)| *id));
         if let Some(gpu) = self.screen_read_textures.get(&key, shape) {
             return gpu;
         }
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+        let gpu = Rc::new(self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
                 width: shape.width,
@@ -357,7 +361,7 @@ impl Renderer {
                 | wgpu::TextureUsages::TEXTURE_BINDING
                 | wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
-        });
+        }));
         self.screen_read_textures.insert(
             key,
             Destination {
