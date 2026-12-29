@@ -125,6 +125,23 @@ fn sharing() {
     assert_eq!(draw(&mut renderer(), &scene), GREEN);
 }
 
+fn storage_rebind() {
+    let texture = Texture::storage(1, 1);
+    let scene = Scene::new();
+    let mut material = MeshBasicNodeMaterial::new();
+    material.map = Some(texture.clone());
+    quad(&scene, material, 0.0);
+    let mut first = renderer();
+    let mut second = renderer();
+    draw(&mut first, &scene);
+    let original = texture.with_gpu(Clone::clone);
+    draw(&mut second, &scene);
+    assert_ne!(texture.with_gpu(Clone::clone), original);
+    texture.set_needs_update();
+    draw(&mut first, &scene);
+    assert_eq!(texture.with_gpu(Clone::clone), original);
+}
+
 fn owned_pixels() {
     let mut renderer = renderer();
     let target = RenderTarget::new(8, 8);
@@ -157,5 +174,6 @@ fn main() {
     }
     assert!(failed.is_empty(), "failed child processes: {failed:?}");
     sharing();
+    storage_rebind();
     owned_pixels();
 }

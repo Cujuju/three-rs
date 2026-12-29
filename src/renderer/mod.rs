@@ -1244,6 +1244,8 @@ impl Texture2DEntry {
     /// copied at `version`, with `texture`'s size matching what is on the GPU.
     fn keep_upload(&mut self, texture: &Texture, version: u32) -> wgpu::Texture {
         self.version = version;
+        // The unready source cannot recreate the last good frame.
+        texture.set_gpu(self.upload.gpu.as_ref().clone());
         let mut inner = texture.borrow_mut_inner();
         inner.width = self.upload.key.width;
         inner.height = self.upload.key.height;
@@ -8083,8 +8085,8 @@ impl Renderer {
         let id = texture.id();
         let version = texture.version();
         if let Some(entry) = self.textures_2d.get(&id) {
+            texture.rebind_upload(&entry.upload.gpu);
             if entry.version == version {
-                texture.rebind_upload(&entry.upload.gpu);
                 return entry.upload.gpu.as_ref().clone();
             }
         }
