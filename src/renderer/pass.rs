@@ -666,10 +666,8 @@ impl PassNode {
     /// pass with no scene is a no-op — this includes wrapper passes such as
     /// `OitPassNode`, `StereoPassNode` and `ToonOutlinePassNode`, whose inner
     /// `PassNode` holds no scene of its own. Does not resize the target, toggle
-    /// previous textures, or update `camera_near`/`camera_far` uniforms, and
-    /// inherits [`Renderer::compile`]'s gaps (nested `update_before` passes,
-    /// reflectors, compute nodes and lazy mip pipelines are still built on
-    /// first render).
+    /// previous textures, or update its own camera uniforms. Sampled nodes
+    /// run their updates as in [`Renderer::compile`].
     pub fn compile(&self, renderer: &mut Renderer) {
         let Some((scene, camera)) = self.0.scene.borrow().clone() else {
             return;
@@ -808,7 +806,19 @@ impl NodeUpdate for PassState {
             function.prepare(renderer, &scene.borrow());
         }
         self.render_with(renderer, near, far, |renderer| {
-            renderer.render(&scene.borrow(), &camera)
+            let scene = scene.borrow();
+            // A same-scene pass can sample its own attachment. Warm its
+            // pipelines without submitting a WebGPU read/write conflict.
+            if renderer.shadow_scene.as_ref().is_some_and(|outer| {
+                outer.mode == super::PassMode::Compile
+                    && outer.scene_id == Some(scene.node.borrow().id)
+            }) {
+                // Downstream display nodes can bind these attachments immediately.
+                renderer.init_render_target(&self.render_target);
+                renderer.compile(&scene, &camera);
+            } else {
+                renderer.render(&scene, &camera);
+            }
         });
         true
     }

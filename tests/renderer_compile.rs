@@ -317,7 +317,7 @@ fn compile_to_render_target_and_vsm_prewarms_all_pipelines_and_matches_pixels() 
 }
 
 #[test]
-fn compile_leaves_no_visible_trace_between_call_and_render() {
+fn compile_runs_hooks_without_drawing_the_outer_pass() {
     let _gpu = gpu();
 
     let mut renderer = new_renderer(false, 32.0);
@@ -387,7 +387,7 @@ fn compile_leaves_no_visible_trace_between_call_and_render() {
     let (_, _, rt_after) = renderer.read_target_pixels(&rt).unwrap();
     assert_eq!(rt_after, rt_before);
 
-    // Info counts, frame counters, callbacks, and renderer settings untouched.
+    // Info counts, frame counters, and renderer settings untouched.
     assert_eq!(renderer.info().render, info_render_before);
     assert_eq!(renderer.info().build, info_build_before);
     assert_eq!(renderer.info().compute, info_compute_before);
@@ -400,7 +400,7 @@ fn compile_leaves_no_visible_trace_between_call_and_render() {
         ),
         frame_before
     );
-    assert_eq!(*hook_calls.borrow(), 0);
+    assert!(*hook_calls.borrow() > 2);
     assert_eq!(renderer.clear_color(), Color::from_hex(0x112233));
     assert!(!renderer.auto_clear);
     assert_eq!(renderer.tone_mapping, ToneMapping::AcesFilmic);
@@ -887,15 +887,16 @@ fn compile_guards_shadow_maps_batched_fat_lines_skeleton_and_mrt() {
         cam.node.borrow_mut().position.set(0.0, 0.0, 5.0);
 
         renderer.compile(&scene, &mut cam);
-        assert!(
+        assert_eq!(
             batched
                 .borrow()
                 .payload
                 .batched_mesh()
                 .unwrap()
                 .sub_draws()
-                .is_empty(),
-            "compile() must not run BatchedMesh::on_before_render"
+                .len(),
+            2,
+            "compile() must run BatchedMesh::on_before_render"
         );
         assert_eq!(
             fat_line
@@ -907,8 +908,8 @@ fn compile_guards_shadow_maps_batched_fat_lines_skeleton_and_mrt() {
                 .as_ref()
                 .unwrap()
                 .resolution,
-            Vector2::ZERO,
-            "compile() must not write LineSegments2 resolution"
+            Vector2::new(64.0, 48.0),
+            "compile() must write LineSegments2 resolution"
         );
 
         renderer.render(&scene, &mut cam);
@@ -1262,6 +1263,10 @@ fn dropping_pass_node_after_first_render_still_updates_pass() {
 
         // First render draws red; from here the program owns the pass.
         renderer.render(&outer_scene, &mut outer_cam);
+        if precompile {
+            assert_eq!(renderer.info().build.pipelines_built, 0);
+            assert_eq!(renderer.info().build.programs_compiled, 0);
+        }
         let (w, h, pixels_first) = renderer.read_canvas_pixels().unwrap();
         assert_eq!(centre_rgb(w, h, &pixels_first), [255, 0, 0]);
 
@@ -1782,4 +1787,192 @@ fn grouped_compile_pins_follow_material_slots_across_loading_frames() {
         2,
         "both slots moved"
     );
+}
+
+#[test]
+fn compile_object_uses_target_lighting_and_reports_only_queued_items() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (mut scene, mut camera) = plane_scene(0);
+    let unrelated = scene.children()[0].clone();
+    unrelated
+        .borrow_mut()
+        .set_on_before_render(|_, _, _, _, _| panic!("target mesh queued"));
+    scene.background = Some(Background::Node(vec3(0.1, 0.2, 0.3)));
+    scene.add(&DirectionalLight::new(Color::from_hex(0xffffff), 1.0));
+    let hidden = AmbientLight::new(Color::from_hex(0xffffff), 1.0);
+    hidden.borrow_mut().visible = false;
+    scene.add(&hidden);
+    let mesh = Mesh::new(
+        Rc::new(plane_geometry(1.0, 1.0, 1, 1)),
+        MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff)),
+    );
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let calls = log.clone();
+    scene.set_on_before_render(move |_, _, _, _| calls.borrow_mut().push("scene"));
+    let calls = log.clone();
+    scene.set_on_after_render(move |_, _, _, _| calls.borrow_mut().push("scene after"));
+    let calls = log.clone();
+    mesh.borrow_mut()
+        .set_on_before_render(move |_, _, _, _, _| calls.borrow_mut().push("before"));
+    let calls = log.clone();
+    mesh.borrow_mut()
+        .set_on_after_render(move |_, _, _, _, _| calls.borrow_mut().push("after"));
+    for _ in 0..2 {
+        let mut progress = Vec::new();
+        renderer.compile_object(&mesh, &mut camera, &scene, |loaded, total| {
+            assert_eq!(*log.borrow(), ["scene", "before", "after"]);
+            progress.push((loaded, total));
+        });
+        assert_eq!(progress, [(1, 2), (2, 2)]);
+        log.borrow_mut().clear();
+    }
+    scene.remove(&unrelated);
+    scene.add(&mesh);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+    renderer.compile_with_progress(&Scene::new(), &mut camera, |_, _| panic!("empty list"));
+}
+
+#[test]
+fn compile_updates_reflections_and_compute_before_first_render() {
+    use three_rs::nodes::reflector_node::{reflector, ReflectorParameters};
+    use three_rs::nodes::tsl::compute_node;
+    use three_rs::nodes::ComputeFlow;
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let scene = Scene::new();
+    let mirror = reflector(ReflectorParameters::default());
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color_node = Some(compute_node(
+        ComputeFlow::new(Vec::new(), 1),
+        mirror.node().xyz(),
+    ));
+    let mesh = Mesh::new(Rc::new(plane_geometry(2.0, 2.0, 1, 1)), material);
+    mesh.add(&mirror.target());
+    scene.add(&mesh);
+    let reflected = Mesh::new(
+        Rc::new(box_geometry(0.5, 0.5, 0.5, 1, 1, 1)),
+        MeshBasicNodeMaterial::new(),
+    );
+    reflected.borrow_mut().position.z = 1.0;
+    scene.add(&reflected);
+    let mut camera = PerspectiveCamera::new(45.0, 1.0, 0.1, 50.0);
+    camera.node.borrow_mut().position.z = 4.0;
+    renderer.compile(&scene, &mut camera);
+    assert_eq!(renderer.info().compute.calls, 1);
+    assert!(renderer.info().render.calls > 0);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().compute.calls, 2);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+}
+
+#[test]
+fn compile_uploads_sampled_mip_chains() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let scene = Scene::new();
+    let map = Texture::data_rgba8(4, 4, vec![255; 4 * 4 * 4]);
+    map.set_generate_mipmaps(true);
+    let mut material = MeshBasicNodeMaterial::new();
+    material.map = Some(map);
+    scene.add(&Mesh::new(
+        Rc::new(plane_geometry(2.0, 2.0, 1, 1)),
+        material,
+    ));
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 20.0);
+    camera.node.borrow_mut().position.z = 5.0;
+    renderer.compile(&scene, &mut camera);
+    assert_eq!(renderer.texture_cache_lens().0, 1);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.textures_uploaded, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+}
+
+#[test]
+fn compile_same_scene_pass_supplies_attachments_to_downstream_quads() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, camera) = plane_scene(0);
+    let scene = Rc::new(RefCell::new(scene));
+    let camera = Rc::new(RefCell::new(camera));
+    let source = pass(scene.clone(), camera.clone());
+    let effect = three_rs::nodes::display::rtt(source.texture_node("output"));
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color_node = Some(effect.node().xyz());
+    scene.borrow().add(&Mesh::new(
+        Rc::new(plane_geometry(1.0, 1.0, 1, 1)),
+        material,
+    ));
+    renderer.compile(&scene.borrow(), &camera);
+    assert!(renderer.info().render.calls > 0);
+}
+
+#[test]
+fn compile_object_projects_detached_shadow_casters() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    renderer.shadow_map_enabled = true;
+    let (scene, mut camera) = plane_scene(0);
+    let mesh = scene.children()[0].clone();
+    scene.remove(&mesh);
+    mesh.borrow_mut().cast_shadow = true;
+    let light = DirectionalLight::new(Color::from_hex(0xffffff), 1.0);
+    light.borrow_mut().position.set(1.0, 1.0, 4.0);
+    light.borrow_mut().cast_shadow = true;
+    scene.add(&light);
+    renderer.compile_object(&mesh, &mut camera, &scene, |_, _| {});
+    scene.add(&mesh);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+}
+
+#[test]
+fn compile_object_respects_matrix_overrides() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, mut camera) = plane_scene(0);
+    let mesh = scene.children()[0].clone();
+    scene.remove(&mesh);
+    mesh.borrow_mut().update_matrix_world_override = Some(Rc::new(|node, force| {
+        node.borrow_mut().position.x = 100.0;
+        node.update_matrix_world_base(force);
+    }));
+    renderer.compile_object(&mesh, &mut camera, &scene, |_, _| panic!("off screen"));
+}
+
+#[test]
+fn compile_object_counts_attached_lights_once() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, mut camera) = plane_scene(0);
+    scene.remove(&scene.children()[0]);
+    let group = three_rs::objects::Group::new();
+    group.add(&DirectionalLight::new(Color::from_hex(0xffffff), 1.0));
+    group.add(&Mesh::new(
+        Rc::new(plane_geometry(1.0, 1.0, 1, 1)),
+        MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff)),
+    ));
+    scene.add(&group);
+    renderer.compile_object(&group, &mut camera, &scene, |_, _| {});
+    renderer.render(&scene, &mut camera);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+}
+
+#[test]
+fn compile_object_refreshes_a_manual_local_matrix_after_parent_motion() {
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (scene, mut camera) = plane_scene(0);
+    let mesh = scene.children()[0].clone();
+    let parent = three_rs::objects::Group::new();
+    parent.add(&mesh);
+    parent.update_matrix_world(true);
+    mesh.borrow_mut().matrix_auto_update = false;
+    parent.borrow_mut().position.x = 100.0;
+    renderer.compile_object(&mesh, &mut camera, &scene, |_, _| panic!("off screen"));
 }
