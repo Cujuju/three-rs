@@ -1068,14 +1068,20 @@ impl Texture {
         self.0.borrow_mut().gpu = GpuTexture::Owned(gpu);
     }
 
+    /// Another renderer may have selected its own upload since our last draw.
+    pub(crate) fn rebind_upload(&self, gpu: &Rc<wgpu::Texture>) {
+        let current = match &self.0.borrow().gpu {
+            GpuTexture::Cached(weak) => weak.as_ptr() == Rc::as_ptr(gpu),
+            GpuTexture::Owned(owned) => owned == gpu.as_ref(),
+            GpuTexture::Empty => false,
+        };
+        if !current {
+            self.bind_upload(gpu);
+        }
+    }
+
     pub(crate) fn bind_upload(&self, gpu: &Rc<wgpu::Texture>) {
         let mut inner = self.0.borrow_mut();
-        if let GpuTexture::Owned(current) = &inner.gpu {
-            // A GPU copy may have replaced this upload's original pixels.
-            if current == gpu.as_ref() {
-                return;
-            }
-        }
         inner.gpu = if !inner.is_storage && (inner.data.is_some() || !inner.mipmaps.is_empty()) {
             GpuTexture::Cached(Rc::downgrade(gpu))
         } else {
@@ -1109,8 +1115,13 @@ impl Texture {
     /// Compatible clones from [`clone_texture`](Self::clone_texture) share the
     /// same underlying `wgpu::Texture` handle.
     pub fn with_gpu<R>(&self, f: impl FnOnce(&wgpu::Texture) -> R) -> R {
-        let inner = self.0.borrow();
-        f(&inner.gpu.get().expect("three-rs: texture not uploaded"))
+        let gpu = self
+            .0
+            .borrow()
+            .gpu
+            .get()
+            .expect("three-rs: texture not uploaded");
+        f(&gpu)
     }
 
     /// The GPU format this texture uploads as, or renders into.

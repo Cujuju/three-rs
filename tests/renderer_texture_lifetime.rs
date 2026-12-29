@@ -34,6 +34,22 @@ fn quad(scene: &Scene, material: MeshBasicNodeMaterial, z: f64) {
 fn probe(case: &str) {
     let mut first = renderer();
     let scene = Scene::new();
+    if case == "rewrite" {
+        thread_local! {
+            static IMAGE: Texture = Texture::new(1,1,Some(RED.to_vec()));
+        }
+        IMAGE.with(|image| {
+            let source = Texture::new(1, 1, Some(GREEN.to_vec()));
+            first.copy_texture_to_texture(&source, image, None, None);
+            let mut material = MeshBasicNodeMaterial::new();
+            material.map = Some(image.clone());
+            quad(&scene, material, 0.0);
+            assert_eq!(draw(&mut first, &scene), GREEN);
+            image.set_data(RED.to_vec());
+            assert_eq!(draw(&mut first, &scene), RED);
+        });
+        return;
+    }
     let white = Color::from_hex(0xffffff);
     match case {
         "physical" | "area" => {
@@ -95,8 +111,10 @@ fn sharing() {
     assert_eq!(draw(&mut first, &scene), RED);
     assert_eq!(first.info().build.textures_uploaded, 0);
     image.with_gpu(|gpu| assert_eq!(gpu.width(), 1));
-    image.set_data(GREEN.to_vec());
-    assert_eq!(draw(&mut first, &scene), GREEN);
+    image.with_gpu(|_| {
+        image.set_data(GREEN.to_vec());
+        assert_eq!(draw(&mut first, &scene), GREEN);
+    });
     assert_eq!(first.info().build.textures_uploaded, 1);
     image.set_needs_update();
     assert_eq!(draw(&mut first, &scene), GREEN);
@@ -127,7 +145,7 @@ fn main() {
         return probe(&case);
     }
     let mut failed = Vec::new();
-    for case in ["physical", "area", "color", "depth"] {
+    for case in ["physical", "area", "color", "depth", "rewrite"] {
         let status = Command::new(std::env::current_exe().unwrap())
             .env(CHILD, case)
             .status()

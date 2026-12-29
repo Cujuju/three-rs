@@ -8083,8 +8083,8 @@ impl Renderer {
         let id = texture.id();
         let version = texture.version();
         if let Some(entry) = self.textures_2d.get(&id) {
-            texture.bind_upload(&entry.upload.gpu);
             if entry.version == version {
+                texture.rebind_upload(&entry.upload.gpu);
                 return entry.upload.gpu.as_ref().clone();
             }
         }
@@ -8130,6 +8130,7 @@ impl Renderer {
                 let upload = entry.upload.clone();
                 entry.version = version;
                 if should_upload && self.write_texture_2d(&upload.gpu, texture) {
+                    texture.bind_upload(&upload.gpu);
                     self.textures_2d
                         .get_mut(&id)
                         .expect("three-rs: entry was just found")
@@ -8162,6 +8163,7 @@ impl Renderer {
                 entry.version = version;
                 let copied = !should_upload || self.write_texture_2d(&upload.gpu, texture);
                 if copied {
+                    texture.bind_upload(&upload.gpu);
                     self.unpublish_upload(&upload);
                     drop(upload);
                     let entry = self
