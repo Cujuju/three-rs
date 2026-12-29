@@ -141,7 +141,9 @@ pub enum Error {
     },
     /// A track name `PropertyBinding` cannot parse.
     TrackName(ParseTrackNameError),
-    /// No adapter to render on — no suitable Metal or Vulkan device natively, or
+    /// The requested native backend was not compiled in or has no available adapter.
+    NoBackendAdapter(wgpu::Backend),
+    /// No adapter to render on — no suitable native device, or
     /// `navigator.gpu.requestAdapter()` resolving to null in a browser.
     /// `wanted` is the `THREE_RS_ADAPTER_NAME` filter, when one was set and
     /// matched nothing; it is always `None` on wasm32, where the browser picks
@@ -369,6 +371,9 @@ impl fmt::Display for Error {
                 "unsupported interpolation for {value_type} keyframe track named {track}"
             ),
             Self::TrackName(error) => write!(f, "{error}"),
+            Self::NoBackendAdapter(backend) => {
+                write!(f, "no adapter for {backend:?}, check wgpu features and instance backends")
+            }
             Self::NoAdapter { wanted: Some(name) } => {
                 write!(f, "no GPU adapter matching THREE_RS_ADAPTER_NAME={name}")
             }

@@ -17,6 +17,7 @@ three-rs/outline_frames
 three-rs/physical_lobes_frame
 three-rs/pmrem_equirect
 three-rs/pmrem_scene
+three-rs/renderer_adapter
 three-rs/renderer_array_texture_sampling
 three-rs/renderer_attribute_usage
 three-rs/renderer_background_cache
