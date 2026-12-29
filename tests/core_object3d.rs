@@ -11,7 +11,8 @@
 //! three's file has no case for the `added` / `removed` / `childadded` /
 //! `childremoved` events; the `events_*` tests at the end check the port's
 //! `SceneEvent` dispatch against `Object3D.add()`, `remove()` and `attach()`
-//! as three.js writes them.
+//! as three.js writes them. Nor has it one for `pivot`: the `pivot_*` tests
+//! compare against values printed by three.js 5f610f5 (r187dev) under node.
 
 mod support;
 
@@ -315,6 +316,133 @@ fn update_matrix() {
         a.matrix_world_needs_update,
         "The flag indicating world matrix needs to be updated should be true"
     );
+}
+
+/// The object of the `pivot_*` tests, with a different value in every component.
+fn posed(pivot: Option<Vector3>) -> Object3D {
+    let mut object = Object3D::default();
+    object.position.set(2.0, 3.0, 4.0);
+    object.set_rotation(0.3, -0.7, 1.1);
+    object.scale.set(2.0, 0.5, -1.5);
+    object.pivot = pivot;
+    object
+}
+
+const PIVOT: Vector3 = Vector3 {
+    x: 1.0,
+    y: -2.0,
+    z: 3.0,
+};
+
+#[track_caller]
+fn elements_close(actual: &Matrix4, expected: [f64; 16], what: &str) {
+    for (i, (a, e)) in actual.elements.iter().zip(expected).enumerate() {
+        close(*a, e, 1e-12, &format!("{what}[{i}]"));
+    }
+}
+
+#[test]
+fn pivot_defaults_to_none_and_a_zero_pivot_changes_nothing() {
+    assert_eq!(Object3D::default().pivot, None);
+
+    let mut none = posed(None);
+    let mut zero = posed(Some(Vector3::ZERO));
+    none.update_matrix();
+    zero.update_matrix();
+    assert_eq!(none.matrix.elements, zero.matrix.elements);
+    assert_eq!(none.matrix.elements[12..15], [2.0, 3.0, 4.0]);
+}
+
+#[test]
+fn pivot_offsets_the_local_matrix() {
+    let mut a = posed(Some(PIVOT));
+    a.update_matrix();
+    elements_close(
+        &a.matrix,
+        [
+            0.6938588993097978,
+            1.5300951567509715,
+            1.085066191131129,
+            0.0,
+            -0.3408164932967114,
+            0.301502199380107,
+            -0.20722099716459927,
+            0.0,
+            0.9663265308565365,
+            0.33903948187443456,
+            -1.0960224749032688,
+            0.0,
+            -1.2744714784728304,
+            -0.944209203614061,
+            8.788559239249478,
+            1.0,
+        ],
+        "matrix",
+    );
+
+    // The pivot itself only moves by `position`.
+    let mut point = PIVOT;
+    point.apply_matrix4(&a.matrix);
+    close(point.x, 3.0, 1e-12, "pivot x");
+    close(point.y, 1.0, 1e-12, "pivot y");
+    close(point.z, 7.0, 1e-12, "pivot z");
+}
+
+#[test]
+fn pivot_carries_into_child_world_matrices() {
+    let parent = posed(Some(PIVOT)).into_node();
+    let child = posed(Some(Vector3::new(-0.5, 4.0, 0.25))).into_node();
+    parent.add(&child);
+    let expected = [
+        1.0084867546427156,
+        1.8908774755643134,
+        -0.7534419433195436,
+        0.0,
+        -0.5394786265301547,
+        -0.5008341890152955,
+        -0.20516717049472885,
+        0.0,
+        -0.5041715801416778,
+        1.209197802151449,
+        2.1795374142063566,
+        0.0,
+        4.275689952032562,
+        7.548842768444969,
+        4.20657938422264,
+        1.0,
+    ];
+
+    parent.update_matrix_world(false);
+    elements_close(&child.borrow().matrix_world, expected, "updateMatrixWorld");
+
+    child.borrow_mut().matrix_world = Matrix4::identity();
+    child.update_world_matrix(true, false);
+    elements_close(&child.borrow().matrix_world, expected, "updateWorldMatrix");
+}
+
+/// `applyMatrix4()` decomposes a matrix the pivot is already in, and keeps the
+/// pivot, as three.js does.
+#[test]
+fn pivot_is_kept_by_apply_matrix4() {
+    let mut a = posed(Some(PIVOT));
+    let mut m = Matrix4::identity();
+    m.make_rotation_y(0.4);
+    m.set_position(5.0, 6.0, 7.0);
+    a.apply_matrix4(&m);
+    close(a.position.x, 7.2485602034393946, 1e-12, "position x");
+    close(a.position.y, 5.0557907963859385, 1e-12, "position y");
+    close(a.position.z, 15.59110167922291, 1e-12, "position z");
+    assert_eq!(a.pivot, Some(PIVOT));
+}
+
+#[test]
+fn pivot_is_copied_by_value() {
+    let source = posed(Some(PIVOT));
+    let mut copy = source.clone();
+    assert_eq!(copy.pivot, Some(PIVOT));
+    copy.pivot = Some(Vector3::ZERO);
+    assert_eq!(source.pivot, Some(PIVOT));
+    assert_eq!(posed(None).clone().pivot, None);
 }
 
 // ---------------------------------------------------------------------------
