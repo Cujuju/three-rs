@@ -531,7 +531,72 @@ function scaledCamera() {
 
 }
 
+// Trace the actual writes and hook boundaries, including a later hook
+// changing an earlier label's renderOrder before the stacking pass.
+function lifecycle() {
+
+	const trace = [];
+	const scene = new THREE.Scene();
+	const camera = new THREE.PerspectiveCamera();
+	camera.position.z = 5;
+	const renderer = makeRenderer();
+
+	function label( name ) {
+
+		const object = makeLabel( name );
+		const element = object.element;
+		element.style = new Proxy( element.style, {
+			set( style, key, value ) {
+
+				if ( key === 'display' ) trace.push( [ name, 'visible', value === '' ] );
+				if ( key === 'transform' ) trace.push( [ name, 'present', style.transformOrigin, value ] );
+				if ( key === 'zIndex' ) trace.push( [ name, 'z', value ] );
+				style[ key ] = value;
+				return true;
+
+			}
+		} );
+		element.remove = function () {
+
+			trace.push( [ name, 'detach' ] );
+			StubElement.prototype.remove.call( this );
+
+		};
+		object.onBeforeRender = () => {
+
+			trace.push( [ name, 'before' ] );
+			object.center.set( 0.25, 1 );
+			object.rotation2D = 0.5;
+
+		};
+		object.onAfterRender = () => {
+
+			trace.push( [ name, 'after', element.parentNode === renderer.domElement ] );
+			if ( name === 'child' ) parent.renderOrder = 1;
+
+		};
+		return object;
+
+	}
+
+	const parent = label( 'parent' );
+	const child = label( 'child' );
+	child.renderOrder = 0.5;
+	parent.add( child );
+	scene.add( parent );
+	renderer.render( scene, camera );
+	child.layers.set( 1 );
+	renderer.render( scene, camera );
+	renderer.sortObjects = false;
+	parent.visible = false;
+	renderer.render( scene, camera );
+	scene.remove( parent );
+	return trace;
+
+}
+
 const scenarios = {
+	lifecycle: lifecycle(),
 	perspective_hierarchy: perspectiveHierarchy(),
 	hidden_ancestors: hiddenAncestors(),
 	layers: layers(),

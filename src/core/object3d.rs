@@ -111,6 +111,8 @@ pub struct Object3D {
     /// What three.js would get from subclassing: the `Mesh`/`InstancedMesh`
     /// state that makes this node drawable. See [`Payload`].
     pub payload: Payload,
+    /// Host element and CSS2D callbacks for label nodes only.
+    pub css2d: Option<Box<crate::addons::renderers::Css2DBinding>>,
     /// `object._listeners` — the [`SceneEvent`](crate::core::SceneEvent)
     /// listeners, added and dispatched through
     /// [`ObjectRef::add_event_listener`] and its siblings.
@@ -210,6 +212,7 @@ impl Default for Object3D {
             matrix_world: Matrix4::identity(),
             user_data: serde_json::Map::new(),
             payload: Payload::None,
+            css2d: None,
             listeners: SceneEventListeners::default(),
             on_before_render: None,
             on_after_render: None,
@@ -257,6 +260,7 @@ impl Clone for Object3D {
             // `JSON.parse( JSON.stringify( source.userData ) )`: a deep copy.
             user_data: self.user_data.clone(),
             payload: self.payload.clone(),
+            css2d: self.css2d.clone(),
             listeners: SceneEventListeners::default(),
             on_before_render: None,
             on_after_render: None,
