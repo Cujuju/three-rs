@@ -492,6 +492,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **glTF metalness and roughness maps** (#154) can now be edited independently
+  when they use a nonzero `texCoord` or a texture transform. Maps with default
+  UVs still share one texture.
 - **Browser texture probe** uses software video encoding on Windows and
   reports recorder and playback errors instead of timing out (#127).
 - **Custom node setup** (#103) sees the material's side and flat shading,
