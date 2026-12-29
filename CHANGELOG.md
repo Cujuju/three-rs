@@ -492,6 +492,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **Custom node setup** (#103) sees the material's side and flat shading,
+  the geometry's normal and tangent attributes, and the camera projection.
+  A custom node reading `normal_world_geometry()` on a mesh without normals
+  uses the flat face normal.
 - `Renderer::compile()` now releases undrawn programs and their textures when
   the source material or scene override is replaced and dropped (#115).
 - **TSL array reads in loops** (#95). A single `to_var_intent()` keeps array

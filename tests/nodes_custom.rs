@@ -340,3 +340,78 @@ fn custom_setup_runs_once_per_build_and_reads_the_context() {
     build(&material);
     assert_eq!(setups.get(), 2);
 }
+
+/// Resolve the accessor during Node.setup(builder), after materials::setup returns.
+struct DeferredAccessor(fn() -> NodeRef);
+
+impl CustomNode for DeferredAccessor {
+    fn type_name(&self) -> &'static str {
+        "DeferredAccessor"
+    }
+
+    fn node_type(&self) -> Type {
+        Type::Vec3
+    }
+
+    fn setup(&self, _: &NodeBuilder) -> NodeRef {
+        (self.0)()
+    }
+}
+
+#[test]
+fn custom_setup_uses_flat_normals_for_missing_normals_or_flat_shading() {
+    use three_rs::nodes::tsl::normal_world_geometry;
+
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color_node = Some(custom(DeferredAccessor(normal_world_geometry)));
+    let missing = SetupContext {
+        geometry_missing_normal: true,
+        ..Default::default()
+    };
+    let implicit = setup(&material, &missing, None);
+    let smooth = setup(&material, &SetupContext::default(), None);
+    material.flat_shading = true;
+    let explicit = setup(&material, &SetupContext::default(), None);
+
+    for flat in [implicit, explicit] {
+        let fragment = NodeBuilder::new().build(&flat).fragment_wgsl;
+        assert!(
+            fragment.contains("normalViewGeometry = normalFlat;"),
+            "{fragment}"
+        );
+        assert!(!fragment.contains("v_normalWorldGeometry"));
+    }
+    let fragment = NodeBuilder::new().build(&smooth).fragment_wgsl;
+    assert!(fragment.contains("v_normalWorldGeometry"), "{fragment}");
+    assert!(!fragment.contains("normalFlat"));
+}
+
+#[test]
+fn custom_setup_reads_side_tangents_and_projection_per_build() {
+    use three_rs::materials::Side;
+    use three_rs::nodes::tsl::{normal_view, position_view_direction, tangent_view};
+
+    let mut material = MeshBasicNodeMaterial::new();
+    material.color_node = Some(custom(DeferredAccessor(|| {
+        normal_view()
+            .add(tangent_view())
+            .add(position_view_direction())
+    })));
+    material.side = Side::Double;
+    let ctx = SetupContext {
+        has_tangent_attribute: true,
+        orthographic: true,
+        ..Default::default()
+    };
+    let flow = setup(&material, &ctx, None);
+    material.side = Side::Front;
+    let fragment = NodeBuilder::new().build(&flow).fragment_wgsl;
+    assert!(fragment.contains("front_facing"), "{fragment}");
+    assert!(fragment.contains("v_tangentView"), "{fragment}");
+    assert!(!fragment.contains("v_positionViewDirection"));
+
+    let fragment = build(&material).fragment_wgsl;
+    assert!(!fragment.contains("front_facing"));
+    assert!(fragment.contains("tangentViewFrame"), "{fragment}");
+    assert!(fragment.contains("v_positionViewDirection"), "{fragment}");
+}
