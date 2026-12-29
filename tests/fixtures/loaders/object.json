@@ -930,5 +930,61 @@
     -0.2000800320128051,
     0
   ],
-  "vertices": 32
+  "vertices": 32,
+  "resources": {
+    "images": [
+      {
+        "uuid": "file",
+        "url": "pixel.png"
+      },
+      {
+        "uuid": "embedded",
+        "url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP438DwHwAGgAJ/EEwb4QAAAABJRU5ErkJggg=="
+      }
+    ],
+    "textures": [
+      {
+        "uuid": "first",
+        "image": "file",
+        "unpackAlignment": 4
+      },
+      {
+        "uuid": "second",
+        "image": "file",
+        "flipY": false,
+        "minFilter": 1003
+      },
+      {
+        "uuid": "third",
+        "image": "embedded"
+      }
+    ],
+    "defaults": {
+      "flipY": true,
+      "generateMipmaps": true,
+      "minFilter": 1008,
+      "magFilter": 1006
+    },
+    "events": [
+      [
+        "error",
+        "missing.png"
+      ],
+      [
+        "progress",
+        "missing.png",
+        1,
+        2
+      ],
+      [
+        "progress",
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP438DwHwAGgAJ/EEwb4QAAAABJRU5ErkJggg==",
+        2,
+        2
+      ],
+      [
+        "load"
+      ]
+    ]
+  }
 }

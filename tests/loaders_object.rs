@@ -1,4 +1,7 @@
 //! Live Object3D.toJSON → ObjectLoader at 5f610f5, tools/object_loader_reference.mjs.
+#[path = "loaders_object/images.rs"]
+mod images;
+
 use serde_json::{json, Value};
 use std::{cell::RefCell, rc::Rc};
 use three_rs::core::ObjectRef;
@@ -186,7 +189,7 @@ fn malformed_or_unsupported_documents_fail() {
         ("/geometries/0/widthSegments", json!(u32::MAX)),
         ("/geometries/1/data/attributes/position/itemSize", json!(0)),
         ("/geometries/1/data/index/array/0", json!(3)),
-        ("/images/0/url", json!("external.png")),
+        ("/images/0/url", json!(["cube.png"])),
         ("/images/0/url/height", json!(u32::MAX)),
         ("/textures/0/channel", json!(2)),
         ("/textures/0/image", json!("missing")),

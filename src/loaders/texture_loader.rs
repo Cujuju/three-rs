@@ -91,6 +91,44 @@ impl TextureLoader {
     }
 }
 
+/// Decode the part after `data:`. Image type is sniffed like a local file.
+pub(super) fn image_data(data: &str) -> Result<Vec<u8>, Error> {
+    let invalid = || Error::image("<data URL>", "invalid image data URL");
+    let (header, payload) = data.split_once(',').ok_or_else(invalid)?;
+    let mut bytes = Vec::with_capacity(payload.len());
+    let mut input = payload.bytes();
+    while let Some(byte) = input.next() {
+        if byte == b'%' {
+            let mut digit = || char::from(input.next()?).to_digit(16);
+            let high = digit().ok_or_else(invalid)?;
+            let low = digit().ok_or_else(invalid)?;
+            bytes.push((high * 16 + low) as u8);
+        } else {
+            bytes.push(byte);
+        }
+    }
+    if header
+        .rsplit_once(';')
+        .is_some_and(|(_, encoding)| encoding.eq_ignore_ascii_case("base64"))
+    {
+        bytes.retain(|byte| !byte.is_ascii_whitespace());
+        let payload = std::str::from_utf8(&bytes).map_err(|_| invalid())?;
+        // Forgiving base64 permits omitted padding, never interior padding.
+        let symbols = payload.trim_end_matches('=');
+        let padding = payload.len() - symbols.len();
+        if symbols.contains('=')
+            || symbols.len() % 4 == 1
+            || padding > 2
+            || (padding != 0 && !payload.len().is_multiple_of(4))
+        {
+            return Err(invalid());
+        }
+        super::gltf_loader::decode_base64(payload).map_err(|_| invalid())
+    } else {
+        Ok(bytes)
+    }
+}
+
 /// `ImageLoader` gives the bytes to the browser, which picks the decoder from
 /// the sniffed type and not from the extension. Four magic numbers cover
 /// everything the ladder loads, and anything else is taken for a JPEG. Shared

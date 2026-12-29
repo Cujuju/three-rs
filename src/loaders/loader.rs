@@ -372,7 +372,7 @@ impl Request {
         on_load: impl FnOnce(&Rc<Image>) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let url = self.url();
-        let result = match self.image(&url) {
+        let result = match self.image(&url, || self.read()) {
             Ok(image) => on_load(&image).inspect_err(|_| {
                 self.manager.item_error(&path_url(&self.given));
             }),
@@ -398,22 +398,60 @@ impl Request {
         Ok(bytes)
     }
 
-    fn image(&self, url: &str) -> Result<Rc<Image>, Error> {
+    /// ObjectLoader resolves image URLs through the manager before deciding
+    /// whether they are local paths or embedded bytes.
+    pub(super) fn scene_image(&self) -> Result<Rc<Image>, Error> {
+        let url = self.url();
+        self.image(&url, || {
+            if let Some(data) = super::loader_utils::strip_prefix_ignore_case(&url, "data:") {
+                self.check_abort()?;
+                return super::texture_loader::image_data(data);
+            }
+            if !self.resolved.is_absolute() && super::loader_utils::ignores_base(&url) {
+                return Err(Error::image(
+                    &self.resolved,
+                    "image URL requires a local remap",
+                ));
+            }
+            self.read()
+        })
+    }
+
+    /// Scene images finish after the document, even on parse failure.
+    pub(super) fn end_scene_image(self, failed: bool) {
+        let url = self.url();
+        if failed {
+            self.manager.item_error(&url);
+        }
+        self.manager.item_end(&url);
+    }
+
+    fn image(
+        &self,
+        url: &str,
+        read: impl FnOnce() -> Result<Vec<u8>, Error>,
+    ) -> Result<Rc<Image>, Error> {
         let key = format!("image:{url}");
         if let Some(image) = cache::get::<Image>(&key) {
             return Ok(image);
         }
-        let image = Rc::new(decode_image(&self.resolved, &self.read()?)?);
+        let bytes = read()?;
+        let image = Rc::new(decode_image(&self.resolved, &bytes)?);
         cache::add(&key, image.clone());
         Ok(image)
     }
 
-    fn read(&self) -> Result<Vec<u8>, Error> {
+    fn check_abort(&self) -> Result<(), Error> {
         if self.signal.aborted() {
             return Err(Error::Aborted {
                 path: self.resolved.clone(),
             });
         }
+        Ok(())
+    }
+
+    fn read(&self) -> Result<Vec<u8>, Error> {
+        self.check_abort()?;
         match (&self.unnormalized, crate::io::read(&self.resolved)) {
             (Some(path), Err(Error::Io { source, .. }))
                 if source.kind() == std::io::ErrorKind::NotFound =>

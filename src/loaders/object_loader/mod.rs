@@ -33,7 +33,7 @@ pub struct LoadedObject {
     /// Shared definitions in material slot order by mesh UUID. Native meshes
     /// own value copies with independent program IDs and shared texture handles.
     pub mesh_materials: HashMap<String, Vec<Rc<LoadedMaterial>>>,
-    /// Embedded texture handles.
+    /// Texture handles shared with material maps.
     pub textures: HashMap<String, TextureSource>,
 }
 
@@ -51,23 +51,51 @@ impl ObjectLoader {
         Self::default()
     }
 
-    /// Load a local document as one managed item. Like three.js, only load
-    /// requires metadata and rejects geometry documents before parsing.
+    /// Load a local document. Images use resource_path, then path, then the
+    /// original document directory, before manager URL rewriting.
     pub fn load(&self, url: impl AsRef<Path>) -> Result<LoadedObject, Error> {
-        self.base
-            .load_json(url.as_ref(), ParseFailure::GivenUrl, |json| {
-                let kind = json["metadata"]["type"]
-                    .as_str()
-                    .ok_or_else(|| invalid("metadata.type"))?;
-                if kind.eq_ignore_ascii_case("geometry") {
-                    return Err(invalid("geometry document"));
-                }
-                self.parse(&json)
-            })
+        let url = url.as_ref();
+        let directory = if self.base.path.as_os_str().is_empty() {
+            url.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+        } else {
+            &self.base.path
+        };
+        let mut images = texture::Images::default();
+        let result = self.base.load_json(url, ParseFailure::GivenUrl, |json| {
+            let kind = json["metadata"]["type"]
+                .as_str()
+                .ok_or_else(|| invalid("metadata.type"))?;
+            if kind.eq_ignore_ascii_case("geometry") {
+                return Err(invalid("geometry document"));
+            }
+            let parsed = self.build_document(&json, directory, &mut images);
+            // Only document failures belong to FileLoader's itemError.
+            if images.failed() {
+                Ok(parsed)
+            } else {
+                parsed.map(Ok)
+            }
+        });
+        images.finish();
+        result?
     }
 
-    /// Resolve catalogs before building the hierarchy, then bind light targets.
+    /// Parse a document with image URLs relative to resource_path.
     pub fn parse(&self, json: &Value) -> Result<LoadedObject, Error> {
+        let mut images = texture::Images::default();
+        let result = self.build_document(json, Path::new(""), &mut images);
+        images.finish();
+        result
+    }
+
+    fn build_document(
+        &self,
+        json: &Value,
+        directory: &Path,
+        images: &mut texture::Images,
+    ) -> Result<LoadedObject, Error> {
         reject(json, &["animations", "skeletons", "shapes"])?;
         let mut geometries = HashMap::new();
         for data in list(json, "geometries")? {
@@ -76,7 +104,7 @@ impl ObjectLoader {
                 Rc::new(geometry::parse(data)?),
             );
         }
-        let textures = texture::parse(json)?;
+        let textures = texture::parse(json, &self.base, directory, images)?;
         let loader = MaterialLoader::new().set_textures(textures.clone());
         let mut materials = HashMap::new();
         for data in list(json, "materials")? {

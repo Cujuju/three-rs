@@ -65,4 +65,44 @@ camera.updateProjectionMatrix();
 const projection = camera.projectionMatrix.toArray();
 const world = {};
 loaded.traverse(node => { world[node.uuid] = node.matrixWorld.toArray(); });
-console.log(JSON.stringify({ input, world, projection, vertices: get('a').geometry.attributes.position.count }, null, 2));
+
+// Supply only the DOM image events. ObjectLoader and ImageLoader resolve URLs,
+// share sources and notify the real loading managers.
+const pending = [];
+globalThis.document = {
+  createElementNS(_, tag) {
+    assert.equal(tag, 'img');
+    const image = new EventTarget();
+    pending.push(image);
+    return image;
+  }
+};
+const dataURL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP438DwHwAGgAJ/EEwb4QAAAABJRU5ErkJggg==';
+const resources = {
+  images: [{ uuid: 'file', url: 'pixel.png' }, { uuid: 'embedded', url: dataURL }],
+  textures: [
+    { uuid: 'first', image: 'file', unpackAlignment: 4 },
+    { uuid: 'second', image: 'file', flipY: false, minFilter: T.NearestFilter },
+    { uuid: 'third', image: 'embedded' }
+  ]
+};
+const events = [];
+const manager = new T.LoadingManager(
+  () => events.push(['load']),
+  (url, loaded, total) => events.push(['progress', url, loaded, total]),
+  url => events.push(['error', url])
+);
+manager.setURLModifier(url => url === 'maps/pixel.png' ? 'missing.png' : url);
+const loader = new T.ObjectLoader(manager).setResourcePath('maps/');
+const images = loader.parseImages(resources.images);
+const { first, second, third } = loader.parseTextures(resources.textures, images);
+assert.notEqual(first, second);
+assert.equal(first.source, second.source);
+assert.notEqual(first.source, third.source);
+assert.deepEqual(pending.map(image => image.src), ['missing.png', dataURL]);
+pending[0].dispatchEvent(new Event('error'));
+pending[1].dispatchEvent(new Event('load'));
+const { flipY, generateMipmaps, minFilter, magFilter } = first;
+resources.defaults = { flipY, generateMipmaps, minFilter, magFilter };
+resources.events = events;
+console.log(JSON.stringify({ input, world, projection, vertices: get('a').geometry.attributes.position.count, resources }, null, 2));
