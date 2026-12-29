@@ -339,9 +339,10 @@ pub fn draw_label(canvas: &mut [u8], width: u32, x: f64, y: f64, text: &str) {
     let (x, y) = (left as u32, top as u32);
     for row in y..y + h {
         let start = ((row * width + x) * 4) as usize;
-        for pixel in canvas[start..start + w as usize * 4].chunks_exact_mut(4) {
-            pixel.copy_from_slice(&BACKGROUND);
-        }
+        canvas[start..start + w as usize * 4]
+            .as_chunks_mut::<4>()
+            .0
+            .fill(BACKGROUND);
     }
     draw_text(canvas, width, x + PAD, y + PAD, text, LABEL);
 }

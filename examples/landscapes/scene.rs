@@ -137,7 +137,7 @@ impl App {
         segment.set_attribute("position", BufferAttribute::new(vec![0.0; 6], 3));
         let leader = lines(segment, 0xffcd78);
         scene.add(&leader).add(&label);
-        let app = Self {
+        Self {
             scene,
             camera,
             controls,
@@ -150,9 +150,7 @@ impl App {
             outline: None,
             selected: None,
             phase: 0.0,
-        };
-
-        app
+        }
     }
 
     pub fn resize(&mut self, renderer: &mut Renderer, width: f64, height: f64) {

@@ -21,6 +21,12 @@ fn pick_update_orbit_and_release() {
         point.project(&app.camera);
         assert_eq!(app.pick(Vector2::new(point.x, point.y)), Some(site));
         assert_eq!(app.pick(Vector2::new(-1.0, 1.0)), None);
+        if app.controls.auto_rotate {
+            // Site 106 lies behind the globe, between two near-side pins.
+            let mut rear = Vector3::new(0.153, 0.067, -2.093);
+            rear.project(&app.camera);
+            assert_eq!(app.pick(Vector2::new(rear.x, rear.y)), None);
+        }
         app.update(std::f64::consts::PI);
         let moved = app.render(&mut renderer, 0.0);
         assert_ne!(labels[0].position, moved[0].position);
