@@ -100,6 +100,10 @@ fn render_into(
 /// One colour attachment sampled into a fresh single-attachment target and read
 /// back — the only way to see attachment 1, and a proof that it binds.
 fn read_attachment(renderer: &mut Renderer, texture: &three_rs::Texture) -> Vec<f32> {
+    read_node(renderer, texture_uv(texture, uv()))
+}
+
+fn read_node(renderer: &mut Renderer, node: three_rs::nodes::NodeRef) -> Vec<f32> {
     let mut options = RenderTargetOptions::default();
     options.texture_type = TextureType::HalfFloat;
     options.depth_buffer = false;
@@ -107,7 +111,7 @@ fn read_attachment(renderer: &mut Renderer, texture: &three_rs::Texture) -> Vec<
         .expect("HalfFloatType is a colour type");
 
     let mut material = MeshBasicNodeMaterial::new();
-    material.fragment_node = Some(texture_uv(texture, uv()));
+    material.fragment_node = Some(node);
     material.depth_test = false;
     material.depth_write = false;
 
@@ -119,6 +123,54 @@ fn read_attachment(renderer: &mut Renderer, texture: &three_rs::Texture) -> Vec<
         .read_target_pixels_rgba16f(&probe)
         .expect("the probe is rgba16float")
         .2
+}
+
+/// A pass's depth output overrides the log fallback alongside the colour
+/// outputs. Reusing the material on a colour-only target must omit frag_depth.
+#[test]
+fn mrt_depth_precedes_logarithmic_depth() {
+    use three_rs::nodes::tsl::pass_depth_texture_uv;
+    let mut parameters = RendererParameters::default();
+    parameters.logarithmic_depth_buffer = true;
+    let mut renderer = Renderer::new(parameters).unwrap();
+    assert!(renderer.logarithmic_depth_buffer());
+    let (mut scene, mut camera) = scene_with(None);
+    let target = pass_target();
+    let depth = three_rs::DepthTexture::new();
+    target.set_depth_texture(depth.clone());
+    target.add_texture("bloomIntensity");
+    let mut outputs = pass_mrt();
+    const PASS_DEPTH: f64 = 0.375;
+    outputs.set("depth", float(PASS_DEPTH));
+    render_into(
+        &mut renderer,
+        &target,
+        Some(outputs.clone()),
+        &mut scene,
+        &mut camera,
+    );
+    let node = pass_depth_texture_uv(&depth, uv()).to(Type::Vec4);
+    assert_eq!(
+        centre(&read_node(&mut renderer, node))[0],
+        PASS_DEPTH as f32
+    );
+
+    let mut options = RenderTargetOptions::default();
+    options.depth_buffer = false;
+    options.texture_type = TextureType::HalfFloat;
+    let colour = RenderTarget::new_with_options(SIZE, SIZE, options).unwrap();
+    colour.add_texture("bloomIntensity");
+    render_into(
+        &mut renderer,
+        &colour,
+        Some(outputs),
+        &mut scene,
+        &mut camera,
+    );
+    assert_eq!(
+        centre(&renderer.read_target_pixels_rgba16f(&colour).unwrap().2)[0],
+        0.25
+    );
 }
 
 #[test]

@@ -48,8 +48,7 @@ fn camera_float_reference(
 /// the map). `depth` is the scene's depth attachment, `direction` one texel
 /// step along the blur axis (`vec2( 1 / width, 0 )`), `camera` the one the
 /// scene is drawn with, and `sharpness` / `radius` three's defaults `2` /
-/// `1` unless given. The port has no logarithmic depth buffer, so the depth
-/// always goes through `perspectiveDepthToViewZ`.
+/// `1` unless given. This blur still requires perspective depth.
 pub fn depth_aware_blur(
     input: impl Fn(NodeRef) -> NodeRef,
     depth: &DepthTexture,

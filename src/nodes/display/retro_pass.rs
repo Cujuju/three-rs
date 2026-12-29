@@ -12,9 +12,9 @@ use crate::materials::environment::PmremHandle;
 use crate::materials::{MaterialKind, MeshBasicNodeMaterial};
 use crate::math::Color;
 use crate::nodes::tsl::{
-    block, call, camera_projection_matrix, camera_view_matrix, cube_texture, cube_texture_level,
-    custom, float, inline_fn, material_color, material_metalness_value, mix, position_world,
-    reflect_vector, screen_size, texture, texture_default, to_varying, uv, vec2, vec4_join,
+    block, call, camera_projection_matrix, camera_view_matrix, cube_texture, custom, float,
+    inline_fn, material_color, material_metalness_value, mix, position_world, reflect_vector,
+    screen_size, texture, texture_default, to_varying, uv, vec2, vec4_join,
 };
 use crate::nodes::{ContextValue, CustomNode, NodeBuilder, NodeRef, Type};
 use crate::objects::Scene;
@@ -100,7 +100,8 @@ impl RetroPassOptions {
 /// metalness, along the reflection vector. The map is the one the PMREM is
 /// generated from: an equirectangular one is converted to a cube once, before
 /// the pass renders. A `scene.environment_node` graph is not read, as in
-/// three.
+/// three. A material's own map is sampled again by Phong's environment
+/// multiply. Both taps use the retro material's texture level.
 ///
 /// Three wraps the map in a plain `texture()`, so for an environment that is
 /// already a cube its WGSL reads a cube with a `vec2` and does not compile.
@@ -479,8 +480,7 @@ impl RetroFunction {
             version: source.version,
             filter_textures,
             environment: environment.map(CubeTexture::id),
-            color_node: environment
-                .map(|cube| reflection_color(source, cube.clone(), filter_textures)),
+            color_node: environment.map(|cube| reflection_color(source, cube.clone())),
             context,
         }
     }
@@ -488,11 +488,7 @@ impl RetroFunction {
 
 /// `metalness.mix( materialColor, new CubeMapNode( texture( envMap ) ) )`. A
 /// deferred `Fn`, so that the taps are made in the retro material's context.
-fn reflection_color(
-    source: &MeshBasicNodeMaterial,
-    cube: CubeTexture,
-    filter_textures: bool,
-) -> NodeRef {
+fn reflection_color(source: &MeshBasicNodeMaterial, cube: CubeTexture) -> NodeRef {
     let map = source.map.clone();
     let color = inline_fn(0, Type::Vec4, move |_| {
         // `materialColor`.
@@ -500,11 +496,7 @@ fn reflection_color(
             Some(map) => material_color().mul(texture(map)),
             None => vec4_join(vec![material_color(), float(1.0)]),
         };
-        let reflection = if filter_textures {
-            cube_texture(&cube, reflect_vector())
-        } else {
-            cube_texture_level(&cube, reflect_vector(), float(0.0))
-        };
+        let reflection = cube_texture(&cube, reflect_vector());
         mix(color, reflection, material_metalness_value())
     });
     call(&color, Vec::new())

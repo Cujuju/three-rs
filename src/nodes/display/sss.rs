@@ -44,9 +44,6 @@
 //!
 //! Not ported, and absent from the API rather than ignored:
 //!
-//! * a logarithmic depth buffer (`logarithmicDepthToViewZ` →
-//!   `viewZToPerspectiveDepth` in `sampleDepth`), which the port's renderer
-//!   does not have;
 //! * `this._material.contextNode = context( builder.getSharedContext() )`:
 //!   the quad builds with an empty context. On the page `setup()` runs in
 //!   the scene materials' builders, where the SSS read sits inside the
@@ -65,6 +62,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use super::viewport_depth::sample_scene_depth;
 use crate::core::ObjectRef;
 use crate::lights::LightObject;
 use crate::materials::MeshBasicNodeMaterial;
@@ -74,9 +72,8 @@ use crate::nodes::node::{SettableValue, Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     abs, block, break_loop, discard, float, fract, get_view_position, if_then,
     interleaved_gradient_noise, loop_n, max, mix, orthographic_depth_to_view_z,
-    pass_depth_texture_uv, perspective_depth_to_view_z, rand, screen_coordinate, texture_default,
-    texture_uv, to_const, to_var, transform_direction, uniform, uniform_settable, uv, vec2_join,
-    vec4_join,
+    perspective_depth_to_view_z, rand, screen_coordinate, texture_default, texture_uv, to_const,
+    to_var, transform_direction, uniform, uniform_settable, uv, vec2_join, vec4_join,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -346,8 +343,8 @@ fn get_screen_position(view_position: NodeRef, projection_matrix: NodeRef) -> No
 fn sss_node(depth: &DepthTexture, u: &Uniforms, perspective: bool, frame_id: u64) -> NodeRef {
     let uv_node = uv();
 
-    // `sampleDepth` — `this.depthNode.sample( uv ).r`; no logarithmic depth.
-    let sample_depth = |coord: NodeRef| pass_depth_texture_uv(depth, coord);
+    let sample_depth =
+        |coord| sample_scene_depth(depth, coord, u.camera_near.clone(), u.camera_far.clone());
     // `getViewZ`.
     let get_view_z = |depth: NodeRef| {
         let (near, far) = (u.camera_near.clone(), u.camera_far.clone());

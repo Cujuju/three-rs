@@ -865,14 +865,7 @@ fn setup_inner(
 
     MaterialFlow {
         pre_vertex_statements: pre_vertex,
-        // `if ( this.depthWrite === true || this.depthTest === true )` —
-        // three's own guard on `setupDepth()`. The port carries only the
-        // explicit `depthNode` branch; the logarithmic / orthographic
-        // fallbacks want `renderer.logarithmicDepthBuffer`, which no rung sets.
-        depth: material
-            .depth_node
-            .clone()
-            .filter(|_| material.depth_write || material.depth_test),
+        depth: setup_depth(material, ctx),
         fragment_statements: fragment,
         output,
         output_assign,
@@ -893,6 +886,30 @@ fn setup_inner(
         clip_distances: clipping.hardware.map_or(0, |(_, count)| count),
         context: Some(crate::nodes::builder::current_context(Clone::clone)),
     }
+}
+
+/// `NodeMaterial.setupDepth()`: explicit material and pass outputs take
+/// precedence over the renderer's depth encoding.
+fn setup_depth(material: &MeshBasicNodeMaterial, ctx: &SetupContext) -> Option<NodeRef> {
+    let (attached, logarithmic) =
+        crate::nodes::builder::current_context(|cx| (cx.depth_buffer, cx.logarithmic_depth_buffer));
+    if !attached || !(material.depth_write || material.depth_test) {
+        return None;
+    }
+    material
+        .depth_node
+        .clone()
+        .or_else(|| ctx.mrt.as_ref()?.node.get("depth"))
+        .or_else(|| {
+            logarithmic.then(|| {
+                let z = position_view().z();
+                if ctx.orthographic {
+                    view_z_to_orthographic_depth(z, camera_near(), camera_far())
+                } else {
+                    view_z_to_logarithmic_depth(z, camera_near(), camera_far())
+                }
+            })
+        })
 }
 
 /// `vec3( node )`: a scalar splats, a wider vector narrows, a `vec3` passes

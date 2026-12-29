@@ -372,6 +372,23 @@ fn sss_shadows_the_floor_in_front_of_the_box() {
     );
 }
 
+#[test]
+fn logarithmic_depth_preserves_contact_shadows() {
+    let mut parameters = RendererParameters::default();
+    parameters.logarithmic_depth_buffer = true;
+    let mut renderer = Renderer::new(parameters).unwrap();
+    renderer.set_size(SIZE as f64, SIZE as f64);
+    let setup = box_on_floor(MeshBasicNodeMaterial::new());
+    let (_pass, node) = pre_pass_and_sss(&setup);
+    let mut pipeline = RenderPipeline::new();
+    pipeline.output_node = Some(node.node());
+    let red = frame(&mut pipeline, &mut renderer);
+    let (contact, open) = contact_and_open(&red);
+    assert!(contact.1 > SIZE / 2 + 8);
+    assert!(mean(&red, contact.0, contact.1, 1) < 64.0);
+    assert!(mean(&red, open.0, open.1, 4) > 225.0);
+}
+
 /// The same box through an orthographic camera, whose depth is linear in view
 /// z: the floor in front of the box is occluded and the open floor is not.
 #[test]

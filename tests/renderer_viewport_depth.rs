@@ -111,6 +111,40 @@ fn grey(node: NodeRef) -> MeshBasicNodeMaterial {
     material
 }
 
+/// Read back the actual attachment, independently of the effects' decoder.
+#[test]
+fn logarithmic_depth_follows_the_camera_and_material() {
+    let mut parameters = RendererParameters::default();
+    parameters.logarithmic_depth_buffer = true;
+    let mut renderer = Renderer::new(parameters).unwrap();
+    renderer.set_size(W as f64, H as f64);
+    let scene = Scene::new();
+    let plane = quad(MeshBasicNodeMaterial::new(), 0.0);
+    scene.add(&plane);
+    scene.add(&quad(grey(viewport_depth_texture()), 1.0));
+
+    // At distance 10, the geometric mean of 1 and 100, log depth is 0.5.
+    let mut perspective = three_rs::PerspectiveCamera::new(45.0, 1.0, 1.0, 100.0);
+    perspective.node.borrow_mut().position.z = 10.0;
+    renderer.render(&scene, &mut perspective);
+    assert_near(middle(&mut renderer), [0.5; 3]);
+
+    let mut ortho = camera();
+    ortho.far = 40.0;
+    ortho.update_projection_matrix();
+    renderer.render(&scene, &mut ortho);
+    assert_near(middle(&mut renderer), [0.25; 3]);
+
+    {
+        let mut object = plane.borrow_mut();
+        let material = object.mesh_mut().unwrap().material.as_mut().unwrap();
+        material.depth_node = Some(float(0.75));
+        material.set_needs_update();
+    }
+    renderer.render(&scene, &mut perspective);
+    assert_near(middle(&mut renderer), [0.75; 3]);
+}
+
 /// The depth copy works in a multisampled pass, where the reading material
 /// binds `texture_depth_multisampled_2d`. The one material is then drawn in a
 /// single-sampled target and in the canvas again, so each pass has to get the

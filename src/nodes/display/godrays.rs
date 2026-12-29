@@ -43,13 +43,15 @@
 //!   `Math.round( resolutionScale * size )` has no clamp, so a scale that
 //!   rounds to 0 asks for an empty target; `BilateralBlurNode` does clamp.
 //!
-//! Not ported: a logarithmic depth buffer, `dispose()`, and the shared
+//! Not ported: the shared
 //! `builder.getSharedContext()` the material is given, which the port's
 //! per-material builds have no use for.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use super::depth_aware_blend::camera_reference;
+use super::viewport_depth::sample_scene_depth;
 use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::lights::LightKind;
 use crate::materials::MeshBasicNodeMaterial;
@@ -59,9 +61,9 @@ use crate::nodes::node::{LiveValue, SettableValue, Type, UniformGroup, UniformSo
 use crate::nodes::tsl::{
     block, boolean, cube_depth_texture_compare, distance, dot, exp, float, frag_coord,
     get_view_position, if_else, if_then, int, interleaved_gradient_noise, loop_n, max, mix,
-    pass_depth_texture_uv, perspective_depth_to_view_z, round, shadow_map_compare, texture_default,
-    to_const, to_var, uniform, uniform_array_live, uniform_settable, uv, vec2, vec2_join,
-    vec3_join, vec4, vec4_join, view_z_to_perspective_depth, UniformArray,
+    perspective_depth_to_view_z, round, shadow_map_compare, texture_default, to_const, to_var,
+    uniform, uniform_array_live, uniform_settable, uv, vec2, vec2_join, vec3_join, vec4, vec4_join,
+    view_z_to_perspective_depth, UniformArray,
 };
 use crate::nodes::{NodeRef, NodeUpdate, NodeUpdateType};
 use crate::objects::QuadMesh;
@@ -104,8 +106,9 @@ pub(crate) struct GodraysState {
     light: crate::core::ObjectRef,
     /// `this._godraysRenderTarget`.
     target: RenderTarget,
-    /// `_quadMesh` with `this._material`.
-    quad: QuadMesh,
+    /// The graph survives disposal. Each new quad has its own material id.
+    material: MeshBasicNodeMaterial,
+    quad: RefCell<Option<QuadMesh>>,
     /// `this.resolutionScale`.
     resolution_scale: f64,
     /// `this._cameraMatrixWorld`.
@@ -147,6 +150,8 @@ enum ShadowInput {
 /// The nodes the `godrays` `Fn` reads.
 struct Inputs<'a> {
     depth: &'a DepthTexture,
+    camera_near: NodeRef,
+    camera_far: NodeRef,
     shadow: ShadowInput,
     camera_matrix_world: NodeRef,
     camera_projection_matrix_inverse: NodeRef,
@@ -304,6 +309,8 @@ impl GodraysNode {
 
         let fragment = godrays_fragment(&Inputs {
             depth,
+            camera_near: camera_reference(&camera, |c| c.near),
+            camera_far: camera_reference(&camera, |c| c.far),
             shadow,
             camera_matrix_world,
             camera_projection_matrix_inverse,
@@ -328,7 +335,8 @@ impl GodraysNode {
             camera,
             light: light.clone(),
             target,
-            quad: QuadMesh::new(material),
+            material,
+            quad: RefCell::new(None),
             resolution_scale: 0.5,
             camera_matrix_world: camera_matrix_world_value,
             camera_projection_matrix_inverse: camera_projection_matrix_inverse_value,
@@ -378,7 +386,15 @@ impl GodraysNode {
     /// The quad material, for `examples/dump_wgsl.rs`.
     #[doc(hidden)]
     pub fn quad_material(&self) -> &MeshBasicNodeMaterial {
-        &self.0.quad.material
+        &self.0.material
+    }
+
+    /// Release the target storage and quad material. The next draw recreates
+    /// them without changing the texture handle used by downstream nodes.
+    pub fn dispose(&self) {
+        self.0.quad.borrow_mut().take();
+        self.0.target.set_size(1, 1);
+        self.texture().clear_gpu();
     }
 
     /// `GodraysNode.setSize( width, height )`.
@@ -493,7 +509,8 @@ impl NodeUpdate for GodraysState {
         renderer.set_clear_color(Color::new(1.0, 1.0, 1.0), 1.0);
 
         renderer.set_render_target(Some(self.target.clone()));
-        renderer.render_quad(&self.quad);
+        let mut quad = self.quad.borrow_mut();
+        renderer.render_quad(quad.get_or_insert_with(|| QuadMesh::new(self.material.clone())));
 
         // `RendererUtils.restoreRendererState( renderer, _rendererState )`.
         drop(renderer);
@@ -580,7 +597,15 @@ fn godrays_fragment(inputs: &Inputs<'_>) -> NodeRef {
 
     let output = to_var(None, vec4(0.0, 0.0, 0.0, 1.0));
     let is_early_out = to_var(None, boolean(false));
-    let depth = to_const(None, pass_depth_texture_uv(inputs.depth, uv_node.clone()));
+    let depth = to_const(
+        None,
+        sample_scene_depth(
+            inputs.depth,
+            uv_node.clone(),
+            inputs.camera_near.clone(),
+            inputs.camera_far.clone(),
+        ),
+    );
     let view_position = to_const(
         None,
         get_view_position(

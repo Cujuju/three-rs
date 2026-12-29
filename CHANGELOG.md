@@ -11,6 +11,11 @@ have their own sections after the release they ship with. The format follows [Ke
 - **glTF physical materials** (#97) now import dispersion, sheen colour and
   roughness, specular intensity, diffuse roughness and the iridescence strength
   map. As in three.js, the built-in WebGPU shader uses scalar iridescence.
+- **Logarithmic depth and display effects** (#100). Set
+  `RendererParameters::logarithmic_depth_buffer` for logarithmic perspective
+  depth. Godrays and SSS decode it, and `GodraysNode::dispose` releases
+  its target and quad. Retro now uses level zero for both samples of a
+  material's environment map when texture filtering is disabled.
 - **Node references, arrays and buffer attributes** (#81): `reference`,
   `reference_buffer`, `material_reference` and `renderer_reference`,
   `buffer_attribute` / `dynamic_buffer_attribute` /

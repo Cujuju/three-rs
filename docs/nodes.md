@@ -2865,6 +2865,16 @@ stores, ahead of the mask's discard. The override's own depth state guards it,
 not the source's, and `cameraNear` / `cameraFar` are the shadow camera's. Gated
 by `tests/nodes_shadow_material_wgsl.rs` and `tests/renderer_shadow_depth.rs`.
 
+`RendererParameters::logarithmic_depth_buffer` defaults to false. With a
+depth attachment and depth writing or testing enabled, the material's
+`depthNode` takes precedence, then the pass MRT's `depth`, then the renderer
+fallback. Enabling the option writes `viewZToLogarithmicDepth(positionView.z,
+cameraNear, cameraFar)` for perspective cameras and orthographic depth
+otherwise. Spot and point shadow comparisons use the light's clip planes.
+Colour-only passes can still read logarithmic depth from the scene.
+`tests/renderer_viewport_depth.rs` reads the attachment back and
+`tests/renderer_mrt.rs` checks the MRT override and a colour-only redraw.
+
 ### 27.4 One depth texture, two render targets — and `depthInitialized`
 
 ```js
@@ -7217,10 +7227,17 @@ against fixture `webgpu_postprocessing_sss_m12_ground.wgsl`.
 - **`getScreenPosition`** (`PostProcessingUtils.js`) is a private helper in
   `sss.rs` and not a public `tsl` function.
 
+Both SSS depth samples and the Godrays scene sample follow r187's
+`sampleDepth`. With logarithmic depth enabled they recover view Z and
+convert it to perspective depth before unprojection. The renderer flag
+alone selects this conversion, even for orthographic SSS. The later
+`getViewZ` still selects the camera's formula. The two fragment shaders
+from `tools/dump-pages/logarithmic_depth.html` are checked statement by
+statement in `tests/nodes_display_wgsl.rs`.
+
 ### 71.3 Not ported
 
-- A logarithmic depth buffer (`sampleDepth`'s `logarithmicDepthToViewZ` →
-  `viewZToPerspectiveDepth`).
+- Explicit `dispose()` on SSS. The last handle releases its resources.
 - `this._material.contextNode = context( builder.getSharedContext() )`. The
   quad builds with an empty context. On the page `setup()` runs in the scene
   materials' builders, where the SSS read sits inside `getShadow`, and
@@ -7533,10 +7550,15 @@ Faithful quirks, kept because the WGSL is three's:
   It takes WebGL's, so the near plane lies one frustum depth in front of the
   shadow camera's.
 
+Godrays decodes logarithmic scene depth as described in §71. The point
+light march itself still compares perspective depth, as in r187's
+`GodraysNode.js`. This differs from the point light's surface shadow filter.
+`dispose()` releases the target storage and drops the quad material.
+The next draw recreates both while retaining the output texture identity.
+
 ### 74.3 Not ported
 
-- A logarithmic depth buffer.
-- `dispose()` on all three.
+- `dispose()` on `BilateralBlurNode`.
 - The shared `builder.getSharedContext()` the godrays and blur materials are
   given.
 - The per-frame texture-type copy in `BilateralBlurNode.updateBefore()`. It is
@@ -7962,7 +7984,10 @@ pass's own frames on the GPU. The port needed these pieces:
   the map in a plain `texture()`, so for a map that is already a cube its WGSL
   does not compile. The port samples that cube.
   `tools/dump-pages/retro_environment.html` is the dump, and
-  `tests/retro_environment_frames.rs` draws it.
+  `tests/retro_environment_frames.rs` draws it. A standard material's own
+  map is copied into Phong's `env_map` and multiplied into the lighting
+  after the metalness mix. Both cube samples honour `getTextureLevel`.
+  A scene environment alone supplies only the first sample.
 - **The material cache.** `_materialCache` holds the retro nodes per source
   material, on its `version`. The rest of the material is still copied every
   draw, as three's property loop does. A changed `set_filter_textures` or
@@ -7978,11 +8003,6 @@ this machine. `docs/webgpu_postprocessing_retro-progress.md` has the scores.
 
 ### 79.3 Not ported
 
-- The Phong material's own environment. Three's property copy hands it a
-  standard source's own `envMap` as well as the reflection, and
-  `BasicEnvironmentNode` multiplies that in. The port sets `env_map`, but its
-  Phong flow does not read one yet and says so once on stderr. A source lit by
-  `scene.environment` has no such term.
 - `getUV`'s cube-texture case (`reflectVector`), and three's callback form of
   `replaceDefaultUV`. The port takes the uv itself, which is what
   `() => uv` amounts to.
@@ -9619,8 +9639,8 @@ fingerprints match. The differences are:
 - **Single assignment.** The usual `let nodeConst` versus `nodeVar`
   difference (§8) applies.
 
-Not ported: the logarithmic-depth branches of both files (the port has no
-logarithmic depth buffer), `contextNode`, and `dispose()`.
+Not ported: the logarithmic-depth branches of both files, `contextNode`,
+and `dispose()`.
 
 The page's SSAO mode is not wired into `examples/webgpu_postprocessing_ao.rs`.
 It needs the scene pass to render with 4 MSAA samples, which three sets as

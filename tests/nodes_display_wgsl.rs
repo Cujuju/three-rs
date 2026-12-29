@@ -825,6 +825,43 @@ fn godrays_of_a_directional_light_matches_three() {
     check_statements("godrays_directional");
 }
 
+/// The two colour-only quads of tools/dump-pages/logarithmic_depth.html.
+#[test]
+fn logarithmic_scene_depth_matches_three() {
+    use three_rs::nodes::builder::with_depth_buffer;
+    use three_rs::nodes::display::{godrays, sss};
+    use three_rs::{Color, DirectionalLight, PerspectiveCamera};
+
+    let light = DirectionalLight::new(Color::from_hex(0xffffff), 3.0);
+    light.borrow_mut().cast_shadow = true;
+    let camera = std::rc::Rc::new(std::cell::RefCell::new(PerspectiveCamera::new(
+        50.0, 1.6, 0.1, 100.0,
+    )));
+    let depth = three_rs::textures::DepthTexture::new();
+    let rays = godrays(&depth, camera.clone(), &light);
+    let shadows = sss(&depth, camera, &light);
+    for (material, name) in [
+        (
+            rays.quad_material().clone(),
+            "logarithmic_depth_m07_godrays.wgsl",
+        ),
+        (shadows.quad_material(0), "logarithmic_depth_m05_sss.wgsl"),
+    ] {
+        let flow = with_depth_buffer(true, false, || {
+            setup(&material, &SetupContext::default(), None)
+        });
+        let ours = NodeBuilder::new().build(&flow).fragment_wgsl;
+        let three = fixture(name);
+        assert!(!ours.contains("frag_depth"));
+        assert_eq!(
+            fingerprint(&ours, Region::Body),
+            fingerprint(&three, Region::Body),
+            "{name}\n{ours}"
+        );
+        assert_eq!(statements(&ours), statements(&three), "{name}");
+    }
+}
+
 #[test]
 fn bilateral_blur_horizontal_matches_three() {
     check("bilateral_blur_horizontal", Region::Body);
@@ -1509,8 +1546,8 @@ fn retro_scene_environment_matches_three() {
     );
 }
 
-/// A material's own `envMap`, alone and with a `metalnessMap`: the colour the
-/// reflection is mixed into.
+/// A material's own `envMap` is sampled for both the metalness mix and
+/// Phong's final multiply, at the same texture level.
 #[test]
 fn retro_env_map_matches_three() {
     for (metalness_map, name) in [
@@ -1518,16 +1555,16 @@ fn retro_env_map_matches_three() {
         (true, "retro_environment_m06_mapped.wgsl"),
     ] {
         let program = retro_environment_program(true, metalness_map);
-        for which in [
-            Region::Statement("DiffuseColor = "),
-            Region::Statement("= textureSampleLevel("),
-        ] {
-            assert_eq!(
-                fingerprint(&program.fragment_wgsl, which),
-                fingerprint(&retro_environment_fixture(name), which),
-                "{name}\n{}",
-                program.fragment_wgsl
-            );
+        let three = retro_environment_fixture(name);
+        assert_eq!(
+            fingerprint(&program.fragment_wgsl, Region::Body),
+            fingerprint(&three, Region::Body),
+            "{name}\n{}",
+            program.fragment_wgsl
+        );
+        for source in [&program.fragment_wgsl, &three] {
+            assert_eq!(source.matches("textureSampleLevel(").count(), 2);
+            assert!(source.contains("outgoingLight = mix( outgoingLight, ( outgoingLight *"));
         }
     }
 }

@@ -8,7 +8,8 @@ use crate::nodes::tsl::{
     abs, cross, cube_depth_texture_compare, float, frag_coord, if_node, int,
     interleaved_gradient_noise, max, mix, normal_world, shadow_bias, shadow_camera_far,
     shadow_camera_near, shadow_intensity, shadow_map_size, shadow_matrix, shadow_normal_bias,
-    shadow_position_world, shadow_radius, to_var, vec3, vec4_join, vogel_disk_sample,
+    shadow_position_world, shadow_radius, to_var, vec3, vec4_join, view_z_to_logarithmic_depth,
+    view_z_to_perspective_depth, vogel_disk_sample,
 };
 use crate::textures::CubeDepthTexture;
 
@@ -203,13 +204,12 @@ pub(crate) fn point_shadow_filtered(
     // on its own, so this `to_var` is redundant, but harmless: it names the
     // same var.
     let neg_view_z = to_var(None, view_z.clone().negate());
-    let dp = to_var(
-        None,
-        near.clone()
-            .add(neg_view_z.clone())
-            .mul(far.clone())
-            .div(far.clone().sub(near.clone()).mul(neg_view_z)),
-    );
+    let depth = if crate::nodes::builder::current_context(|cx| cx.logarithmic_depth_buffer) {
+        view_z_to_logarithmic_depth(neg_view_z, near.clone(), far.clone())
+    } else {
+        view_z_to_perspective_depth(neg_view_z, near.clone(), far.clone())
+    };
+    let dp = to_var(None, depth);
     let dp_bias = dp.clone().assign(dp.clone().add(shadow_bias(index)));
 
     let bd3d = shadow_position.normalize();
