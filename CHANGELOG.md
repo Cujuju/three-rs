@@ -10,6 +10,7 @@ have their own sections after the release they ship with. The format follows [Ke
 
 - **3D chart examples** (#172). Render a dynamic wave surface or instanced
   bars with orbit controls, picking and CSS2D axis labels.
+- Add instanced city and planet examples with picking and CSS2D labels (#173).
 - **CSS2D labels** (#171). Bind native host elements or HTML elements on
   wasm32. Labels now support before and after render hooks, presentation,
   stacking, hiding and automatic detachment when a label is removed.
