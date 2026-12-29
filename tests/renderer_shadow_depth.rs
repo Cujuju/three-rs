@@ -341,3 +341,36 @@ fn mask_shadow_node_replaces_the_mask_in_the_shadow_only() {
         );
     }
 }
+
+#[test]
+fn opted_out_casters_keep_their_side_and_depth_write() {
+    let _gpu = gpu();
+    for light in Light::ALL {
+        let mut stage = Stage::new(light, ShadowMapType::Pcf);
+        let mut source = MeshBasicNodeMaterial::new();
+        source.allow_override = false;
+        // The default shadow override would cull this front-facing plane.
+        let plane = Mesh::new(Rc::new(plane_geometry(1.0, 1.0, 1, 1)), source.clone());
+        stage.place_caster(&plane, light.caster_x(-SHADOW_X));
+        source.depth_write = false;
+        stage.add_caster(SHADOW_X, source);
+        let [front, no_write] = stage.render_at([-SHADOW_X, SHADOW_X]);
+        assert_shadowed(front, "source front side");
+        assert_lit(no_write, "source depth_write=false");
+    }
+}
+
+#[test]
+fn opted_out_sprite_casts_from_its_anchor() {
+    let _gpu = gpu();
+    let mut stage = Stage::new(Light::Directional, ShadowMapType::Pcf);
+    let mut material = MeshBasicNodeMaterial::sprite();
+    material.allow_override = false;
+    let sprite = three_rs::objects::Sprite::new(material);
+    sprite.borrow_mut().payload.sprite_mut().unwrap().center.x = 0.0;
+    stage.place_caster(&sprite, 0.0);
+    // The unit sprite spans [0, 1] across the light's x axis.
+    let [left, right] = stage.render_at([-0.25, 0.75]);
+    assert_lit(left, "left of the anchor");
+    assert_shadowed(right, "inside the anchored sprite");
+}

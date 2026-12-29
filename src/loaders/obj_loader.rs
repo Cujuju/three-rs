@@ -483,6 +483,7 @@ fn for_primitive(material: MeshBasicNodeMaterial, primitive: Primitive) -> MeshB
     target.name = material.name;
     target.blending = material.blending;
     target.side = material.side;
+    target.shadow_side = material.shadow_side;
     target.vertex_colors = material.vertex_colors;
     target.opacity = material.opacity;
     target.transparent = material.transparent;
@@ -492,6 +493,8 @@ fn for_primitive(material: MeshBasicNodeMaterial, primitive: Primitive) -> MeshB
     target.blend_src_alpha = material.blend_src_alpha;
     target.blend_dst_alpha = material.blend_dst_alpha;
     target.blend_equation_alpha = material.blend_equation_alpha;
+    target.blend_color = material.blend_color;
+    target.blend_alpha = material.blend_alpha;
     target.depth_func = material.depth_func;
     target.depth_test = material.depth_test;
     target.depth_write = material.depth_write;
@@ -503,16 +506,22 @@ fn for_primitive(material: MeshBasicNodeMaterial, primitive: Primitive) -> MeshB
     target.stencil_fail = material.stencil_fail;
     target.stencil_z_fail = material.stencil_z_fail;
     target.stencil_z_pass = material.stencil_z_pass;
+    target.clip_intersection = material.clip_intersection;
+    target.clip_shadows = material.clip_shadows;
     target.color_write = material.color_write;
     target.polygon_offset = material.polygon_offset;
     target.polygon_offset_factor = material.polygon_offset_factor;
     target.polygon_offset_units = material.polygon_offset_units;
+    target.dithering = material.dithering;
     target.alpha_test = material.alpha_test;
     target.alpha_hash = material.alpha_hash;
     target.alpha_to_coverage = material.alpha_to_coverage;
     target.premultiplied_alpha = material.premultiplied_alpha;
     target.force_single_pass = material.force_single_pass;
+    target.allow_override = material.allow_override;
     target.visible = material.visible;
+    target.tone_mapped = material.tone_mapped;
+    target.user_data = material.user_data;
     target
 }
 

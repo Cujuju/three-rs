@@ -283,8 +283,7 @@ fn geometry_hash(geometry: &BufferGeometry, position: &BufferAttribute, signatur
     format!("{index}_{}_{signature}", buffer_hash(position))
 }
 
-/// `_getMaterialPropertiesHash( material )`, over the properties the port has:
-/// it lacks `dithering` and `toneMapped`.
+/// `_getMaterialPropertiesHash( material )`.
 fn material_properties_hash(material: &MeshBasicNodeMaterial) -> String {
     let m = material;
     let maps = [
@@ -305,7 +304,12 @@ fn material_properties_hash(material: &MeshBasicNodeMaterial) -> String {
     let physical = (
         (m.transparent, m.opacity, m.alpha_test, m.alpha_to_coverage),
         (m.side, m.vertex_colors, m.visible, m.blending, m.wireframe),
-        (m.flat_shading, m.premultiplied_alpha),
+        (
+            m.flat_shading,
+            m.premultiplied_alpha,
+            m.dithering,
+            m.tone_mapped,
+        ),
         (m.depth_test, m.depth_write, m.metalness, m.roughness),
         (m.clearcoat, m.clearcoat_roughness),
         (m.sheen, m.sheen_roughness, m.transmission, m.thickness),
@@ -330,6 +334,17 @@ fn texture_hash(texture: &Texture) -> (usize, [f64; 5]) {
 mod tests {
     use super::*;
     use crate::textures::CubeTexture;
+
+    #[test]
+    fn material_matching_preserves_serialized_flags() {
+        let mut m = MeshBasicNodeMaterial::new();
+        let original = material_properties_hash(&m);
+        m.dithering = true;
+        assert_ne!(original, material_properties_hash(&m));
+        m.dithering = false;
+        m.tone_mapped = false;
+        assert_ne!(original, material_properties_hash(&m));
+    }
 
     #[test]
     fn material_matching_tracks_every_map_and_supported_uv_transform() {

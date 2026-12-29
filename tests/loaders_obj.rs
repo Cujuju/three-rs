@@ -240,3 +240,30 @@ fn a_material_library_matches_three() {
     let obj = loader.parse(want["text"].as_str().unwrap()).unwrap();
     check("library", &obj, want);
 }
+
+#[test]
+fn line_and_points_copy_base_material_state() {
+    let mut creator = library("newmtl paint\n");
+    let mut source = creator.create("paint").unwrap();
+    source.dithering = true;
+    source.tone_mapped = false;
+    source.allow_override = false;
+    source.clip_intersection = true;
+    source.clip_shadows = true;
+    source.shadow_side = Some(three_rs::materials::Side::Back);
+    source.blend_color = three_rs::Color::from_hex(0x123456);
+    source.blend_alpha = 0.5;
+    source.user_data = std::rc::Rc::new(json!({"finish":"matte"}));
+    let mut expected = source.to_material_json();
+    creator.materials.insert("paint".into(), source);
+    let loader = ObjLoader.set_materials(creator);
+    for primitive in ["l 1 2", "p 1"] {
+        let obj = loader
+            .parse(&format!("v 0 0 0\nv 1 0 0\nusemtl paint\n{primitive}\n"))
+            .unwrap();
+        let children = obj.group.children();
+        let actual = children[0].borrow().material().unwrap().to_material_json();
+        expected["uuid"] = actual["uuid"].clone();
+        assert_eq!(actual, expected, "{primitive}");
+    }
+}

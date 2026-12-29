@@ -13,6 +13,11 @@ have their own sections after the release they ship with. The format follows [Ke
 - **CSS2D labels** (#171). Bind native host elements or HTML elements on
   wasm32. Labels now support before and after render hooks, presentation,
   stacking, hiding and automatic detachment when a label is removed.
+- **Base Material JSON** (#168). `MeshBasicNodeMaterial::to_material_json`
+  exports shared material state in three.js r187 format. Materials dispatch
+  `dispose` and preserve `dithering` without changing WebGPU shading.
+  Scene overrides respect `allow_override` and custom blending uses
+  `blend_color` and `blend_alpha`.
 - **Custom events** (#170). Use `core::EventDispatcher` and `EventListener`
   to dispatch string-keyed events. Built-in events keep their typed APIs.
 - `RendererParameters::backend` selects a native backend enabled in wgpu

@@ -224,9 +224,13 @@ impl MaterialLoader {
                 "sheenColorMap" => m.sheen_color_map = texture()?,
                 "sheenRoughnessMap" => m.sheen_roughness_map = texture()?,
                 // Material.toJSON writes these even at their default values.
-                "clipIntersection" | "clipShadows" | "dithering" if !boolean()? => (),
-                "allowOverride" | "toneMapped" if boolean()? => (),
-                "blendColor" | "blendAlpha" if number()? == 0.0 => (),
+                "dithering" => m.dithering = boolean()?,
+                "clipIntersection" => m.clip_intersection = boolean()?,
+                "clipShadows" => m.clip_shadows = boolean()?,
+                "allowOverride" => m.allow_override = boolean()?,
+                "toneMapped" => m.tone_mapped = boolean()?,
+                "blendColor" => m.blend_color = Color::from_hex(integer()?),
+                "blendAlpha" => m.blend_alpha = number()?,
                 "wireframeLinewidth" if number()? == 1.0 => (),
                 "linecap" | "linejoin" | "wireframeLinecap" | "wireframeLinejoin"
                     if string()? == "round" => {}
@@ -234,6 +238,10 @@ impl MaterialLoader {
                 _ => return Err(bad()),
             }
         }
+        if let Some(value) = &uuid {
+            m.object.set_uuid(value.clone());
+        }
+        m.user_data = std::rc::Rc::new(user_data.clone());
         Ok(LoadedMaterial {
             material_type: kind.to_owned(),
             uuid,

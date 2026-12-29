@@ -12,7 +12,7 @@
 use std::rc::Rc;
 
 use three_rs::geometries::plane_geometry;
-use three_rs::materials::Blending;
+use three_rs::materials::{BlendFactor, Blending};
 use three_rs::{
     Color, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, Renderer, RendererParameters, Scene,
     Vector3,
@@ -25,6 +25,10 @@ const HEIGHT: f64 = 200.0;
 /// covering its right half, with `blending` / `transparent` / `opacity` set by
 /// the caller.
 fn render(overlay: impl FnOnce(&mut MeshBasicNodeMaterial)) -> Vec<u8> {
+    render_with_scene(|_, material| overlay(material))
+}
+
+fn render_with_scene(overlay: impl FnOnce(&mut Scene, &mut MeshBasicNodeMaterial)) -> Vec<u8> {
     let mut camera = PerspectiveCamera::new(60.0, WIDTH / HEIGHT, 0.1, 100.0);
     camera.node.borrow_mut().position.set(0.0, 0.0, 10.0);
     camera.look_at(&Vector3::ZERO);
@@ -41,7 +45,7 @@ fn render(overlay: impl FnOnce(&mut MeshBasicNodeMaterial)) -> Vec<u8> {
 
     let mut material = MeshBasicNodeMaterial::new();
     material.color = Color::new(0.0, 1.0, 0.0);
-    overlay(&mut material);
+    overlay(&mut scene, &mut material);
     let green = Mesh::new(geometry, material);
     green.borrow_mut().position.set(2.0, 0.0, 0.01);
     scene.add(&green);
@@ -104,4 +108,19 @@ fn blending_reaches_the_pipeline() {
         r > 200 && g > 200 && b < 40,
         "an additive overlay over red should be yellow, got {r} {g} {b}"
     );
+
+    // The source keeps its own green despite the scene's white override.
+    let opted_out = render_with_scene(|scene, material| {
+        scene.override_material = Some(MeshBasicNodeMaterial::new());
+        material.allow_override = false;
+    });
+    assert_eq!(overlap(&opted_out), overlap(&opaque));
+    let custom = render(|material| {
+        material.blending = Blending::Custom;
+        material.blend_src = BlendFactor::ConstantColor;
+        material.blend_dst = BlendFactor::Zero;
+        material.blend_color = Color::new(0.0, 1.0, 0.0);
+        material.blend_alpha = 1.0;
+    });
+    assert_eq!(overlap(&custom), overlap(&opaque));
 }

@@ -124,8 +124,7 @@ pub struct Scene {
     /// `scene.fogNode`. Read by `NodeMaterial`'s output flow on every material
     /// in the scene (rung 5).
     pub fog_node: Option<FogNode>,
-    /// `scene.overrideMaterial` — used to draw every object in the scene with
-    /// this material instead of its own.
+    /// `scene.overrideMaterial` replaces materials whose `allow_override` is true.
     pub override_material: Option<MeshBasicNodeMaterial>,
     /// `scene.onBeforeRender( renderer, scene, camera, renderTarget )` —
     /// called at the start of every render of this scene, after its matrices
@@ -168,6 +167,16 @@ impl Default for Scene {
 }
 
 impl Scene {
+    /// `Renderer.renderObject` tests the source before applying a scene override.
+    pub(crate) fn override_for(
+        &self,
+        source: &MeshBasicNodeMaterial,
+    ) -> Option<&MeshBasicNodeMaterial> {
+        self.override_material
+            .as_ref()
+            .filter(|_| source.allow_override)
+    }
+
     /// `new Scene()`.
     pub fn new() -> Self {
         Self::default()

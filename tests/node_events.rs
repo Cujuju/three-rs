@@ -40,7 +40,13 @@ fn events_run_as_in_three() {
         move |renderer: &mut Renderer| {
             let frame = renderer.node_frame();
             let object = frame.object().expect("an object is being drawn");
-            let id = frame.material().expect("with a material").id.get();
+            let current = frame.material().expect("with a material");
+            let id = current.id.get();
+            let source = object.borrow();
+            assert_eq!(
+                current.object.uuid(),
+                source.material().unwrap().object.uuid()
+            );
             let material = material_ids
                 .borrow()
                 .iter()

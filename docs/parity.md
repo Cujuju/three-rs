@@ -17,7 +17,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | lights | 11 | 11 | 0 | 0 | 0 | 100% |
 | helpers | 13 | 13 | 0 | 0 | 0 | 100% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
-| materials | 36 | 22 | 8 | 4 | 2 | 65% |
+| materials | 36 | 23 | 7 | 4 | 2 | 68% |
 | textures | 18 | 12 | 4 | 0 | 2 | 75% |
 | loaders | 20 | 11 | 2 | 3 | 4 | 69% |
 | renderers | 39 | 17 | 2 | 2 | 18 | 81% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
 | addons/other | 104 | 61 | 0 | 20 | 23 | 75% |
-| **total** | **1319** | **1105** | **42** | **52** | **120** | **92%** |
+| **total** | **1319** | **1106** | **41** | **52** | **120** | **92%** |
 
 TSL by family:
 
@@ -337,7 +337,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## materials
 
-36 rows: 22 Present, 8 Partial, 4 Absent, 2 N.A.
+36 rows: 23 Present, 7 Partial, 4 Absent, 2 N.A.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -358,7 +358,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshMatcapMaterial` | Present | MaterialKind::Matcap, ::matcap (src/materials/mod.rs:1506) | tests/nodes_material_maps_wgsl.rs, tests/renderer_material_maps.rs |  |
 | `LineDashedMaterial` | Present | MaterialKind::LineDashed, ::line_dashed, LineDashedNodeMaterial alias (src/materials/mod.rs) | tests/nodes_dashed_lines_wgsl.rs, tests/renderer_dashed_lines.rs | same impl as LineDashedNodeMaterial |
 | `LineBasicMaterial` | Present | ::line (src/materials/mod.rs:838), LineBasicNodeMaterial alias (src/materials/mod.rs:981) | tests/renderer_lines.rs, tests/renderer_vertex_colors.rs; webgpu_modifier_curve | same impl as LineBasicNodeMaterial |
-| `Material` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:204) carries Material fields | all graded examples; webgpu_clipping_stencil (stencil*, colorWrite); tests/renderer_polygon_offset.rs (polygonOffset*) | no dithering, toJSON; clippingPlanes is WebGLRenderer-only in three and not ported (docs/nodes.md §6); no QUnit port |
+| `Material` | Present | MeshBasicNodeMaterial shared fields, to_material_json (src/materials/base.rs) | tests/materials_material.rs (r187 QUnit and base JSON), tests/renderer_blending.rs, webgpu_clipping_stencil, tests/renderer_polygon_offset.rs | Base Material JSON only, excluding subclass fields and node graphs. r187 WebGPU preserves dithering without a shader effect. clippingPlanes is WebGLRenderer-only (docs/nodes.md §6). |
 | `NodeMaterialObserver` | Absent | — | — | no change detection; set_needs_update + per-frame uniform upload instead |
 | `NodeMaterial` | Partial | MeshBasicNodeMaterial node fields (src/materials/mod.rs:204), setup (src/materials/node_material.rs:413) | tests/nodes_*_wgsl.rs, tests/renderer_shadow_position.rs, tests/renderer_shadow_depth.rs, webgpu_materials | no envNode, geometryNode, receivedShadowNode |
 | `LineBasicNodeMaterial` | Present | LineBasicNodeMaterial alias (src/materials/mod.rs:981), ::line (src/materials/mod.rs:838) | tests/renderer_lines.rs; webgpu_modifier_curve |  |
@@ -415,7 +415,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DataTextureLoader` | Present | DataTextureLoader (src/loaders/data_texture_loader.rs:139) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs); tests/hdr_loader.rs, tests/loaders_images.rs | implemented by `HdrLoader`, `ExrLoader`, `TgaLoader` and `TiffLoader` |
 | `TextureLoader` | Present | TextureLoader (src/loaders/texture_loader.rs:21) | tests/loaders_webp.rs; webgpu_textures_2d, webgpu_sprites | synchronous; no AVIF |
 | `ObjectLoader` | Partial | src/loaders/object_loader | tests/loaders_object.rs (5f610f5) | #79. Synchronous import of UUID-bearing Scene, Group, Object3D, Mesh, perspective and orthographic cameras, ambient, directional, point, spot, hemisphere and area lights. Box, plane, sphere (up to 2²⁰ quads) and plain BufferGeometry. Inline RGBA8, local and data URL images (PNG, JPEG, GIF, WebP). Shared image content with independent CPU copies per texture. Native perspective cameras require positive film gauge and derived film width even without an offset. Shared definitions, geometry and textures. Mesh material values are independent snapshots. No exporter, network fetches, AVIF, cube images, texture backgrounds, environment maps, view offsets, pivots, animation, skinning, morphs or instancing. |
-| `MaterialLoader` | Partial | src/loaders/material_loader | tests/loaders_material.rs (5f610f5) | 14 built-ins. No generic, distance, shader or custom materials, clipping planes or iridescenceMap. Only default line caps, joins, wireframe width, depth packing, constant blend color/alpha, clipping flags, dithering, allowOverride and toneMapped. Caller supplies 2D maps and cube envMap. |
+| `MaterialLoader` | Partial | src/loaders/material_loader | tests/loaders_material.rs (5f610f5) | 14 built-ins. No generic, distance, shader or custom materials, clipping planes or iridescenceMap. Only default line caps, joins, wireframe width and depth packing. Caller supplies 2D maps and cube envMap. |
 | `BufferGeometryLoader` | Present | BufferGeometryLoader (src/loaders/buffer_geometry_loader.rs:23) | tests/loaders_core.rs (vs three r187dev, tools/loaders_reference.mjs), tests/loaders_buffer_geometry.rs, tests/renderer_attribute_usage.rs; webgpu_instance_mesh | synchronous, path-based; `usage` and `gpuType` values three does not define are refused |
 | `DefaultLoadingManager` | Present | default_loading_manager (src/loaders/loading_manager.rs:110) | tests/loaders_core.rs (QUnit port) | one per thread |
 | `LoadingManager` | Present | LoadingManager (src/loaders/loading_manager.rs:93) | tests/loaders_core.rs (QUnit port, and every callback vs three r187dev) | `addHandler` takes a predicate where three takes a `RegExp`; loads are synchronous, so `abort()` acts from a callback |
