@@ -45,8 +45,8 @@ fn pick_update_orbit_and_release() {
         let cleared = app.render(&mut renderer, 1.0);
         assert!(cleared.iter().all(|label| !label.visible));
         assert_ne!(eye, app.camera.node.borrow().position);
-        drop((app, labels, moved, cleared));
-        renderer.render(&empty, &mut camera);
+        drop((labels, moved, cleared));
+        app.dispose(&mut renderer);
         assert_eq!(renderer.info().memory.geometries, baseline);
     }
 }

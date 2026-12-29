@@ -9,7 +9,9 @@ fn main() {
     let phase = std::env::args()
         .nth(1)
         .map_or(0.0, |s| s.parse().expect("phase in radians"));
-    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    let mut parameters = RendererParameters::default();
+    parameters.antialias = true;
+    let mut renderer = Renderer::new(parameters).unwrap();
     println!("adapter: {:?}", renderer.adapter_info());
     for (name, build) in [
         ("city", scene::city as fn() -> scene::App),
@@ -35,5 +37,7 @@ fn main() {
             "wrote {path}, centre pick: {:?}",
             app.pick(three_rs::Vector2::ZERO)
         );
+        drop(labels);
+        app.dispose(&mut renderer);
     }
 }
