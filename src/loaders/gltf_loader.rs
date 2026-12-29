@@ -3928,6 +3928,8 @@ impl GltfPrimitive {
         let geometry = self.geometry.clone();
         let line = |material, is_line_segments| {
             Payload::Line(Line {
+                morph_target_influences: self.morph_target_influences.clone(),
+                morph_target_dictionary: self.morph_target_dictionary.clone(),
                 geometry: self.geometry.clone(),
                 material: Some(material),
                 materials: Vec::new(),
@@ -3938,6 +3940,8 @@ impl GltfPrimitive {
             PrimitiveKind::Points => (
                 "Points",
                 Payload::Points(Points {
+                    morph_target_influences: self.morph_target_influences.clone(),
+                    morph_target_dictionary: self.morph_target_dictionary.clone(),
                     geometry,
                     material: Some(material),
                     materials: Vec::new(),
@@ -4253,17 +4257,6 @@ fn clone_scene_subtree(
     let source_id = source.borrow().id;
     let cloned = source.borrow().clone().into_node();
 
-    // Give a cloned `SkinnedMesh` its own `morph_target_influences` cell so
-    // morph animations on one scene do not mutate the other.
-    let skinned_influences = {
-        let mut obj = cloned.borrow_mut();
-        obj.payload.skinned_mesh_mut().map(|skin| {
-            let fresh = Rc::new(RefCell::new(skin.morph_target_influences.borrow().clone()));
-            skin.morph_target_influences = fresh.clone();
-            fresh
-        })
-    };
-
     if source.borrow().is_camera {
         let cloned_camera = cameras
             .iter()
@@ -4279,9 +4272,17 @@ fn clone_scene_subtree(
         .iter()
         .find(|prim| ObjectRef::ptr_eq(&prim.node, source))
     {
-        let morph_target_influences = skinned_influences.unwrap_or_else(|| {
-            Rc::new(RefCell::new(prim.morph_target_influences.borrow().clone()))
-        });
+        // Bind the resolver to the cloned drawable's own weights.
+        let morph_target_influences = match &mut cloned.borrow_mut().payload {
+            Payload::Points(points) => points.morph_target_influences.clone(),
+            Payload::Line(line) => line.morph_target_influences.clone(),
+            Payload::SkinnedMesh(skin) => {
+                let fresh = Rc::new(RefCell::new(skin.morph_target_influences.borrow().clone()));
+                skin.morph_target_influences = fresh.clone();
+                fresh
+            }
+            _ => Rc::new(RefCell::new(prim.morph_target_influences.borrow().clone())),
+        };
         primitive_instances.push(GltfPrimitive {
             node: cloned.clone(),
             geometry: prim.geometry.clone(),

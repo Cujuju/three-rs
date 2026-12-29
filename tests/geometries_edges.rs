@@ -161,13 +161,13 @@ fn wide_lines_from_points_mesh_and_segments() {
 
     let mut positions = BufferGeometry::new();
     positions.set_from_points(&points);
-    let mut line = Line {
-        geometry: Rc::new(positions),
-        material: None,
-        materials: Vec::new(),
-        is_line_segments: false,
-    };
-    polyline.from_line(&line);
+    let node = Line::new(
+        Rc::new(positions),
+        MeshBasicNodeMaterial::line(Color::default()),
+    );
+    let mut object = node.borrow_mut();
+    let line = object.line_mut().unwrap();
+    polyline.from_line(line);
     assert_eq!(*instances(polyline.as_segments()), expected);
 
     let mesh = Mesh::of(Rc::new(box_geometry_default()), None);
@@ -182,7 +182,7 @@ fn wide_lines_from_points_mesh_and_segments() {
     assert_eq!(*instances(&wide), *edges.position().unwrap().array());
     line.geometry = Rc::new(wire);
     line.is_line_segments = true;
-    wide.from_line_segments(&line);
+    wide.from_line_segments(line);
     let mut matrix = Matrix4::default();
     wide.apply_matrix4(matrix.make_translation(2., 3., 4.));
     let sphere = wide.geometry().bounding_sphere.unwrap();

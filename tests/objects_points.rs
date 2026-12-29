@@ -6,10 +6,10 @@
 
 use std::rc::Rc;
 
-use three_rs::core::{BufferGeometry, Object3D, ObjectRef, Raycaster};
+use three_rs::core::{BufferAttribute, BufferGeometry, Object3D, ObjectRef, Raycaster};
 use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::math::Vector3;
-use three_rs::objects::Points;
+use three_rs::objects::{Line, LineSegments, Payload, Points};
 
 fn points() -> ObjectRef {
     Points::new(
@@ -76,4 +76,45 @@ fn raycast() {
     assert_eq!(hits[0].point, Vector3::new(0.5, 0.2, 0.0));
     assert_eq!(hits[0].index, Some(1));
     assert!((hits[0].distance_to_ray.unwrap() - 0.7566372975210778).abs() < 1e-12);
+}
+
+#[test]
+fn points_and_lines_initialize_and_reset_the_first_morph_set() {
+    let mut geometry = BufferGeometry::new();
+    let mut named = BufferAttribute::new(vec![0.; 3], 3);
+    named.name = "lift".into();
+    let unnamed = BufferAttribute::new(vec![0.; 3], 3);
+    geometry.set_morph_attribute("normal", vec![named, unnamed.clone()]);
+    geometry.set_morph_attribute("position", vec![unnamed]);
+    let geometry = Rc::new(geometry);
+    let line = MeshBasicNodeMaterial::line(Default::default());
+    for node in [
+        Points::new(geometry.clone(), MeshBasicNodeMaterial::points()),
+        Line::new(geometry.clone(), line.clone()),
+        LineSegments::with_materials(geometry.clone(), vec![line]),
+    ] {
+        let mut object = node.borrow_mut();
+        assert_eq!(object.payload.morph_target_influences(), [0., 0.]);
+        let (weights, names) = match &object.payload {
+            Payload::Points(p) => (
+                p.morph_target_influences.clone(),
+                &p.morph_target_dictionary,
+            ),
+            Payload::Line(l) => (
+                l.morph_target_influences.clone(),
+                &l.morph_target_dictionary,
+            ),
+            _ => unreachable!(),
+        };
+        assert_eq!(names[..], [("lift".into(), 0), ("1".into(), 1)]);
+        weights.borrow_mut()[0] = 0.75;
+        let copy = object.clone();
+        match &mut object.payload {
+            Payload::Points(p) => p.update_morph_targets(),
+            Payload::Line(l) => l.update_morph_targets(),
+            _ => unreachable!(),
+        }
+        assert_eq!(*weights.borrow(), [0., 0.]);
+        assert_eq!(copy.payload.morph_target_influences(), [0.75, 0.]);
+    }
 }

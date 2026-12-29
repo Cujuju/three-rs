@@ -8,6 +8,7 @@
 //! which is why `webgpu_compute_points` draws 300 000 of them rather than
 //! 300 000 sprites.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::core::{BufferGeometry, Intersection, Object3D, ObjectRef, Raycaster};
@@ -15,10 +16,13 @@ use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Matrix4, Sphere, Vector3};
 use crate::objects::Payload;
 
-/// The state `Points` adds to `Object3D`: `geometry` and `material`, plus the
+/// Geometry, materials and morph targets for a point cloud, plus the
 /// non-standard `count` the compute examples set.
-#[derive(Clone)]
 pub struct Points {
+    /// Per-object weights shared with the animation binding.
+    pub morph_target_influences: Rc<RefCell<Vec<f64>>>,
+    /// Morph attribute names (or numeric fallbacks) and their indices.
+    pub morph_target_dictionary: Vec<(String, usize)>,
     /// `Points.geometry`.
     pub geometry: Rc<BufferGeometry>,
     /// `Points.material`.
@@ -36,7 +40,32 @@ pub struct Points {
     pub count: Option<usize>,
 }
 
+// Keep weights independent across glTF scenes sharing the same geometry.
+impl Clone for Points {
+    fn clone(&self) -> Self {
+        Self {
+            geometry: self.geometry.clone(),
+            material: self.material.clone(),
+            materials: self.materials.clone(),
+            count: self.count,
+            morph_target_influences: Rc::new(RefCell::new(
+                self.morph_target_influences.borrow().clone(),
+            )),
+            morph_target_dictionary: self.morph_target_dictionary.clone(),
+        }
+    }
+}
+
 impl Points {
+    /// `Points.updateMorphTargets()` resets the weights and target names.
+    pub fn update_morph_targets(&mut self) {
+        super::mesh::update_morph_targets(
+            &self.geometry,
+            &mut self.morph_target_influences.borrow_mut(),
+            &mut self.morph_target_dictionary,
+        );
+    }
+
     /// `new Points( geometry, material )`.
     #[allow(clippy::new_ret_no_self)] // `new` mirrors three.js's constructor and returns a scene-graph `ObjectRef`, not `Self`; public API, not changing.
     pub fn new(geometry: Rc<BufferGeometry>, material: MeshBasicNodeMaterial) -> ObjectRef {
@@ -44,12 +73,16 @@ impl Points {
             object_type: "Points",
             ..Default::default()
         };
-        object.payload = Payload::Points(Self {
+        let mut drawable = Self {
+            morph_target_influences: Default::default(),
+            morph_target_dictionary: Vec::new(),
             geometry,
             material: Some(material),
             materials: Vec::new(),
             count: None,
-        });
+        };
+        drawable.update_morph_targets();
+        object.payload = Payload::Points(drawable);
         object.into_node()
     }
 

@@ -114,18 +114,11 @@ impl Mesh {
     /// or, when it has no name, its index. Leaves both fields alone when the
     /// geometry has no morph attributes, as three.js does.
     pub fn update_morph_targets(&mut self) {
-        let Some((_, attributes)) = self.geometry.morph_attributes().next() else {
-            return;
-        };
-        self.morph_target_influences = vec![0.0; attributes.len()];
-        self.morph_target_dictionary = attributes
-            .iter()
-            .enumerate()
-            .map(|(index, attribute)| match attribute.name.as_str() {
-                "" => (index.to_string(), index),
-                name => (name.to_string(), index),
-            })
-            .collect();
+        update_morph_targets(
+            &self.geometry,
+            &mut self.morph_target_influences,
+            &mut self.morph_target_dictionary,
+        );
     }
 
     /// `Mesh.intersectsFrustum( frustum )` needs the world matrix, which lives on
@@ -177,6 +170,26 @@ impl Mesh {
         // out, as in the common three.js case.
         target.raycast(&sphere, None, object, raycaster, intersects);
     }
+}
+
+/// Mesh, Line and Points use the first morph attribute set, in insertion order.
+pub(super) fn update_morph_targets(
+    geometry: &BufferGeometry,
+    influences: &mut Vec<f64>,
+    dictionary: &mut Vec<(String, usize)>,
+) {
+    let Some((_, attributes)) = geometry.morph_attributes().next() else {
+        return;
+    };
+    *influences = vec![0.0; attributes.len()];
+    *dictionary = attributes
+        .iter()
+        .enumerate()
+        .map(|(index, attribute)| match attribute.name.as_str() {
+            "" => (index.to_string(), index),
+            name => (name.to_string(), index),
+        })
+        .collect();
 }
 
 /// `Mesh.getVertexPosition()` over any geometry and morph weights — shared by
