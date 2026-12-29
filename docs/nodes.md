@@ -5743,8 +5743,8 @@ against three's dump.
 ### 59.1 `Node::VarIntent`
 
 `pow()`, `mix()` and the other `nodeProxyIntent` functions wrap their result
-in `toVarIntent()`. Three's intent var is transparent until an assignment
-targets it. Then `VarNode.generate()` takes its `nodeVar.local` branch: a
+in `toVarIntent()`. An assignment to an intent makes it a local variable.
+Then `VarNode.generate()` takes its `nodeVar.local` branch: a
 function-scope `var nodeVarN : T = …;` written where the var is first built,
 with no entry in `// vars`. `SkyMesh`'s `Lin` is a `pow()` that the page then
 `mulAssign`s, so three's fragment has `var nodeVar0 : vec3<f32> = pow( … );`.
@@ -5760,6 +5760,11 @@ later loop reads an uncacheable, non-deterministic value from an enclosing
 stack. A call with statements then runs once before the loop. A declaration
 inside the loop stays inside, and a cacheable expression can still be inlined.
 `StackNode.js` skips the other unassigned declarations.
+
+`intent_arrays` checks both conditions. An `ArrayNode` inherits
+`Node.isCacheable()`, so a single intent reads the current elements on each
+iteration. A second intent wraps an uncacheable `VarNode`. It captures the
+array only if an element can change, as in `NodeBuilder.isDeterministic()`.
 
 The `intent_*`, `isolate_siblings` and `isolate_reentry_*` fixtures use
 `src/Three.WebGPU.js` and `src/Three.TSL.js` at that commit. The bundled

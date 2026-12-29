@@ -492,6 +492,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- **TSL array reads in loops** (#95). A single `to_var_intent()` keeps array
+  elements live. A second wrapper captures the array only if an element can change.
 - **Shadows follow animated meshes** (#106). Directional, spot and point lights
   now apply morph targets, and point lights also follow the skeleton's pose.
 - **Resized render targets** initialize fresh depth even with `auto_clear`
