@@ -101,7 +101,7 @@ use crate::objects::{
 use crate::testing::DeterministicRandom;
 use crate::textures::{
     CubeDepthTexture, CubeTexture, Data3DTexture, DataArrayTexture, DataTexture, DataTextureData,
-    DepthTexture, Texture, TextureFilter, TextureOwner, TextureType,
+    DepthTexture, Texture, TextureFilter, TextureOwner, TextureType, Wrapping,
 };
 
 /// How many **frames** a cache entry survives without being used, for the
@@ -724,6 +724,34 @@ struct ComputePipelineEntry {
     last_used: u64,
 }
 
+/// Graph textures can change their wrapping without changing the graph.
+/// Only sampler-less taps bake the pair into WGSL. Keep the binding index
+/// so switching which texture uses a sampler also invalidates the program.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LoadWrapping {
+    binding: usize,
+    axes: (Wrapping, Wrapping),
+}
+
+fn load_wrappings(
+    groups: &[Vec<BindingDesc>],
+    float32_filterable: bool,
+) -> impl Iterator<Item = LoadWrapping> + '_ {
+    groups
+        .iter()
+        .flatten()
+        .enumerate()
+        .filter_map(move |(binding, desc)| {
+            let BindingDesc::Texture { source, .. } = desc else {
+                return None;
+            };
+            Some(LoadWrapping {
+                binding,
+                axes: source.load_wrapping(float32_filterable)?,
+            })
+        })
+}
+
 /// One entry of `Renderer::compute_programs`: a `ComputeFlow`'s built
 /// program, and a `Weak` on each of the flow's statement nodes.
 ///
@@ -733,13 +761,19 @@ struct ComputePipelineEntry {
 /// the cache sweep dead kernels without keeping them alive and verify exact
 /// statement identity against hash collisions (`ComputeEntry::is_for`).
 struct ComputeEntry {
+    load_wrappings: Box<[LoadWrapping]>,
     statements: Vec<Weak<crate::nodes::node::Node>>,
     program: Rc<crate::nodes::ComputeProgram>,
 }
 
 impl ComputeEntry {
-    fn new(flow: &ComputeFlow, program: Rc<crate::nodes::ComputeProgram>) -> Self {
+    fn new(
+        flow: &ComputeFlow,
+        program: Rc<crate::nodes::ComputeProgram>,
+        float32_filterable: bool,
+    ) -> Self {
         Self {
+            load_wrappings: load_wrappings(&program.groups, float32_filterable).collect(),
             statements: flow
                 .statements
                 .iter()
@@ -753,7 +787,7 @@ impl ComputeEntry {
     /// `Weak` still upgrades and points at the node in the same position.
     /// Anything else — a dropped kernel, or a hash that merely collides — is a
     /// miss.
-    fn is_for(&self, flow: &ComputeFlow) -> bool {
+    fn is_for(&self, flow: &ComputeFlow, float32_filterable: bool) -> bool {
         self.statements.len() == flow.statements.len()
             && self
                 .statements
@@ -762,6 +796,8 @@ impl ComputeEntry {
                 .all(|(weak, stmt)| {
                     weak.strong_count() > 0 && std::ptr::eq(weak.as_ptr(), Rc::as_ptr(stmt.as_rc()))
                 })
+            && load_wrappings(&self.program.groups, float32_filterable)
+                .eq(self.load_wrappings.iter().copied())
     }
 
     /// Whether every statement node is still alive. A dead entry can never be
@@ -799,6 +835,7 @@ impl VariantOwner {
 
 /// One built `NodeProgram` entry in [`MaterialStates::by_dynamic_key`].
 struct CachedProgram {
+    load_wrappings: Box<[LoadWrapping]>,
     program: Rc<NodeProgram>,
     /// Lighting state at build time for just the slots this program reads.
     light_key: Option<u64>,
@@ -1955,16 +1992,8 @@ impl Renderer {
         parameters: RendererParameters,
         adapter: wgpu::Adapter,
     ) -> Result<Self, Error> {
-        // `FLOAT32_FILTERABLE` is what lets an `r32float` texture be sampled
-        // through a filtering sampler — the SDF atlas is
-        // `DataTexture( Float32Array, RedFormat, FloatType )` with
-        // `LinearFilter`, and the bilinear interpolation of the distance field
-        // is the whole reason a 64 px tile stays sharp at 5 px text. WebGPU
-        // gives it to every browser by default; wgpu makes it opt-in. It is
-        // requested when the adapter has it and asserted at the point of use
-        // (`ensure_texture_2d`), because a silently non-filterable float
-        // texture is exactly the "silent wrong output" failure the handoff
-        // warns about.
+        // Request linear filtering for float32 maps (including the SDF atlas).
+        // Without it the node builder uses wrapped texel loads.
         //
         // The texture-compression features are `WebGPUBackend.init()`'s
         // `requiredFeatures`: three asks for every `GPUFeatureName` the adapter
@@ -2027,15 +2056,9 @@ impl Renderer {
     ///
     /// # Features
     ///
-    /// sdf-text's atlas is an `r32float` texture sampled through a filtering
-    /// sampler, which wgpu allows only on a device that enabled
-    /// [`wgpu::Features::FLOAT32_FILTERABLE`]. The renderer reads
-    /// `device.features()` — not the adapter's, because with an adopted device
-    /// what the adapter *could* have done says nothing about what was actually
-    /// requested — and asserts at the point of use rather than drawing a black
-    /// frame. So a host that renders sdf-text must pass that feature in its own
-    /// `DeviceDescriptor::required_features`; a host that does not can leave it
-    /// out and everything else works.
+    /// Enable [`wgpu::Features::FLOAT32_FILTERABLE`] for linear filtering of
+    /// float32 textures such as sdf-text's atlas. Otherwise 2D and array taps
+    /// use nearest texels, even if the adapter supports filtering.
     pub fn with_device(
         parameters: RendererParameters,
         adapter: wgpu::Adapter,
@@ -5772,7 +5795,7 @@ impl Renderer {
         }
         let key = compute_flow_key(flow);
         let program = match self.compute_programs.get(&key) {
-            Some(entry) if entry.is_for(flow) => entry.program.clone(),
+            Some(entry) if entry.is_for(flow, self.float32_filterable) => entry.program.clone(),
             _ => {
                 // A miss is a build, so the walk is noise beside it; it is
                 // what bounds the map for a caller that dispatches kernels
@@ -5780,9 +5803,15 @@ impl Renderer {
                 self.compute_programs.retain(|_, entry| entry.is_live());
                 self.info.build.programs_compiled += 1;
                 let limit = self.device.limits().max_compute_workgroups_per_dimension;
-                let program = Rc::new(NodeBuilder::new().build_compute_for_limit(flow, limit));
-                self.compute_programs
-                    .insert(key, ComputeEntry::new(flow, program.clone()));
+                let program = Rc::new(
+                    NodeBuilder::new()
+                        .with_float32_filterable(self.float32_filterable)
+                        .build_compute_for_limit(flow, limit),
+                );
+                self.compute_programs.insert(
+                    key,
+                    ComputeEntry::new(flow, program.clone(), self.float32_filterable),
+                );
                 program
             }
         };
@@ -5921,8 +5950,8 @@ impl Renderer {
                     BindingDesc::Texture { source, kind, .. } => {
                         Resource::View(self.texture_view(source, *kind))
                     }
-                    BindingDesc::Sampler { source, .. } => {
-                        Resource::Sampler(self.texture_sampler(source))
+                    BindingDesc::Sampler { source, kind, .. } => {
+                        Resource::Sampler(self.texture_sampler(source, *kind))
                     }
                 });
             }
@@ -6479,6 +6508,7 @@ impl Renderer {
                 output_components,
                 alpha_to_coverage_samples,
                 &texture_sampler_key,
+                self.float32_filterable,
                 multisampled,
             ))
         };
@@ -6534,7 +6564,8 @@ impl Renderer {
                 variants.iter_mut().find(|entry| {
                     entry.light_key.is_none_or(|key| {
                         item.setup.lighting.key(&entry.program.light_reads) == Some(key)
-                    })
+                    }) && load_wrappings(&entry.program.groups, self.float32_filterable)
+                        .eq(entry.load_wrappings.iter().copied())
                 })
             })
         {
@@ -6583,6 +6614,7 @@ impl Renderer {
         let flow = materials::setup(&item.material, &item.setup, item.fog.as_ref());
         let node = Rc::new(
             NodeBuilder::new()
+                .with_float32_filterable(self.float32_filterable)
                 .with_output_components(output_components as u32)
                 .with_array_cameras(item.setup.array_cameras)
                 .with_weak_texture_updates(mode == PassMode::Compile)
@@ -6615,6 +6647,7 @@ impl Renderer {
             .entry(dynamic_key)
             .or_default()
             .push(CachedProgram {
+                load_wrappings: load_wrappings(&node.groups, self.float32_filterable).collect(),
                 program: node.clone(),
                 light_key: (!node.light_reads.is_empty()).then(|| {
                     item.setup
@@ -6707,8 +6740,8 @@ impl Renderer {
                     BindingDesc::Texture { source, kind, .. } => {
                         Resource::View(self.texture_view(source, *kind))
                     }
-                    BindingDesc::Sampler { source, .. } => {
-                        Resource::Sampler(self.texture_sampler(source))
+                    BindingDesc::Sampler { source, kind, .. } => {
+                        Resource::Sampler(self.texture_sampler(source, *kind))
                     }
                 });
             }
@@ -7464,12 +7497,23 @@ impl Renderer {
         }
     }
 
-    fn texture_sampler(&mut self, source: &TextureSource) -> Serial<wgpu::Sampler> {
+    fn texture_sampler(
+        &mut self,
+        source: &TextureSource,
+        kind: TextureKind,
+    ) -> Serial<wgpu::Sampler> {
         let slot = source.slot_value();
         let source = slot.as_ref().unwrap_or(source);
         let overridden = self.texture_override(source);
         let source = overridden.as_ref().unwrap_or(source);
-        let key = SamplerKey::of(source);
+        let mut key = SamplerKey::of(source);
+        // Gather and explicit sampler arguments still need a sampler.
+        if kind.needs_non_filtering_sampler() {
+            key.mag_filter = wgpu::FilterMode::Nearest;
+            key.min_filter = wgpu::FilterMode::Nearest;
+            key.mipmap_filter = wgpu::MipmapFilterMode::Nearest;
+            key.anisotropy_clamp = 1;
+        }
         if let Some(sampler) = self.samplers.get(&key) {
             return sampler.clone();
         }
@@ -7637,9 +7681,10 @@ impl Renderer {
             features
                 .allowed_usages
                 .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
-                && features
-                    .flags
-                    .contains(wgpu::TextureFormatFeatureFlags::FILTERABLE),
+                && (crate::textures::is_float32_format(format)
+                    || features
+                        .flags
+                        .contains(wgpu::TextureFormatFeatureFlags::FILTERABLE)),
             "three-rs: {format:?} cannot have generated mipmaps on this device"
         );
     }
@@ -7734,11 +7779,6 @@ impl Renderer {
         let created = !texture.has_gpu();
         if created {
             let format = texture.format();
-            assert!(
-                texture.is_unfilterable() || !is_float32_format(format) || self.float32_filterable,
-                "three-rs: filtering {format:?} needs wgpu::Features::FLOAT32_FILTERABLE, \
-                 which this adapter does not expose"
-            );
             self.assert_format_supported(format);
             let mip_level_count = texture.mip_level_count();
             let mut usage = wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING;
@@ -8015,17 +8055,6 @@ impl Renderer {
         let format = key.format;
         let mip_level_count = key.mip_level_count;
 
-        // A 32-bit float texture is sampled through a `Filtering` sampler like
-        // every other colour texture (`programs::layout_entry`), which wgpu
-        // rejects unless the device enabled `FLOAT32_FILTERABLE`. Fail here
-        // rather than let the validation error arrive as a black frame.
-        if is_float32_format(format) {
-            assert!(
-                self.float32_filterable,
-                "three-rs: {format:?} needs wgpu::Features::FLOAT32_FILTERABLE, \
-                 which this adapter does not expose"
-            );
-        }
         // BC / ETC2 / ASTC, and the 16-bit normalized formats a raw KTX2 file
         // can carry. `Ktx2Loader::detect_support` only picks a compressed
         // target the device has; a texture built by hand for another device
@@ -8042,7 +8071,15 @@ impl Renderer {
         let mut usage = wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::TEXTURE_BINDING;
-        if !has_mipmaps {
+        if !has_mipmaps && mip_level_count > 1 && key.auto_mipmaps {
+            self.assert_mipmap_format(format);
+        }
+        if !has_mipmaps
+            && format
+                .guaranteed_format_features(self.device.features())
+                .allowed_usages
+                .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        {
             usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
         }
 
@@ -8690,18 +8727,25 @@ impl Renderer {
         }
         let format = texture.format();
         let layers = texture.depth_or_array_layers();
+        let filterable = self.float32_filterable || !crate::textures::is_float32_format(format);
         if !self.mipmap_pipelines.contains_key(&format) {
-            let pipeline = create_mipmap_pipeline(&self.device, &self.mipmap_shader, format);
+            let pipeline =
+                create_mipmap_pipeline(&self.device, &self.mipmap_shader, format, filterable);
             self.mipmap_pipelines.insert(format, pipeline);
         }
         let pipeline = &self.mipmap_pipelines[&format];
 
+        let layout = pipeline.get_bind_group_layout(0);
         // `this.mipmapSampler = device.createSampler( { minFilter: Linear } )` —
         // every other field stays at the WebGPU default, so magnification is
         // nearest and the mipmap filter is nearest.
         let sampler = self.device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("three-rs mipmap sampler"),
-            min_filter: wgpu::FilterMode::Linear,
+            min_filter: if filterable {
+                wgpu::FilterMode::Linear
+            } else {
+                wgpu::FilterMode::Nearest
+            },
             ..Default::default()
         });
 
@@ -8746,7 +8790,7 @@ impl Renderer {
 
                 let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: None,
-                    layout: &self.mipmap_shader.layout,
+                    layout: &layout,
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
@@ -10854,16 +10898,6 @@ fn depth_buffer_format(stencil: bool) -> wgpu::TextureFormat {
     }
 }
 
-/// The colour formats that need `FLOAT32_FILTERABLE` to be filtered.
-fn is_float32_format(format: wgpu::TextureFormat) -> bool {
-    matches!(
-        format,
-        wgpu::TextureFormat::R32Float
-            | wgpu::TextureFormat::Rg32Float
-            | wgpu::TextureFormat::Rgba32Float
-    )
-}
-
 /// One `copyExternalImageToTexture` of a cube face: the image is already the
 /// size of the level it goes to, so the extent comes from the image and not
 /// from the texture descriptor (`_copyImageToTexture()` does the same,
@@ -11090,8 +11124,8 @@ fn storage_stride(element_ty: Type) -> usize {
 
 /// The cache key for one `ComputeFlow`: the identity of its statement nodes
 /// plus everything the generated shader and the dispatch depend on. Node
-/// identity is enough because a `ComputeFlow` is built once and then called
-/// every frame — the same shape as the material path keying on `MaterialKey`.
+/// identity selects a candidate. `ComputeEntry::is_for` also checks the
+/// current wrapping of textures read without a sampler.
 ///
 /// Each `compute_programs` entry also holds a `Weak` on every statement node
 /// so dead kernels can be swept and hash collisions rejected

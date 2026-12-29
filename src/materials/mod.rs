@@ -1702,7 +1702,7 @@ pub(crate) fn hash_sampler_state<H: std::hash::Hasher>(map: Option<&Texture>, st
     use std::hash::Hash;
     map.map(|t| {
         let t = t.borrow();
-        (t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
+        (t.format, t.mag_filter, t.min_filter, t.wrap_s, t.wrap_t)
     })
     .hash(state);
 }

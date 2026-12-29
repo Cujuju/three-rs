@@ -958,6 +958,7 @@ struct GroupState {
 /// tracking the two shader stages, slot allocation and the flow. See
 /// `docs/nodes.md` §3.
 pub struct NodeBuilder {
+    float32_filterable: bool,
     stage: Stage,
     stages: [StageState; 3],
     fn_scopes: Vec<FnScope>,
@@ -1159,6 +1160,7 @@ impl NodeBuilder {
     /// A fresh builder, empty of any material's flow.
     pub fn new() -> Self {
         let mut b = NodeBuilder {
+            float32_filterable: true,
             stage: Stage::Fragment,
             stages: Default::default(),
             fn_scopes: Vec::new(),
@@ -2018,10 +2020,19 @@ impl NodeBuilder {
         }
     }
 
+    /// Use the device's enabled `FLOAT32_FILTERABLE` feature. Standalone
+    /// builders assume support unless the caller specifies otherwise.
+    pub fn with_float32_filterable(mut self, enabled: bool) -> Self {
+        self.float32_filterable = enabled;
+        self
+    }
+
     fn texture_slots(&mut self, source: &Rc<TextureSource>) -> (String, TextureKind) {
         let stage = self.stage;
         let value = source.slot_value();
-        let (_, kind) = match value.as_ref().unwrap_or(source) {
+        let bound = value.as_ref().unwrap_or(source);
+        let unfilterable = bound.load_wrapping(self.float32_filterable).is_some();
+        let (_, kind) = match bound {
             TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => {
                 unreachable!("three-rs: a texture slot holds a texture, not a slot")
             }
@@ -2033,8 +2044,8 @@ impl NodeBuilder {
                 if t.is_array() {
                     // `CompressedArrayTexture` — `getTextureType()`'s
                     // `texture_2d_array`.
-                    array_kind(t.format(), t.is_unfilterable())
-                } else if t.is_unfilterable() {
+                    array_kind(t.format(), unfilterable)
+                } else if unfilterable {
                     TextureKind::FloatData2D
                 } else {
                     TextureKind::Float2D
@@ -2050,7 +2061,7 @@ impl NodeBuilder {
             ),
             TextureSource::ShadowMap(t) => (t.id(), TextureKind::DepthCompare2D),
             TextureSource::Cube(t) => (t.id(), TextureKind::Cube),
-            TextureSource::DataArray(t) => (t.id(), array_kind(t.format(), t.is_unfilterable())),
+            TextureSource::DataArray(t) => (t.id(), array_kind(t.format(), unfilterable)),
             TextureSource::Data(t) => (
                 t.id(),
                 if t.is_uint() {
@@ -2132,16 +2143,10 @@ impl NodeBuilder {
         (name, kind)
     }
 
-    /// A depth texture is bound without a sampler (`isUnfilterable()`, read
-    /// with `textureLoad`), but `textureGather` on it needs one —
-    /// three's `generateTextureGather()` binds a `non-filtering` sampler
-    /// next to it. Adds that sampler the first time the texture is
-    /// gathered, whether or not it was already bound sampler-less.
-    fn ensure_depth_sampler(&mut self, source: &Rc<TextureSource>) {
-        let TextureSource::Depth(t) = &**source else {
-            return;
-        };
-        let key = (t.id(), source.is_storage_binding());
+    /// Gather and explicit WGSL sampler arguments need a sampler even
+    /// when ordinary taps of the same texture use `textureLoad`.
+    fn ensure_sampler(&mut self, source: &Rc<TextureSource>) {
+        let key = (source.id(), source.is_storage_binding());
         let Some((name, kind, mut slots)) = self.texture_names.get(&key).cloned() else {
             return;
         };
@@ -2201,7 +2206,7 @@ impl NodeBuilder {
             }
             _ => false,
         };
-        self.ensure_depth_sampler(texture);
+        self.ensure_sampler(texture);
         let gather = format!("textureGather( {name}, {name}_sampler, {suv})");
         if int_typed {
             format!("vec4<f32>( {gather} )")
@@ -2753,11 +2758,18 @@ impl NodeBuilder {
         // `format()`s it to the node type: an RG map's `vec2` node
         // gets `.xy` on the fetch itself, a red map's `float` `.x`.
         let narrow = |s: String| match node.ty() {
+            Type::Vec3 => format!("{s}.xyz"),
             Type::Vec2 | Type::UVec2 | Type::IVec2 => format!("{s}.xy"),
             Type::F32 | Type::U32 | Type::I32 => format!("{s}.x"),
             _ => s,
         };
         let snippet = match mode.clone() {
+            // No sampler or derivatives for an unfilterable colour tap.
+            SampleMode::Sample | SampleMode::Grad(..) | SampleMode::Bias(_)
+                if kind == TextureKind::FloatData2D =>
+            {
+                self.generate_texture_lod(&texture, &name, kind, &suv, "0", None)
+            }
             // `_generateTextureSample()`: outside the fragment stage
             // there are no implicit derivatives, so a plain sample is
             // `generateTextureSampleLevel()` at a literal level `0`.
@@ -2781,6 +2793,7 @@ impl NodeBuilder {
                 self.depth_gather(&texture, &name, &suv)
             }
             SampleMode::Gather { component, offset } => {
+                self.ensure_sampler(&texture);
                 let scomponent = self.format(&component, Type::I32);
                 match offset {
                     Some(offset) => {
@@ -2840,7 +2853,7 @@ impl NodeBuilder {
                 let slevel = self.generate(&level);
                 self.generate_texture_lod(&texture, &name, kind, &suv, &slevel, None)
             }
-            SampleMode::Level(level) if node.ty().components() == 1 => {
+            SampleMode::Level(level) if !mode_is_color && node.ty().components() == 1 => {
                 let slevel = self.generate(&level);
                 format!("textureSampleLevel( {name}, {name}_sampler, {suv}, {slevel} ).x")
             }
@@ -2898,40 +2911,9 @@ impl NodeBuilder {
                     _ => wgsl::DEFAULT_LOAD_LEVEL.to_string(),
                 };
                 let snippet = wgsl::texture_load_texel(&name, &suv, &slevel);
-                // `textureLoad( t, coord ).x` on the `r32uint`
-                // indirect table: Three splits the `uvec4` and caches
-                // the scalar, so the swizzle rides along with the
-                // fetch rather than becoming a second property.
-                match node.ty().components() {
-                    1 => format!("{snippet}.x"),
-                    2 => format!("{snippet}.xy"),
-                    _ => snippet,
-                }
+                narrow(snippet)
             }
-            SampleMode::Load => {
-                // `generateWrapFunction( texture )`: one
-                // `tsl_coord_<S>S_<T>T_2d` per wrapping pair, each
-                // built from a per-axis polyfill. A depth texture is
-                // clamped on both axes, as is every colour texture
-                // the `Texture` default leaves alone.
-                let wrap_fn = self.wrap_function(&texture);
-                // `WGSLNodeBuilder.generateTextureDimension()` keeps
-                // one dimensions var per texture in `builder.cache`,
-                // so a second tap in the same scope (or one nested in
-                // it) reuses it, and a sibling `if` declares its own.
-                let dims_key = CacheKey::TextureDimensions(name.clone(), "0".to_string());
-                let dims = match self.cache_get(dims_key.clone()) {
-                    Some(dims) => dims,
-                    None => {
-                        let dims = self.declare_var(None, Type::UVec2);
-                        let dims_expr = wgsl::texture_dimensions(&name, kind);
-                        self.emit(format!("{dims} = {dims_expr};"));
-                        self.cache_put(dims_key, dims.clone());
-                        dims
-                    }
-                };
-                wgsl::texture_load(&name, &wrap_fn, &suv, &dims)
-            }
+            SampleMode::Load => self.generate_texture_lod(&texture, &name, kind, &suv, "0", None),
             // `generateStorageTextureLoad()`: no level argument.
             SampleMode::StorageLoad | SampleMode::StorageLoadLayer(_) => {
                 let snippet = match &mode {
@@ -3966,7 +3948,11 @@ impl NodeBuilder {
                         crate::nodes::code::ParamKind::Value(ty) => self.format(arg, *ty),
                         crate::nodes::code::ParamKind::Texture => self.code_texture(arg).0,
                         crate::nodes::code::ParamKind::Sampler => {
-                            format!("{}_sampler", self.code_texture(arg).0)
+                            let (name, _) = self.code_texture(arg);
+                            if let Node::Texture { texture, .. } = arg.node() {
+                                self.ensure_sampler(texture);
+                            }
+                            format!("{name}_sampler")
                         }
                     })
                     .collect();
@@ -5445,6 +5431,64 @@ mod tests {
         let mut material = MeshBasicNodeMaterial::new();
         material.fragment_node = Some(fragment);
         NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None))
+    }
+
+    #[test]
+    fn float32_bindings_and_program_keys_follow_the_device() {
+        use super::{BindingDesc, TextureKind};
+        use crate::nodes::tsl::{data_array_texture, int, texture_uv};
+        use crate::textures::{DataArrayTexture, MinFilter, Texture, TextureFilter};
+
+        let map = Texture::data_rgba32float(1, 1, &[1.; 4]);
+        let layers =
+            DataArrayTexture::with_format(vec![0; 16], 1, 1, 1, wgpu::TextureFormat::Rgba32Float);
+        layers.set_min_filter(MinFilter::Linear);
+        layers.set_mag_filter(TextureFilter::Linear);
+        for (tap, loaded, sampled) in [
+            (
+                texture_uv(&map, uv()),
+                TextureKind::FloatData2D,
+                TextureKind::Float2D,
+            ),
+            (
+                data_array_texture(&layers, uv(), int(0)),
+                TextureKind::Float2DArray,
+                TextureKind::Sampled2DArray,
+            ),
+        ] {
+            let mut material = MeshBasicNodeMaterial::new();
+            material.color_node = Some(tap);
+            let flow = setup(&material, &SetupContext::default(), None);
+            let build = |enabled| {
+                NodeBuilder::new()
+                    .with_float32_filterable(enabled)
+                    .build(&flow)
+            };
+            let fallback = build(false);
+            let linear = build(true);
+            assert_ne!(fallback.cache_key, linear.cache_key);
+            assert_eq!(fallback.cache_key, build(false).cache_key);
+            for (program, expected) in [(fallback, loaded), (linear, sampled)] {
+                let mut textures = Vec::new();
+                let mut samplers = Vec::new();
+                for binding in program.groups.iter().flatten() {
+                    match binding {
+                        BindingDesc::Texture { kind, .. } => textures.push(*kind),
+                        BindingDesc::Sampler { kind, .. } => samplers.push(*kind),
+                        _ => {}
+                    }
+                }
+                assert_eq!(textures, [expected]);
+                assert_eq!(
+                    samplers,
+                    if expected == sampled {
+                        vec![sampled]
+                    } else {
+                        vec![]
+                    }
+                );
+            }
+        }
     }
 
     #[test]

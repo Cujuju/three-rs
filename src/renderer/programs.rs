@@ -444,7 +444,7 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
             binding,
             visibility: visibility.stages(),
             ty: wgpu::BindingType::Sampler(match kind {
-                TextureKind::Depth2D => wgpu::SamplerBindingType::NonFiltering,
+                _ if kind.needs_non_filtering_sampler() => wgpu::SamplerBindingType::NonFiltering,
                 TextureKind::DepthCompare2D | TextureKind::DepthCube => {
                     wgpu::SamplerBindingType::Comparison
                 }

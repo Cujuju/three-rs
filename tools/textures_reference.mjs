@@ -9,6 +9,8 @@ globalThis.self = globalThis;
 globalThis.GPUShaderStage ??= { VERTEX: 1, FRAGMENT: 2, COMPUTE: 4 };
 
 const load = file => import( pathToFileURL( path.resolve( process.argv[ 2 ], file ) ) );
+const { getTextureType } = await load( 'src/nodes/core/NodeUtils.js' );
+const { Texture } = await load( 'src/textures/Texture.js' );
 const constants = await load( 'src/constants.js' );
 const { CanvasTexture } = await load( 'src/textures/CanvasTexture.js' );
 const { DataArrayTexture } = await load( 'src/textures/DataArrayTexture.js' );
@@ -61,6 +63,21 @@ const sample = ( filter, stage ) => {
 
 };
 
+// TextureNode.generate() formats the four-component fetch to getTextureType().
+const tap = ( texture, filterable, format, type ) => {
+
+	texture.format = format;
+	texture.type = type;
+	texture.magFilter = texture.minFilter = constants.LinearFilter;
+	builder.shaderStage = 'fragment';
+	builder.isAvailable = feature => feature !== 'float32Filterable' || filterable;
+	const layer = texture.isDataArrayTexture ? 'LAYER' : null;
+	const snippet = builder.generateTexture( texture, 'MAP', 'UV', layer, null );
+	const nodeType = getTextureType( texture );
+	return { nodeType, wgsl: builder.format( snippet, 'vec4', nodeType ) };
+
+};
+
 console.log( JSON.stringify( {
 	defaults: {
 		CanvasTexture: describe( new CanvasTexture( { width: 4, height: 2 } ) ),
@@ -73,5 +90,13 @@ console.log( JSON.stringify( {
 	wgsl: {
 		nearest: sample( constants.NearestFilter, 'fragment' ),
 		linear: sample( constants.LinearFilter, 'fragment' ),
+	},
+	taps: {
+		float: tap( new Texture(), false, constants.RedFormat, constants.FloatType ),
+		floatLinear: tap( new Texture(), true, constants.RedFormat, constants.FloatType ),
+		array: tap( new DataArrayTexture(), false, constants.RGFormat, constants.FloatType ),
+		arrayLinear: tap( new DataArrayTexture(), true, constants.RGFormat, constants.FloatType ),
+		rgb9e5: tap( new Texture(), false, constants.RGBFormat, constants.UnsignedInt5999Type ),
+		rg11b10: tap( new Texture(), false, constants.RGBFormat, constants.UnsignedInt101111Type ),
 	},
 } ) );
