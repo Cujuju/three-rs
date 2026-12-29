@@ -703,10 +703,11 @@ pub struct MeshBasicNodeMaterial {
     /// strength. `iridescence > 0` is `MeshPhysicalNodeMaterial.useIridescence`,
     /// the flag that turns on `evalIridescence` and the iridescent F0 in
     /// `computeMultiscattering`, so every material with the default 0
-    /// generates exactly the shader it did before. `iridescenceMap` is not
-    /// ported: `MaterialNode.IRIDESCENCE` has no map branch in three
-    /// (`docs/nodes.md` §95).
+    /// generates exactly the shader it did before.
     pub iridescence: f64,
+    /// `MeshPhysicalMaterial.iridescenceMap`. Available to explicit texture references.
+    /// Three's WebGPU physical shader reads only the scalar strength.
+    pub iridescence_map: Option<Texture>,
     /// `MeshPhysicalMaterial.iridescenceIOR` — the thin film's index of
     /// refraction.
     pub iridescence_ior: f64,
@@ -1147,6 +1148,7 @@ impl Default for MeshBasicNodeMaterial {
             iridescence: 0.0,
             iridescence_ior: 1.3,
             iridescence_thickness_range: [100.0, 400.0],
+            iridescence_map: None,
             iridescence_thickness_map: None,
             clearcoat_normal_map: None,
             clearcoat_normal_scale: crate::math::Vector2::new(1.0, 1.0),
@@ -1770,6 +1772,7 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.normal_map,
             &m.specular_color_map,
             &m.anisotropy_map,
+            &m.iridescence_map,
             &m.iridescence_thickness_map,
             &m.clearcoat_normal_map,
             &m.transmission_map,

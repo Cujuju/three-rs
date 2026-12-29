@@ -230,6 +230,15 @@ impl Dump {
             out["bump_scale"] = json!(m.bump_scale);
             out["bump_map"] = self.texture(m.bump_map.as_ref());
         }
+        if m.kind == MaterialKind::Physical {
+            out["dispersion"] = json!(m.dispersion);
+            out["sheen_color_map"] = self.texture(m.sheen_color_map.as_ref());
+            out["sheen_roughness_map"] = self.texture(m.sheen_roughness_map.as_ref());
+            out["specular_intensity_map"] = self.texture(m.specular_intensity_map.as_ref());
+            out["diffuse_roughness_map"] = self.texture(m.diffuse_roughness_map.as_ref());
+            out["iridescence_map"] = self.texture(m.iridescence_map.as_ref());
+            out["iridescence_thickness_map"] = self.texture(m.iridescence_thickness_map.as_ref());
+        }
         out
     }
 
@@ -892,4 +901,124 @@ fn textures_and_bump_maps_match_three_js() {
         one_node_per_mesh(&mut document);
         load_like_three(&asset.clone().glb(document));
     }
+}
+
+#[test]
+fn physical_extensions_dispersion_matches_three_js() {
+    let mut asset = Asset::default();
+    let position = asset.positions(&TRIANGLE);
+    let materials = [
+        json!({ "extensions": {
+            "KHR_materials_dispersion": { "dispersion": 0.65 },
+            "KHR_materials_transmission": { "transmissionFactor": 1.0 }
+        } }),
+        json!({ "extensions": { "KHR_materials_dispersion": {} } }),
+        json!({}),
+    ];
+    let meshes: Vec<_> = (0..materials.len())
+        .map(|material| {
+            json!({
+                "primitives": [{ "attributes": { "POSITION": position }, "material": material }]
+            })
+        })
+        .collect();
+    let mut document = json!({
+        "extensionsUsed": ["KHR_materials_dispersion", "KHR_materials_transmission"],
+        "extensionsRequired": ["KHR_materials_dispersion"],
+        "materials": materials, "meshes": meshes
+    });
+    one_node_per_mesh(&mut document);
+    let gltf = load_like_three(&asset.glb(document));
+    assert_eq!(gltf.materials[0].dispersion, Some(0.65));
+    assert_eq!(gltf.materials[1].dispersion, Some(0.0));
+    assert_eq!(gltf.materials[2].dispersion, None);
+}
+
+#[test]
+fn physical_extensions_maps_match_three_js() {
+    let mut asset = Asset::default();
+    let position = asset.positions(&TRIANGLE);
+    let png = asset.accessor(&PNG, UNSIGNED_BYTE, "SCALAR", PNG.len());
+    let uv = asset.floats(&[0.0, 0.0, 1.0, 0.0, 0.0, 1.0], "VEC2", 2);
+    // Distinct channels and transforms expose swapped maps on the same source image.
+    let mut document = json!({
+        "extensionsUsed": ["KHR_materials_sheen", "KHR_materials_specular",
+            "KHR_materials_iridescence", "KHR_materials_diffuse_roughness", "KHR_texture_transform"],
+        "images": [{ "bufferView": png, "mimeType": "image/png" }],
+        "textures": [{ "source": 0 }],
+        "materials": [{ "extensions": {
+            "KHR_materials_sheen": {
+                "sheenColorFactor": [0.2, 0.4, 0.6], "sheenRoughnessFactor": 0.7,
+                "sheenColorTexture": { "index": 0, "texCoord": 1 },
+                "sheenRoughnessTexture": { "index": 0 }
+            },
+            "KHR_materials_specular": { "specularTexture": { "index": 0, "texCoord": 2 } },
+            "KHR_materials_diffuse_roughness": {
+                "diffuseRoughnessFactor": 0.4,
+                "diffuseRoughnessTexture": { "index": 0, "extensions": {
+                    "KHR_texture_transform": { "texCoord": 3, "scale": [2.0, 3.0] }
+                } }
+            },
+            "KHR_materials_iridescence": {
+                "iridescenceFactor": 0.5,
+                "iridescenceTexture": { "index": 0, "texCoord": 1 },
+                "iridescenceThicknessTexture": { "index": 0, "extensions": {
+                    "KHR_texture_transform": { "scale": [0.5, 0.5] }
+                } }
+            }
+        } }],
+        "meshes": [{ "primitives": [{ "attributes": {
+            "POSITION": position, "TEXCOORD_0": uv, "TEXCOORD_1": uv,
+            "TEXCOORD_2": uv, "TEXCOORD_3": uv
+        }, "material": 0 }] }]
+    });
+    one_node_per_mesh(&mut document);
+    let gltf = load_like_three(&asset.clone().glb(document.clone()));
+    let node = gltf.nodes[0].borrow();
+    let material = node.payload.material().unwrap();
+    assert_physical_bindings(material);
+
+    // The loader must report an unsupported texture coordinate set before drawing.
+    document["materials"][0]["extensions"]["KHR_materials_specular"]["specularTexture"]
+        ["texCoord"] = json!(4);
+    assert!(matches!(
+        GltfLoader::parse(&asset.glb(document), Default::default()),
+        Err(three_rs::Error::Gltf(
+            three_rs::GltfError::UnsupportedTexCoord(4)
+        ))
+    ));
+}
+
+fn assert_physical_bindings(material: &MeshBasicNodeMaterial) {
+    use three_rs::lights::LightKind;
+    use three_rs::materials::phong::LightDesc;
+    use three_rs::materials::{setup, SetupContext};
+    use three_rs::nodes::node::TextureSource;
+    use three_rs::nodes::{BindingDesc, NodeBuilder};
+
+    let context = SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Directional,
+            spot: Default::default(),
+            shadow_map: None,
+        }],
+        ..SetupContext::default()
+    };
+    let program = NodeBuilder::new().build(&setup(material, &context, None));
+    for name in ["uv", "uv1", "uv2", "uv3"] {
+        assert!(program.attributes.iter().any(|a| a.name == name), "{name}");
+    }
+    let bound = |map: &Option<Texture>| {
+        let id = map.as_ref().unwrap().id();
+        program.groups.iter().flatten().any(|binding| {
+            matches!(binding, BindingDesc::Texture { source: TextureSource::Texture2D(texture), .. } if texture.id() == id)
+        })
+    };
+    assert!(bound(&material.sheen_color_map));
+    assert!(bound(&material.sheen_roughness_map));
+    assert!(bound(&material.specular_intensity_map));
+    assert!(bound(&material.diffuse_roughness_map));
+    assert!(bound(&material.iridescence_thickness_map));
+    assert!(!bound(&material.iridescence_map));
 }

@@ -2545,7 +2545,7 @@ reason three's extension calls `texture.clone()`.
 ### 25.5 `TEXCOORD_1`
 
 All four occlusion maps are `texCoord: 1`. `Texture` gained a `channel`
-(`Texture.channel` in three, 0 or 1 here — the assert names the limit), and
+(`Texture.channel` in three, now covering `uv` through `uv3`), and
 `tsl::texture()` resolves its default uv through it, which is
 `TextureNode.getDefaultUV()`'s `uv( this.value.channel )`. The attribute side is
 `tsl::uv1()`, an `attribute( 'uv1', vec2 )` through a varying, and it appears in
@@ -9758,8 +9758,9 @@ a sixth, the `USE_IRIDESCENCE` blend towards `iridescenceFresnel`.
 All six pieces are in `src/materials/physical.rs`. The glTF loader parses the
 extension into `GltfIridescence` (defaults 0, 1.3, `[ 100, 400 ]`) and sets
 `iridescence`, `iridescence_ior`, `iridescence_thickness_range` and
-`iridescence_thickness_map` on a physical material. It parses
-`iridescenceTexture` too, and nothing reads it, as in three.
+`iridescence_thickness_map` on a physical material. It also stores
+`iridescenceTexture` as `iridescence_map` for explicit material references.
+Three's built-in WebGPU shader uses the scalar strength alone.
 
 * The loop is `loop_options( "m", I32, 1, 2, "<=", … )`, so the header is
   three's `m <= 2`.
@@ -10095,7 +10096,6 @@ three reads it.
 
 ### 99.4 Not ported
 
-* **`iridescenceMap`.** Three's `WebGPURenderer` never samples it either.
 * **`envNode`** and a raw `envMap` on Standard and Physical, which take a PMREM.
 
 ## 100. `SpotLight.map`, `colorNode`, `IESSpotLight` and `ProjectorLight`

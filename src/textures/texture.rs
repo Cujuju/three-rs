@@ -134,7 +134,7 @@ pub struct TextureInner {
     /// [`Texture::set_matrix`] has overridden it.
     pub matrix: Matrix3,
     /// `Texture.channel` — which `uv` attribute `TextureNode.getDefaultUV()`
-    /// samples along: 0 is `uv`, 1 is `uv1`. `GLTFLoader` sets it from a
+    /// samples along: `uv`, `uv1`, `uv2` or `uv3`. `GLTFLoader` sets it from a
     /// texture reference's `texCoord`.
     pub channel: usize,
     /// `false` for `renderTarget.texture` — the renderer owns the GPU texture.
@@ -749,15 +749,20 @@ impl Texture {
         self.0.borrow().channel
     }
 
-    /// `texture.channel = n`. Only 0 and 1 have an accessor
-    /// ([`uv`](crate::nodes::tsl::uv) and [`uv1`](crate::nodes::tsl::uv1)), so
-    /// anything else is refused here rather than silently sampled along `uv`.
+    /// `texture.channel = n`. Panics for channels without a UV accessor.
     pub fn set_channel(&self, channel: usize) {
         assert!(
-            channel <= 1,
-            "three-rs: Texture.channel {channel} has no uv accessor (only uv and uv1 are ported)"
+            self.try_set_channel(channel),
+            "three-rs: Texture.channel {channel} has no uv accessor"
         );
+    }
+
+    pub(crate) fn try_set_channel(&self, channel: usize) -> bool {
+        if channel >= crate::nodes::tsl::UV_ACCESSORS.len() {
+            return false;
+        }
         self.0.borrow_mut().channel = channel;
+        true
     }
 
     /// `texture.colorSpace = SRGBColorSpace`. As with `CubeTexture`, the

@@ -326,6 +326,7 @@ pub(crate) fn material_textures(
         ("clearcoatNormalMap", &m.clearcoat_normal_map),
         ("specularColorMap", &m.specular_color_map),
         ("anisotropyMap", &m.anisotropy_map),
+        ("iridescenceMap", &m.iridescence_map),
         ("iridescenceThicknessMap", &m.iridescence_thickness_map),
         ("transmissionMap", &m.transmission_map),
         ("thicknessMap", &m.thickness_map),

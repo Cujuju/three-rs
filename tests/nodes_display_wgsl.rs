@@ -1918,6 +1918,10 @@ fn gltf_iridescence_lamp_matches_three() {
         ..SetupContext::default()
     };
     let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    // Three's WebGPU shader uses the thickness map but ignores the strength map.
+    material.iridescence_map = Some(three_rs::Texture::new(2, 2, Some(vec![0; 16])));
+    let mapped = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    assert_eq!(mapped.fragment_wgsl, program.fragment_wgsl);
     let three = fixture("webgpu_loader_gltf_iridescence_m14_lamp_iridescence.wgsl");
     for which in [
         Region::Function("evalIridescence"),

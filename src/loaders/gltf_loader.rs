@@ -33,7 +33,7 @@
 //! `coffeeMug.glb` is one.
 //!
 //! The PBR material extensions `KHR_materials_anisotropy`, `_clearcoat`,
-//! `_diffuse_roughness`, `_emissive_strength`, `_ior`, `_iridescence`,
+//! `_diffuse_roughness`, `_dispersion`, `_emissive_strength`, `_ior`, `_iridescence`,
 //! `_sheen`, `_specular`, `_transmission` and `_volume` are read into
 //! [`GltfMaterial`] and onto the built material, as three's
 //! `GLTFMaterials*Extension.extendMaterialParams` do. `KHR_texture_transform`
@@ -56,8 +56,7 @@
 //! that merely uses it loads without it, and unknown extensions on the root,
 //! scenes and nodes are stored in `user_data["gltfExtensions"]` as in three.
 //!
-//! Not ported: `KHR_materials_dispersion`, `EXT_texture_avif`, the sheen,
-//! iridescence, specular-intensity and diffuse-roughness maps.
+//! Not ported: `EXT_texture_avif`.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::hash_map::Entry;
@@ -265,6 +264,8 @@ pub struct GltfMaterial {
     pub ior: Option<f64>,
     /// `KHR_materials_specular.specularFactor` (default 1).
     pub specular_factor: Option<f64>,
+    /// `KHR_materials_specular.specularTexture`.
+    pub specular_texture: Option<GltfTextureRef>,
     /// `KHR_materials_specular.specularColorFactor` (default `[1,1,1]`).
     pub specular_color_factor: [f64; 3],
     /// `KHR_materials_specular.specularColorTexture`.
@@ -275,10 +276,18 @@ pub struct GltfMaterial {
     /// a `MeshPhysicalMaterial` for — and what sets `sheen = 1`, since glTF has
     /// no intensity of its own.
     pub sheen: Option<GltfSheen>,
+    /// `KHR_materials_sheen.sheenColorTexture`.
+    pub sheen_color_texture: Option<GltfTextureRef>,
+    /// `KHR_materials_sheen.sheenRoughnessTexture`.
+    pub sheen_roughness_texture: Option<GltfTextureRef>,
     /// `KHR_materials_diffuse_roughness.diffuseRoughnessFactor` (default 0).
     /// `Some` is the extension being present, which promotes the material to
     /// a `MeshPhysicalMaterial` even at a factor of 0.
     pub diffuse_roughness_factor: Option<f64>,
+    /// `KHR_materials_diffuse_roughness.diffuseRoughnessTexture`.
+    pub diffuse_roughness_texture: Option<GltfTextureRef>,
+    /// `KHR_materials_dispersion.dispersion`. An empty extension selects a physical material with zero dispersion.
+    pub dispersion: Option<f64>,
     /// `KHR_materials_emissive_strength.emissiveStrength` (default 1), which
     /// three assigns straight to `material.emissiveIntensity`.
     pub emissive_strength: Option<f64>,
@@ -299,10 +308,7 @@ pub struct GltfMaterial {
     /// `iridescenceThicknessRange` (`[ 100, 400 ]` unless the extension names
     /// them).
     pub iridescence: Option<GltfIridescence>,
-    /// `KHR_materials_iridescence.iridescenceTexture`. Parsed so the map's
-    /// presence is visible, but nothing reads it: three assigns it to
-    /// `material.iridescenceMap`, and `MaterialNode.IRIDESCENCE` has no map
-    /// branch.
+    /// `KHR_materials_iridescence.iridescenceTexture`, retained for explicit material references.
     pub iridescence_texture: Option<GltfTextureRef>,
     /// `KHR_materials_iridescence.iridescenceThicknessTexture`, a data map
     /// (G = thickness between the range's two ends).
@@ -2633,6 +2639,9 @@ impl GltfLoader {
                             .and_then(Value::as_f64)
                             .unwrap_or(1.0)
                     }),
+                specular_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/KHR_materials_specular/specularTexture"),
+                ),
                 specular_color_factor: material_def
                     .pointer("/extensions/KHR_materials_specular/specularColorFactor")
                     .and_then(Value::as_array)
@@ -2673,6 +2682,12 @@ impl GltfLoader {
                             .and_then(Value::as_f64)
                             .unwrap_or(0.0),
                     }),
+                sheen_color_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/KHR_materials_sheen/sheenColorTexture"),
+                ),
+                sheen_roughness_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/KHR_materials_sheen/sheenRoughnessTexture"),
+                ),
                 // `GLTFMaterialsDiffuseRoughnessExtension.extendMaterialParams`
                 diffuse_roughness_factor: material_def
                     .pointer("/extensions/KHR_materials_diffuse_roughness")
@@ -2682,6 +2697,12 @@ impl GltfLoader {
                             .and_then(Value::as_f64)
                             .unwrap_or(0.0)
                     }),
+                diffuse_roughness_texture: GltfTextureRef::parse(material_def.pointer(
+                    "/extensions/KHR_materials_diffuse_roughness/diffuseRoughnessTexture",
+                )),
+                dispersion: material_def
+                    .pointer("/extensions/KHR_materials_dispersion")
+                    .map(|ext| ext.get("dispersion").and_then(Value::as_f64).unwrap_or(0.0)),
                 // `GLTFMaterialsEmissiveStrength.extendMaterialParams`
                 emissive_strength: material_def
                     .pointer("/extensions/KHR_materials_emissive_strength/emissiveStrength")
@@ -3025,28 +3046,28 @@ impl GltfLoader {
             return Ok(None);
         };
 
-        if let Some(tex_coord) = map_def.tex_coord.filter(|&n| n > 0) {
-            texture = texture.clone_texture();
-            texture.set_channel(tex_coord);
-        }
-
         // `parser.extensions` holds only what `extensionsUsed` names.
         let transform = map_def
             .transform
             .as_ref()
             .filter(|_| self.uses_extension("KHR_texture_transform"));
+        // A transform overrides the channel. Clone even when it resets a nonzero texCoord.
+        let channel = map_def.tex_coord.unwrap_or_default();
+        let effective = transform.and_then(|t| t.tex_coord).unwrap_or(channel);
+        if channel > 0 || effective != channel {
+            texture = texture.clone_texture();
+            if !texture.try_set_channel(effective) {
+                return Err(GltfError::UnsupportedTexCoord(effective).into());
+            }
+        }
         if let Some(transform) = transform {
-            let no_op = transform.tex_coord.is_none_or(|n| n == texture.channel())
-                && transform.offset.is_none()
+            let no_op = transform.offset.is_none()
                 && transform.rotation.is_none()
                 && transform.scale.is_none();
 
             if !no_op {
                 texture = texture.clone_texture();
 
-                if let Some(tex_coord) = transform.tex_coord {
-                    texture.set_channel(tex_coord);
-                }
                 if let Some([x, y]) = transform.offset {
                     texture.set_offset(x, y);
                 }
@@ -3227,9 +3248,7 @@ impl GltfLoader {
         Ok(out)
     }
 
-    /// `GLTFParser.loadMaterial`, for the two material types this crate has:
-    /// `MeshStandardNodeMaterial`, or `MeshPhysicalNodeMaterial` when
-    /// `KHR_materials_ior` / `KHR_materials_specular` are on the material.
+    /// `GLTFParser.loadMaterial` selects a physical material when a physical extension is present.
     ///
     /// The variant clone that follows it — `vertexColors`, `flatShading` and the
     /// `normalScale.y` flip — is [`Self::final_material`]'s half.
@@ -3248,6 +3267,7 @@ impl GltfLoader {
             || material.specular_factor.is_some()
             || material.sheen.is_some()
             || material.diffuse_roughness_factor.is_some()
+            || material.dispersion.is_some()
             || material.anisotropy_strength.is_some()
             || material.iridescence.is_some()
             || material.clearcoat_factor.is_some()
@@ -3361,16 +3381,16 @@ impl GltfLoader {
         }
         let [sr, sg, sb] = material.specular_color_factor;
         out.specular_color = Color::new(sr, sg, sb);
-        if let Some(map_def) = &material.specular_color_texture {
-            out.specular_color_map =
-                self.assign_texture(cache, textures, images, map_def, ColorSpace::Srgb)?;
-        }
+        let mut assign = |reference: &Option<GltfTextureRef>, space| match reference {
+            Some(map) => self.assign_texture(cache, textures, images, map, space),
+            None => Ok(None),
+        };
+        out.specular_color_map = assign(&material.specular_color_texture, ColorSpace::Srgb)?;
+        out.specular_intensity_map = assign(&material.specular_texture, ColorSpace::NoColorSpace)?;
 
         // `GLTFMaterialsSheenExtension`. glTF has no sheen *intensity*, so the
         // extension's presence is `sheen = 1` and the factors are the colour
-        // and the roughness. `sheenColorTexture` / `sheenRoughnessTexture` are
-        // not ported — `SheenChair.glb` carries neither, and a map with no
-        // dump behind it would be a guess (`docs/nodes.md` §25).
+        // and the roughness.
         if let Some(sheen) = material.sheen {
             out.sheen = 1.0;
             let [r, g, b] = sheen.color_factor;
@@ -3378,9 +3398,22 @@ impl GltfLoader {
             out.sheen_roughness = sheen.roughness_factor;
         }
 
-        // `GLTFMaterialsDiffuseRoughnessExtension.extendMaterialParams`.
-        // `diffuseRoughnessTexture` is not ported: the parameter sweep carries
-        // no textures at all, and `diffuseRoughnessMap` has no dump behind it.
+        out.sheen_color_map = assign(&material.sheen_color_texture, ColorSpace::Srgb)?;
+        out.sheen_roughness_map =
+            assign(&material.sheen_roughness_texture, ColorSpace::NoColorSpace)?;
+        out.diffuse_roughness_map = assign(
+            &material.diffuse_roughness_texture,
+            ColorSpace::NoColorSpace,
+        )?;
+        out.iridescence_map = assign(&material.iridescence_texture, ColorSpace::NoColorSpace)?;
+        out.iridescence_thickness_map = assign(
+            &material.iridescence_thickness_texture,
+            ColorSpace::NoColorSpace,
+        )?;
+
+        if let Some(dispersion) = material.dispersion {
+            out.dispersion = dispersion;
+        }
         if let Some(factor) = material.diffuse_roughness_factor {
             out.diffuse_roughness = factor;
         }
@@ -3396,17 +3429,10 @@ impl GltfLoader {
                 self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
         }
 
-        // `GLTFMaterialsIridescenceExtension.extendMaterialParams`. The
-        // thickness map is a data map, so it stays linear; `iridescenceTexture`
-        // is not assigned (see `GltfMaterial::iridescence_texture`).
         if let Some(iridescence) = material.iridescence {
             out.iridescence = iridescence.factor;
             out.iridescence_ior = iridescence.ior;
             out.iridescence_thickness_range = iridescence.thickness_range;
-        }
-        if let Some(map_def) = &material.iridescence_thickness_texture {
-            out.iridescence_thickness_map =
-                self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
         }
 
         // `GLTFMaterialsClearcoat.extendMaterialParams`.
@@ -4455,6 +4481,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
     "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
     "KHR_materials_diffuse_roughness",
+    "KHR_materials_dispersion",
     "KHR_materials_emissive_strength",
     "KHR_materials_ior",
     "KHR_materials_iridescence",
@@ -4472,7 +4499,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
 /// Extensions registered as plugins by three.js `GLTFLoader` at `5f610f5` but
 /// not yet ported here: omitted from `user_data["gltfExtensions"]` to match
 /// three.js, while still refused when named in `extensionsRequired`.
-const UNPORTED_KNOWN_EXTENSIONS: &[&str] = &["EXT_texture_avif", "KHR_materials_dispersion"];
+const UNPORTED_KNOWN_EXTENSIONS: &[&str] = &["EXT_texture_avif"];
 
 /// `GLTFLoader.parse`'s `extensionsRequired` check, made fatal.
 ///

@@ -84,8 +84,8 @@ too because it exercises two skins and a split mesh.
    `EXT_mesh_gpu_instancing` makes `InstancedMesh`es. `tests/gltf_meshes.rs`
    compares the scenes with three's own, live.
 5. **Pivots** (#98) restore `Object3D.pivot` from a container's `extras.pivot`.
-   `EXT_texture_avif`, `KHR_materials_dispersion` and the remaining physical
-   maps are still missing.
+   Physical maps and dispersion (#97) match the live loader in
+   `tests/gltf_meshes.rs`. `EXT_texture_avif` remains open (#96).
 6. **meshopt** (`EXT_meshopt_compression`, issue #173, and
    `KHR_meshopt_compression`, whose v1 vertex codec and `COLOR` filter are
    ported from meshoptimizer 1.1): a compressed bufferView

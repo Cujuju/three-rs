@@ -278,6 +278,8 @@ pub enum GltfError {
     UnsupportedLightType(String),
     /// A `primitive.mode` that is not one of glTF's seven, as JSON.
     UnsupportedPrimitiveMode(String),
+    /// A texture coordinate set without a corresponding UV accessor.
+    UnsupportedTexCoord(usize),
     /// A cycle in `nodes[*].children`.
     CyclicNodeHierarchy {
         /// A node index on the cycle.
@@ -415,6 +417,9 @@ impl fmt::Display for GltfError {
             }
             Self::UnsupportedAccessorType(name) => write!(f, "unsupported accessor type {name}"),
             Self::UnsupportedLightType(name) => write!(f, "unexpected light type: {name}"),
+            Self::UnsupportedTexCoord(channel) => {
+                write!(f, "unsupported texture coordinate set {channel}")
+            }
             Self::UnsupportedPrimitiveMode(mode) => write!(f, "primitive mode unsupported: {mode}"),
             Self::CyclicNodeHierarchy { node } => {
                 write!(f, "cyclic node hierarchy at node {node}")
