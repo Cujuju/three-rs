@@ -1976,3 +1976,37 @@ fn compile_object_refreshes_a_manual_local_matrix_after_parent_motion() {
     parent.borrow_mut().position.x = 100.0;
     renderer.compile_object(&mesh, &mut camera, &scene, |_, _| panic!("off screen"));
 }
+
+#[test]
+fn compile_object_preserves_an_opted_out_material_in_node_updates() {
+    use three_rs::nodes::tsl::{on_before_object_update, vec4};
+    let _gpu = gpu();
+    let mut renderer = new_renderer(false, 32.0);
+    let (mut scene, mut camera) = plane_scene(0);
+    let mesh = scene.children()[0].clone();
+    scene.remove(&mesh);
+    scene.override_material = Some(MeshBasicNodeMaterial::new());
+    let updates = Rc::new(RefCell::new(Vec::new()));
+    let observed = updates.clone();
+    let uuid = {
+        let mut object = mesh.borrow_mut();
+        let source = object.mesh_mut().unwrap().material.as_mut().unwrap();
+        source.allow_override = false;
+        source.fragment_node = Some(vec4(0.0, 1.0, 0.0, 1.0).bypass(on_before_object_update(
+            move |renderer| {
+                let material = renderer.node_frame().material().unwrap();
+                observed
+                    .borrow_mut()
+                    .push(material.object.uuid().to_owned());
+            },
+        )));
+        source.object.uuid().to_owned()
+    };
+    renderer.compile_object(&mesh, &mut camera, &scene, |_, _| {});
+    assert_eq!(updates.borrow().as_slice(), std::slice::from_ref(&uuid));
+    scene.add(&mesh);
+    renderer.render(&scene, &mut camera);
+    assert_eq!(*updates.borrow(), [uuid.clone(), uuid]);
+    assert_eq!(renderer.info().build.programs_compiled, 0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+}

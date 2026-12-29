@@ -697,3 +697,25 @@ fn dropped_lights_leave_no_programs() {
     }
     assert_eq!(held[FRAMES - 1], held[WARM_UP], "{held:?}");
 }
+
+#[test]
+fn nested_shadow_keeps_the_opted_out_casters_main_camera() {
+    let _gpu = gpu();
+    let mut stage = Stage::new(colored(shadow(&directional(1.0), None)));
+    // Upload the caster before the receiver triggers its nested light pass.
+    stage.receiver.borrow_mut().render_order = 1.0;
+    let at = {
+        let mut caster = stage.caster.borrow_mut();
+        caster
+            .mesh_mut()
+            .unwrap()
+            .material
+            .as_mut()
+            .unwrap()
+            .allow_override = false;
+        (caster.position.x, caster.position.y)
+    };
+    stage.render();
+    let red = stage.at(at);
+    assert!(red <= SHADOW_MAX, "expected the black caster, got {red}");
+}

@@ -138,7 +138,7 @@ fn unsupported_and_malformed_input_is_loud() {
         ("normalScale", json!([1])),
         ("map", json!("cube")),
         ("side", json!(3)),
-        ("toneMapped", json!(false)),
+        ("toneMapped", json!("false")),
         ("iridescenceMap", json!("missing")),
         ("custom", json!(1)),
         ("roughness", json!("1")),

@@ -601,6 +601,8 @@ impl MaterialKey {
 const VARIANT_SHADOW_FRONT: u64 = 1;
 const VARIANT_SHADOW_BACK: u64 = 8;
 const VARIANT_SHADOW_DOUBLE: u64 = 9;
+/// A nested light pass must not overwrite the main draw's camera uniforms.
+const VARIANT_SHADOW_SOURCE: u64 = 11;
 
 fn shadow_variant(side: Side) -> u64 {
     match side {
@@ -637,13 +639,21 @@ struct SceneDraw<'a> {
     first: bool,
 }
 
+/// Sprite anchor used by both the scene and shadow draws.
+fn object_center(object: &crate::core::Object3D) -> Vector2 {
+    object
+        .payload
+        .sprite()
+        .map_or(Vector2::new(0.5, 0.5), |sprite| sprite.center)
+}
+
 /// The material `scene` draws an object with, whose own is `source`:
 /// `scene.overrideMaterial`, with `source`'s values copied on, or `source`.
 fn scene_material<'a>(
     scene: &Scene,
     source: &'a MeshBasicNodeMaterial,
 ) -> Cow<'a, MeshBasicNodeMaterial> {
-    match &scene.override_material {
+    match scene.override_for(source) {
         Some(material) => Cow::Owned(material.overriding(source)),
         None => Cow::Borrowed(source),
     }
@@ -652,7 +662,7 @@ fn scene_material<'a>(
 /// [`scene_material`]'s key. The copied map and node change the program, so an
 /// override has one per source material.
 fn scene_material_key(scene: &Scene, source: &MeshBasicNodeMaterial) -> MaterialKey {
-    match &scene.override_material {
+    match scene.override_for(source) {
         Some(material) => MaterialKey {
             source: Some((source.id.get(), source.version)),
             ..MaterialKey::of(material).variant(hash_of(&(VARIANT_OVERRIDE, source.id.get())))
@@ -1298,6 +1308,8 @@ struct Draw {
     /// `WebGPUBackend.draw()`'s `setStencilReference( material.stencilRef )`,
     /// set when the material writes the stencil.
     stencil_ref: Option<u32>,
+    /// Dynamic pass state, independent of the cached blend factors.
+    blend_constant: Option<wgpu::Color>,
 }
 
 /// One sub-camera of an `ArrayCamera` draw: `pass.setViewport( floor( vp *
@@ -3222,7 +3234,10 @@ impl Renderer {
                 // material it draws with decides; three.js passes the object's own.
                 let wireframe = match &self.outline_selection {
                     Some(selection) => selection.material_for(&object),
-                    None => scene.override_material.as_ref().or(item.material(&object)),
+                    None => {
+                        let source = item.material(&object).unwrap_or(&self.default_material);
+                        Some(scene.override_for(source).unwrap_or(source))
+                    }
                 }
                 .is_some_and(|material| material.wireframe);
                 if let Some(batched) = object.payload.batched_mesh_mut() {
@@ -3265,7 +3280,7 @@ impl Renderer {
                     },
                     None => (
                         scene_material(scene, source),
-                        scene.override_material.is_none(),
+                        scene.override_for(source).is_none(),
                     ),
                 };
                 // The double pass turns the source's side, which no other
@@ -3354,7 +3369,7 @@ impl Renderer {
                 .clone();
 
             // `_renderObjects()`: `scene.overrideMaterial` replaces the object's
-            // own material for every object in the list.
+            // own material when it allows overrides.
             // `new Mesh( geometry )` with no material gets
             // `new MeshBasicMaterial()`, which under `WebGPURenderer` is a
             // `MeshBasicNodeMaterial`: white, opaque, front side, depth on.
@@ -3439,7 +3454,10 @@ impl Renderer {
                 0 => key.variant(side_variant),
                 variant => key.variant(hash_of(&(variant, side_variant))),
             };
-            let mut material = material.into_owned();
+            let mut material = match material {
+                Cow::Borrowed(source) => source.snapshot(),
+                Cow::Owned(material) => material,
+            };
             if let Some(side) = side {
                 material.side = side;
             }
@@ -3485,7 +3503,7 @@ impl Renderer {
             let renderable = Renderable {
                 object: Some(item.node.clone()),
                 geometry: geometry.clone(),
-                material: material.clone(),
+                material,
                 // No variant: `SetupContext` is the render object's *dynamic*
                 // cache key and the environment is one of its fields, so a
                 // material drawn both with and without one — the same
@@ -3595,10 +3613,7 @@ impl Renderer {
                 instance_color,
                 instance_count,
                 deformation,
-                object_center: object
-                    .payload
-                    .sprite()
-                    .map_or(Vector2::new(0.5, 0.5), |sprite| sprite.center),
+                object_center: object_center(&object),
                 primitive,
                 sub_draws,
                 texture_overrides: Vec::new(),
@@ -4025,13 +4040,15 @@ impl Renderer {
             if mode == PassMode::Draw {
                 let mut object = item.node.borrow_mut();
                 if object.cast_shadow || (vsm && object.receive_shadow) {
+                    let wireframe = item
+                        .material(&object)
+                        .is_some_and(|m| !m.allow_override && m.wireframe);
                     if let Some(batched) = object.payload.batched_mesh_mut() {
-                        // The shadow material is never `wireframe`.
                         batched.on_before_render_array(
                             &item.matrix_world,
                             batch_camera,
                             &[],
-                            false,
+                            wireframe,
                         );
                     }
                 }
@@ -4052,9 +4069,18 @@ impl Renderer {
                 .clone();
             let original = item.material(&object);
             let source = original.unwrap_or(&self.default_material);
-            // The shadow material is never `wireframe`, so neither is the
-            // draw.
-            let primitive = Primitive::of(&object, &geometry, false);
+            // ShadowNode sets a scene override, subject to Material.allowOverride.
+            let (shadow_material, shadow_key) = if source.allow_override {
+                let material = materials::shadow_material_for(source, shadow_type);
+                let key = MaterialKey::of(source).variant(shadow_variant(material.side));
+                (material, key)
+            } else {
+                (
+                    source.snapshot(),
+                    MaterialKey::of(source).variant(VARIANT_SHADOW_SOURCE),
+                )
+            };
+            let primitive = Primitive::of(&object, &geometry, shadow_material.wireframe);
             let instance_matrix = object
                 .instance_matrix()
                 .map(InstancedBufferAttribute::snapshot);
@@ -4069,8 +4095,6 @@ impl Renderer {
             let (morph, skin, deformation) =
                 deformation_draw_data(&object, &geometry, &mut self.node_frame, mode, false);
             let (batch, sub_draws) = batch_draw_data(&object, mode);
-            let shadow_material = materials::shadow_material_for(source, shadow_type);
-            let shadow_key = MaterialKey::of(source).variant(shadow_variant(shadow_material.side));
             items.push(Renderable {
                 object: Some(item.node.clone()),
                 geometry: geometry.clone(),
@@ -4108,18 +4132,19 @@ impl Renderer {
                     morph,
                     skin,
                     batch,
-                    // A fat line does not cast a shadow: three's shadow
-                    // material takes the plain MVP path, which the quad
-                    // geometry is not in.
-                    sprite: false,
-                    points: false,
+                    sprite: !source.allow_override && object.payload.is_sprite(),
+                    points: !source.allow_override && object.is_points(),
                     // A shadow pass renders into a depth-only target; MRT
                     // is a colour-attachment feature and three.js's
                     // `renderer._mrt` is null for it either way.
                     mrt: None,
-                    // `shadow_material()` leaves `vertexColors` false, so
-                    // the shadow program never reads the attribute.
-                    vertex_color_size: 0,
+                    vertex_color_size: if source.allow_override {
+                        0
+                    } else {
+                        geometry
+                            .get_attribute("color")
+                            .map_or(0, |attribute| attribute.item_size)
+                    },
                     // `builder.isFlatShading()`, for a position node that
                     // reads the normal.
                     geometry_missing_normal: !geometry.has_attribute("normal"),
@@ -4138,7 +4163,7 @@ impl Renderer {
                 instance_color,
                 instance_count,
                 deformation,
-                object_center: Vector2::new(0.5, 0.5),
+                object_center: object_center(&object),
                 primitive,
                 sub_draws,
                 texture_overrides: Vec::new(),
@@ -4580,7 +4605,7 @@ impl Renderer {
     /// pass.
     fn draw_quad_mesh(&mut self, quad: &QuadMesh) {
         let key = MaterialKey::of(&quad.material).variant(VARIANT_QUAD);
-        let mut material = quad.material.clone();
+        let mut material = quad.material.snapshot();
         material.vertex_node = Some(materials::quad_vertex_node());
 
         let items = [Renderable {
@@ -4844,7 +4869,7 @@ impl Renderer {
             && node.update_after.is_empty());
         let subject = has_updates.then(|| {
             // The item holds a copy; the callback sees the source's id.
-            let mut material = item.material.clone();
+            let mut material = item.material.snapshot();
             material.id = materials::MaterialId::of(item.key.id);
             Rc::new(crate::nodes::frame::FrameSubject {
                 object: item.object.clone(),
@@ -5350,6 +5375,17 @@ impl Renderer {
                 wireframe: item.primitive.wireframe,
                 stencil_ref: (stencil && item.material.stencil_write)
                     .then_some(item.material.stencil_ref),
+                blend_constant: (item.material.blending == materials::Blending::Custom).then(
+                    || {
+                        let color = item.material.blend_color;
+                        wgpu::Color {
+                            r: color.r,
+                            g: color.g,
+                            b: color.b,
+                            a: item.material.blend_alpha,
+                        }
+                    },
+                ),
             });
 
             // `nodes.updateAfter( renderObject )`, once the draw is made. The
@@ -5601,6 +5637,9 @@ impl Renderer {
             );
             if let Some(reference) = draw.stencil_ref {
                 pass.set_stencil_reference(reference);
+            }
+            if let Some(color) = draw.blend_constant {
+                pass.set_blend_constant(color);
             }
             for (index, group) in draw.bind_groups.iter().enumerate() {
                 pass.set_bind_group(index as u32, group, &[]);

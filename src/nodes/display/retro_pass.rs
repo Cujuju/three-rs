@@ -512,14 +512,14 @@ impl RenderObjectFunction for RetroFunction {
         };
         if let Some(material) = &scene.override_material {
             collect(material);
-        } else {
-            scene.node.traverse(&mut |object| {
-                let object = object.borrow();
-                let own = object.material().into_iter();
-                own.chain(object.payload.material_array())
-                    .for_each(&mut collect);
-            });
         }
+        scene.node.traverse(&mut |object| {
+            let object = object.borrow();
+            let own = object.material().into_iter();
+            own.chain(object.payload.material_array())
+                .filter(|material| scene.override_for(material).is_none())
+                .for_each(&mut collect);
+        });
         for handle in &handles {
             self.convert_environment(renderer, handle);
         }
@@ -527,7 +527,7 @@ impl RenderObjectFunction for RetroFunction {
 
     fn material(&self, draw: &RenderObjectSource<'_>) -> MeshBasicNodeMaterial {
         let source = draw.material;
-        let mut material = source.clone();
+        let mut material = source.snapshot();
         let basic = match source.kind {
             MaterialKind::Basic => true,
             MaterialKind::Phong

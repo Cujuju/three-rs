@@ -376,11 +376,18 @@ each reads. A Basic material's normal and bump maps and `normal_node` are
 ignored there, because three's `MeshBasicNodeMaterial.setupNormal()` returns
 the geometry normal.
 
-Not fields, so nothing to be loud about: three.js properties the struct does
-not have at all — `clippingPlanes` (`WebGLRenderer`-only in three; planes
-come from a `ClippingGroup`), `dithering`. (`wireframe` and the scalar `alpha_test` are fields and are
-honoured; `alpha_test_node` is the node form of the latter.)
-Setting one is a compile error, which is louder than a log line. A field
+`MeshBasicNodeMaterial::to_material_json()` exports the shared r187
+`Material` fields. It omits subclass properties, textures and node graphs.
+`dithering` defaults to false and survives loading, cloning and export.
+Only three.js' WebGL renderer reads the flag for shading. The scene optimizer
+keeps materials with different `dithering` or `tone_mapped` flags separate.
+Use `allow_override = false` to keep a material when the scene sets an
+override. Custom blending takes its constant from `blend_color` (linear RGB)
+and `blend_alpha`. Material `clip_intersection`, `clip_shadows` and
+`tone_mapped` are serialized without changing WebGPU shading.
+Use a `ClippingGroup` for WebGPU clipping. Material `clippingPlanes` is WebGL-only.
+
+A field
 three's own class for that kind lacks — `clearcoat` on a Standard material,
 `shininess` on a Physical one — is ignored by three too and is not listed.
 `scene.environment` is not applied to Phong or Lambert either, which is

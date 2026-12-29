@@ -1,7 +1,10 @@
 //! Ports of `three.js/src/materials/nodes` — under `WebGPURenderer` every
 //! material is a `NodeMaterial`, so this is the only material path.
 
+mod base;
+pub use base::MaterialObject;
 pub(crate) mod blending;
+pub(crate) mod constants;
 pub(crate) mod dfg_lut;
 pub mod environment;
 pub(crate) mod fields;
@@ -387,6 +390,24 @@ pub struct MeshBasicNodeMaterial {
     /// `Material.id`. Read-only in spirit; see [`MaterialId`] for why a clone
     /// gets a new one.
     pub id: MaterialId,
+    /// Serialized identity and event listeners, fresh on clone.
+    pub object: MaterialObject,
+    /// r187 only applies dithering in WebGL. WebGPU preserves the flag.
+    pub dithering: bool,
+    /// Linear RGB blend constant for custom blending.
+    pub blend_color: Color,
+    /// Alpha blend constant for custom blending.
+    pub blend_alpha: f64,
+    /// WebGL clipping intersection flag for serialization.
+    pub clip_intersection: bool,
+    /// WebGL shadow clipping flag for serialization.
+    pub clip_shadows: bool,
+    /// Allow the scene override material to replace this material.
+    pub allow_override: bool,
+    /// Tone mapping preference for serialization.
+    pub tone_mapped: bool,
+    /// Application data included in Material JSON when nonempty.
+    pub user_data: std::rc::Rc<serde_json::Value>,
     /// `Material.version` — "starts at 0 and counts how many times
     /// `needsUpdate` is set to true". Part of the program cache key.
     pub version: u32,
@@ -1103,6 +1124,15 @@ impl Default for MeshBasicNodeMaterial {
     fn default() -> Self {
         Self {
             id: MaterialId::next(),
+            object: MaterialObject::default(),
+            dithering: false,
+            blend_color: Color::new(0.0, 0.0, 0.0),
+            blend_alpha: 0.0,
+            clip_intersection: false,
+            clip_shadows: false,
+            allow_override: true,
+            tone_mapped: true,
+            user_data: std::rc::Rc::new(serde_json::json!({})),
             version: 0,
             kind: MaterialKind::Basic,
             color: Color::new(1.0, 1.0, 1.0),
@@ -1272,13 +1302,10 @@ impl Default for MeshBasicNodeMaterial {
 }
 
 impl MeshBasicNodeMaterial {
-    /// `material.dispose()` — drops this material, and nothing more. A
-    /// material is a value here and the renderer only sees per-frame clones,
-    /// so there is no count to read: what the renderer built for it ages out
-    /// once no render has drawn it for a few renders (`docs/scene-graph.md`,
-    /// "Identity and eviction"). Dropping the material does the same; this
-    /// exists so three.js code ports line for line.
-    pub fn dispose(self) {}
+    /// Dispatch `dispose` before dropping the value. Renderer caches age out independently.
+    pub fn dispose(self) {
+        self.object.dispatch_dispose();
+    }
 
     /// `new MeshBasicMaterial()` — a white, opaque [`Basic`](MaterialKind::Basic)
     /// material. Equivalent to [`Default::default`].
@@ -1415,7 +1442,7 @@ impl MeshBasicNodeMaterial {
     /// `source`: `Renderer.renderObject()` copies onto it what decides the
     /// object's silhouette and blending.
     pub(crate) fn overriding(&self, source: &MeshBasicNodeMaterial) -> MeshBasicNodeMaterial {
-        let mut material = self.clone();
+        let mut material = self.snapshot();
         if source.position_node.is_some() {
             material.position_node = source.position_node.clone();
         }
