@@ -709,6 +709,9 @@ pub(crate) struct BuildContext {
     /// branches on. The renderer keys the program on it through
     /// `SetupContext::orthographic`.
     pub(crate) orthographic_camera: bool,
+    /// The renderer's encoding applies to depth reads even on a colour-only quad.
+    pub(crate) logarithmic_depth_buffer: bool,
+    pub(crate) depth_buffer: bool,
     /// `setupPositionView`: `NodeMaterial.setupPositionView()`'s result, which
     /// `SpriteNodeMaterial` and `PointsNodeMaterial` override. `None` is the
     /// base class' `modelViewMatrix.mul( positionLocal ).xyz`.
@@ -766,6 +769,8 @@ impl Default for BuildContext {
             material_side: crate::materials::Side::Front,
             has_tangent: false,
             orthographic_camera: false,
+            logarithmic_depth_buffer: false,
+            depth_buffer: true,
             setup_position_view: None,
             setup_clearcoat_normal: None,
             material_metalness: None,
@@ -883,6 +888,17 @@ fn take_context_node_name() -> Option<&'static str> {
 #[doc(hidden)]
 pub fn with_alpha_to_coverage_samples<R>(on: bool, f: impl FnOnce() -> R) -> R {
     let _guard = push_context(|cx| cx.alpha_to_coverage_samples = on);
+    f()
+}
+
+/// Build a material with the renderer's depth encoding and the target's
+/// attachment state. The shader dump tests also use this without a device.
+#[doc(hidden)]
+pub fn with_depth_buffer<R>(logarithmic: bool, attached: bool, f: impl FnOnce() -> R) -> R {
+    let _guard = push_context(|cx| {
+        cx.logarithmic_depth_buffer = logarithmic;
+        cx.depth_buffer = attached;
+    });
     f()
 }
 
@@ -5255,6 +5271,9 @@ impl NodeBuilder {
                     for (index, ty) in types.iter().enumerate() {
                         let ty = wgsl::type_name(*ty);
                         out.push_str(&format!("\t@location( {index} ) m{index} : {ty},\n"));
+                    }
+                    if depth {
+                        out.push_str("\t@builtin( frag_depth ) depth : f32,\n");
                     }
                     out.push_str("\t\n};\nvar<private> output : OutputType;\n\n");
                 }

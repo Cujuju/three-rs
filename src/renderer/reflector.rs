@@ -34,11 +34,15 @@ impl Renderer {
         camera: &dyn RenderCamera,
         items: &mut [Renderable],
     ) {
-        // The program the pass will look up, so the lookup here is the same
-        // cache entry: its output width is the scene pass's colour format's.
-        let output_components = self.scene_pass_color_format().components();
-        // ... and its sample count, `builder.renderer.currentSamples`.
-        let sample_count = self.current_samples().max(1);
+        // The same colour, depth and sample count as the scene draw.
+        let format = match &self.render_target {
+            Some(target) => self.render_target_pass_format(target),
+            None if self.needs_frame_buffer_target() => {
+                let target = self.frame_buffer_target();
+                self.render_target_pass_format(&target)
+            }
+            None => self.canvas_pass_format(true),
+        };
 
         // `nodeUpdateBeforeMap.renderId !== this.renderId`: once per render.
         let mut updated: HashSet<usize> = HashSet::new();
@@ -49,13 +53,8 @@ impl Renderer {
             };
 
             let owner = object.downgrade();
-            let program = self.node_builder_state(
-                item,
-                output_components,
-                sample_count,
-                super::PassMode::Draw,
-                Some(&owner),
-            );
+            let program =
+                self.node_builder_state(item, &format, super::PassMode::Draw, Some(&owner));
             let mut reflectors: Vec<Reflector> = Vec::new();
             for desc in program.groups.iter().flatten() {
                 if let BindingDesc::Texture {
@@ -99,18 +98,6 @@ impl Renderer {
                 .iter()
                 .map(|reflector| (reflector.default_texture_id(), reflector.value()))
                 .collect();
-        }
-    }
-
-    /// The colour format the next scene pass draws into: the bound target's,
-    /// the internal framebuffer target's, or the canvas'.
-    fn scene_pass_color_format(&mut self) -> wgpu::TextureFormat {
-        match &self.render_target {
-            Some(render_target) => render_target.texture().format(),
-            None if self.needs_frame_buffer_target() => {
-                self.frame_buffer_target().texture().format()
-            }
-            None => super::CANVAS_FORMAT,
         }
     }
 

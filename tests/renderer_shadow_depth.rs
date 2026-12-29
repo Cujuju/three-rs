@@ -104,7 +104,15 @@ struct Stage {
 
 impl Stage {
     fn new(light: Light, shadow_type: ShadowMapType) -> Self {
-        let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+        Self::with_parameters(light, shadow_type, RendererParameters::default())
+    }
+
+    fn with_parameters(
+        light: Light,
+        shadow_type: ShadowMapType,
+        parameters: RendererParameters,
+    ) -> Self {
+        let mut renderer = Renderer::new(parameters).unwrap();
         renderer.set_pixel_ratio(1.0);
         renderer.set_size(SIZE as f64, SIZE as f64);
         renderer.shadow_map_enabled = true;
@@ -183,6 +191,24 @@ fn assert_shadowed(value: u8, label: &str) {
 #[track_caller]
 fn assert_lit(value: u8, label: &str) {
     assert!(value >= LIT_MIN, "{label}: expected lit, got {value}");
+}
+
+/// The receiver is about 6 units from the light, between log depth 0.6
+/// and 0.7 but beyond perspective depth 0.9 with these clip planes.
+#[test]
+fn shadow_comparisons_follow_the_light_depth_encoding() {
+    let _gpu = gpu();
+    let mut parameters = RendererParameters::default();
+    parameters.logarithmic_depth_buffer = true;
+    const BEHIND_RECEIVER: f64 = 0.8;
+    for light in Light::ALL {
+        let mut stage = Stage::with_parameters(light, ShadowMapType::Pcf, parameters);
+        stage.add_caster(-SHADOW_X, with_depth(None));
+        stage.add_caster(SHADOW_X, with_depth(Some(float(BEHIND_RECEIVER))));
+        let [plain, behind] = stage.render_at([-SHADOW_X, SHADOW_X]);
+        assert_shadowed(plain, &format!("{light:?} caster"));
+        assert_lit(behind, &format!("{light:?} behind the receiver"));
+    }
 }
 
 /// A `depth_node` replaces the caster's depth in every light's shadow map and

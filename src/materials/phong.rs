@@ -108,6 +108,9 @@ pub(crate) fn brdf_blinn_phong(light_direction: NodeRef) -> NodeRef {
 pub enum ShadowMap {
     /// A planar depth map through `PCFShadowFilter` — the default type.
     Planar(DepthTexture),
+    /// A perspective shadow camera writing logarithmic depth. The filter
+    /// still receives the same planar map, with the compare depth converted.
+    Logarithmic(Box<ShadowMap>),
     /// A cube depth map through `PointShadowFilter` — the default type.
     Cube(CubeDepthTexture),
     /// Any map through any filter: `BasicShadowMap`, `VSMShadowMap` (whose
@@ -146,6 +149,7 @@ impl std::hash::Hash for ShadowMap {
         std::mem::discriminant(self).hash(state);
         match self {
             ShadowMap::Planar(texture) => texture.id().hash(state),
+            ShadowMap::Logarithmic(map) => map.hash(state),
             ShadowMap::Cube(texture) => texture.id().hash(state),
             ShadowMap::Filtered { map, filter } => {
                 map.hash(state);
@@ -198,27 +202,33 @@ pub(crate) fn shadow_node(
         None => position_world(),
     };
     out.push(shadow_position_world().assign(position));
+    let (map, logarithmic) = match map {
+        ShadowMap::Logarithmic(map) => (&**map, true),
+        _ => (map, false),
+    };
+    let (map, color) = match map {
+        ShadowMap::Transmitted { map, color } => (&**map, Some(color)),
+        _ => (map, None),
+    };
     match map {
-        ShadowMap::Planar(map) => shadow_factor(index, map),
+        ShadowMap::Planar(map) => shadow_factor(
+            index,
+            &ShadowFilterMap::Depth(map.clone()),
+            &ShadowFilter::Pcf,
+            color,
+            logarithmic,
+        ),
         ShadowMap::Cube(map) => point_shadow(index, map),
         ShadowMap::Filtered {
             map: ShadowFilterMap::Cube(map),
             filter,
         } => point_shadow_filtered(index, map, filter),
-        ShadowMap::Filtered { map, filter } => shadow_factor_filtered(index, map, filter),
-        ShadowMap::Transmitted { map, color } => match &**map {
-            ShadowMap::Planar(depth) => shadow_factor_transmitted(
-                index,
-                &ShadowFilterMap::Depth(depth.clone()),
-                &ShadowFilter::Pcf,
-                Some(color),
-            ),
-            ShadowMap::Filtered { map, filter } if !matches!(map, ShadowFilterMap::Cube(_)) => {
-                shadow_factor_transmitted(index, map, filter, Some(color))
-            }
-            _ => unreachable!("three-rs: only a planar shadow map carries a colour target"),
-        },
-        ShadowMap::Node(_) => unreachable!("three-rs: returned above"),
+        ShadowMap::Filtered { map, filter } => {
+            shadow_factor(index, map, filter, color, logarithmic)
+        }
+        ShadowMap::Node(_) | ShadowMap::Logarithmic(_) | ShadowMap::Transmitted { .. } => {
+            unreachable!("three-rs: shadow wrappers resolved above")
+        }
         ShadowMap::Context { .. } => {
             unreachable!("three-rs: `setup_light` unwraps the shadow context")
         }
@@ -323,24 +333,8 @@ pub(crate) fn setup_light_into(
 /// `shadowPositionWorld` must already have been assigned — that is
 /// `ShadowBaseNode.setupShadowPosition()`, which the caller pushes because it is
 /// a statement rather than an expression.
-pub(crate) fn shadow_factor(index: usize, map: &DepthTexture) -> NodeRef {
-    shadow_factor_filtered(
-        index,
-        &ShadowFilterMap::Depth(map.clone()),
-        &ShadowFilter::Pcf,
-    )
-}
-
-/// [`shadow_factor`] through a given filter and the texture it reads.
-pub(crate) fn shadow_factor_filtered(
-    index: usize,
-    map: &ShadowFilterMap,
-    filter: &ShadowFilter,
-) -> NodeRef {
-    shadow_factor_transmitted(index, map, filter, None)
-}
-
-/// [`shadow_factor_filtered`], and with `color` — the shadow pass's colour
+///
+/// With `color` — the shadow pass's colour
 /// target under `renderer.shadowMap.transmitted` — tinted by what the casters
 /// wrote there:
 ///
@@ -358,11 +352,12 @@ pub(crate) fn shadow_factor_filtered(
 /// (`vec4( lightColor, 1 ) * shadow`, and `( vec4( directDiffuse, 1 ) + … ).xyz`
 /// in the dump). The port takes the `.xyz` here, so the light colour stays a
 /// `vec3`; the three channels are the same numbers.
-pub(crate) fn shadow_factor_transmitted(
+fn shadow_factor(
     index: usize,
     map: &ShadowFilterMap,
     filter: &ShadowFilter,
     color: Option<&crate::textures::Texture>,
+    logarithmic: bool,
 ) -> NodeRef {
     // `shadowPosition = shadowMatrix * vec4( shadowPositionWorld +
     // normalWorld * normalBias, 1 )`.
@@ -372,13 +367,24 @@ pub(crate) fn shadow_factor_transmitted(
     ]));
 
     // `setupShadowCoord`: the perspective divide, then the Y flip WebGPU needs
-    // and `bias` added to the depth. Both cameras take this branch —
-    // `logarithmicDepthBuffer` is off.
-    let divided = position.clone().xyz().div(position.w());
+    // and `bias` added to the depth. Perspective clip w is -viewZ.
+    let (divided, z) = if logarithmic {
+        let w = position.w();
+        let z = view_z_to_logarithmic_depth(
+            w.negate(),
+            shadow_camera_near(index),
+            shadow_camera_far(index),
+        );
+        (position.xy().div(w), z)
+    } else {
+        let divided = position.xyz().div(position.w());
+        let z = divided.z();
+        (divided, z)
+    };
     let coord = vec3_join(vec![
         divided.clone().x(),
         float(1.0).sub(divided.clone().y()),
-        divided.z().add(shadow_bias(index)),
+        z.add(shadow_bias(index)),
     ]);
 
     // `setupShadowFilter`'s frustum test. Note there is no `z >= 0` term.

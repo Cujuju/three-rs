@@ -152,11 +152,13 @@ impl ShadowTargets {
     pub(super) fn planar_map(
         &self,
         index: usize,
-        map_size: Vector2,
+        shadow: &LightShadow,
         shadow_type: ShadowMapType,
-        filter_node: Option<&ShadowFilterFn>,
         transmitted: bool,
+        logarithmic_depth_buffer: bool,
     ) -> ShadowMap {
+        let map_size = shadow.map_size;
+        let filter_node = shadow.filter_node.as_ref();
         let target = self.planar(map_size);
         let depth = target
             .depth_texture()
@@ -176,11 +178,16 @@ impl ShadowTargets {
                 filter,
             }
         };
-        if transmitted {
+        let map = if transmitted {
             ShadowMap::Transmitted {
                 map: Box::new(map),
                 color: target.texture(),
             }
+        } else {
+            map
+        };
+        if logarithmic_depth_buffer && !shadow.camera.is_orthographic() {
+            ShadowMap::Logarithmic(Box::new(map))
         } else {
             map
         }
@@ -224,10 +231,10 @@ impl ShadowTargets {
         }
         self.planar_map(
             index,
-            shadow.map_size,
+            shadow,
             inputs.shadow_map_type,
-            filter_node,
             inputs.shadow_map_transmitted,
+            crate::nodes::builder::current_context(|cx| cx.logarithmic_depth_buffer),
         )
     }
 }

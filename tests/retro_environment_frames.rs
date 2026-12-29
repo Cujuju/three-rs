@@ -124,6 +124,11 @@ fn retro_pass_reflects_the_environment() {
     let blue = pixel(&mut renderer, "blue envMap");
     assert!(blue[2] > 100 && blue[0] < 40 && blue[1] < 40, "{blue:?}");
 
+    // At zero metalness the first mix leaves white. Only Phong's final
+    // multiply can make it blue. A scene map alone left it white above.
+    edit(&|material| material.metalness = 0.0);
+    assert_eq!(pixel(&mut renderer, "blue envMap, metalness 0"), blue);
+
     // `dispose()` drops the cache; the next frame makes it again, also from
     // programs compiled before it.
     retro.dispose();

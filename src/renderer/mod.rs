@@ -945,7 +945,9 @@ impl LightResourceIds {
         };
         let mut map = light.shadow_map.as_ref();
         while let Some(
-            ShadowMap::Transmitted { map: inner, .. } | ShadowMap::Context { map: inner, .. },
+            ShadowMap::Transmitted { map: inner, .. }
+            | ShadowMap::Context { map: inner, .. }
+            | ShadowMap::Logarithmic(inner),
         ) = map
         {
             map = Some(inner.as_ref());
@@ -1536,6 +1538,8 @@ pub struct Renderer {
     samples: u32,
     /// `Renderer.stencil` — [`RendererParameters::stencil`].
     stencil: bool,
+    /// `Renderer.logarithmicDepthBuffer`. Fixed for the lifetime of the program cache.
+    logarithmic_depth_buffer: bool,
     /// `backend.hasFeature( 'clip-distances' )` on this device — what
     /// `builder.isAvailable( 'clipDistance' )` answers, so whether a
     /// `ClippingGroup`'s union planes clip in the vertex stage or by discard.
@@ -1912,6 +1916,10 @@ pub struct RendererParameters {
     /// fields only take effect with it on. A render target has its own
     /// [`RenderTarget::set_stencil_buffer`].
     pub stencil: bool,
+    /// `parameters.logarithmicDepthBuffer`. Write logarithmic depth for
+    /// perspective cameras and linear depth for orthographic cameras.
+    /// Off by default. Effects reading raw depth must support this encoding.
+    pub logarithmic_depth_buffer: bool,
 }
 
 /// The wgpu backend every entry point in this crate asks an instance for, in
@@ -2149,6 +2157,7 @@ impl Renderer {
             adapter,
             samples: if parameters.antialias { 4 } else { 0 },
             stencil: parameters.stencil,
+            logarithmic_depth_buffer: parameters.logarithmic_depth_buffer,
             clip_distances,
             clear_color: [0.0, 0.0, 0.0, 0.0],
             auto_clear: true,
@@ -2416,6 +2425,7 @@ impl Renderer {
             RendererParameters {
                 antialias: self.samples > 0,
                 stencil: self.stencil,
+                logarithmic_depth_buffer: self.logarithmic_depth_buffer,
             },
             instance,
         )?;
@@ -3854,10 +3864,10 @@ impl Renderer {
         }
         targets.planar_map(
             index,
-            map_size,
+            &shadow,
             shadow_type,
-            shadow.filter_node.as_ref(),
             self.shadow_map_transmitted,
+            self.logarithmic_depth_buffer,
         )
     }
 
@@ -4470,6 +4480,8 @@ impl Renderer {
             camera_projection_inverse: self.quad_camera.projection_matrix_inverse,
             camera_view: self.quad_camera.matrix_world_inverse,
             camera_world: self.quad_camera.node.borrow().matrix_world,
+            camera_near: self.quad_camera.near,
+            camera_far: self.quad_camera.far,
             time: self.node_frame.time,
             delta_time: self.node_frame.delta_time,
             frame_id: self.node_frame.frame_id as u32,
@@ -4684,13 +4696,7 @@ impl Renderer {
         // `NodeManager.getForRender( renderObject )`: the material's built
         // program, from the cache on a steady frame and from
         // `NodeMaterial.setup()` → `NodeBuilder.build()` on a miss.
-        let node = self.node_builder_state(
-            item,
-            format.color_format.components(),
-            format.sample_count,
-            mode,
-            owner,
-        );
+        let node = self.node_builder_state(item, format, mode, owner);
         if self.subgroups_unsupported(node.subgroups) {
             return None;
         }
@@ -6326,22 +6332,33 @@ impl Renderer {
     /// (`materials::TextureSamplerKey`). Only a miss runs `setup()` and `NodeBuilder::build`;
     /// a material whose version moved drops every state it had, as
     /// `renderObject.dispose()` does.
-    /// `output_components` is the channel count of the pass's colour
+    /// The output component count comes from the pass's colour
     /// attachment: `NodeBuilder.getOutputType()` reads the render target's
     /// texture, so the same material built for an `RGFormat` target writes a
     /// `vec2` and is a different program.
     fn node_builder_state(
         &mut self,
         item: &Renderable,
-        output_components: u8,
-        sample_count: u32,
+        format: &PassFormat,
         mode: PassMode,
         owner: Option<&WeakObjectRef>,
     ) -> Rc<NodeProgram> {
         // `builder.renderer.currentSamples > 0` (the target's samples) with
         // `material.alphaToCoverage`: `shapeCircle()` reads it at build time,
         // so it keys the build. A material edit bumps the version anyway.
+        let sample_count = format.sample_count;
+        let output_components = format.color_format.components();
         let alpha_to_coverage_samples = item.material.alpha_to_coverage && sample_count > 1;
+        // Only split the cache on attachment presence when setupDepth can write.
+        let writes_depth = format.depth_format.is_some()
+            && (item.material.depth_write || item.material.depth_test)
+            && (self.logarithmic_depth_buffer
+                || item.material.depth_node.is_some()
+                || item
+                    .setup
+                    .mrt
+                    .as_ref()
+                    .is_some_and(|mrt| mrt.node.has("depth")));
         // The maps' filters and wrap modes: `getMaterialCacheKey()`'s
         // `isWebGPUBackend` clause, read off the textures every draw so a
         // change after the first draw rebuilds (issue #276).
@@ -6356,6 +6373,7 @@ impl Renderer {
                 &item.setup,
                 &item.fog,
                 output_components,
+                writes_depth,
                 alpha_to_coverage_samples,
                 &texture_sampler_key,
                 self.float32_filterable,
@@ -6461,7 +6479,11 @@ impl Renderer {
         });
         // `NodeMaterial.setup()` → `NodeBuilder.build()`: the WGSL and the
         // bindings the material declares.
-        let flow = materials::setup(&item.material, &item.setup, item.fog.as_ref());
+        let flow = crate::nodes::builder::with_depth_buffer(
+            self.logarithmic_depth_buffer,
+            format.depth_format.is_some(),
+            || materials::setup(&item.material, &item.setup, item.fog.as_ref()),
+        );
         let node = Rc::new(
             NodeBuilder::new()
                 .with_float32_filterable(self.float32_filterable)
@@ -9968,6 +9990,11 @@ impl Renderer {
     /// `renderer.samples`.
     pub fn samples(&self) -> u32 {
         self.samples
+    }
+
+    /// `renderer.logarithmicDepthBuffer`, as selected at construction.
+    pub fn logarithmic_depth_buffer(&self) -> bool {
+        self.logarithmic_depth_buffer
     }
 
     /// `renderer.getRenderTarget()`.

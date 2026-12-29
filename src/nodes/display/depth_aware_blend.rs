@@ -69,7 +69,7 @@ impl Default for DepthAwareBlendOptions {
 }
 
 /// `reference( name, 'float', camera )` — the camera's value at draw time.
-fn camera_reference(
+pub(super) fn camera_reference(
     camera: &Rc<RefCell<PerspectiveCamera>>,
     read: fn(&PerspectiveCamera) -> f64,
 ) -> NodeRef {
@@ -78,7 +78,7 @@ fn camera_reference(
         UniformSource::Live(LiveValue::new(move || {
             let camera = camera
                 .upgrade()
-                .expect("three-rs: a depthAwareBlend outlived its camera");
+                .expect("three-rs: a depth effect outlived its camera");
             let value = read(&camera.borrow());
             vec![value]
         })),

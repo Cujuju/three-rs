@@ -5651,12 +5651,12 @@ pub fn pass_depth_texture_uv(map: &DepthTexture, coord: NodeRef) -> NodeRef {
 /// `cubeTexture( map ).sample( dir )`. Cube UVs get their x negated, which is
 /// `WGSLNodeBuilder.generateTextureSample`'s `vec3( - uv.x, uv.yz )`.
 pub fn cube_texture(map: &CubeTexture, dir: NodeRef) -> NodeRef {
-    let dir = vec3_join(vec![dir.x().negate(), dir.yz()]);
-    texture_node(
-        TextureSource::Cube(map.clone()),
+    // TextureNode.setup() consults getTextureLevel for cube taps too.
+    let level = current_context(|cx| cx.extra.get("getTextureLevel").cloned());
+    cube_sample(
+        map,
         dir,
-        SampleMode::Sample,
-        Type::Vec4,
+        level.map_or(SampleMode::Sample, SampleMode::Level),
     )
 }
 
@@ -5676,13 +5676,12 @@ pub fn cube_depth_texture_compare(map: &CubeDepthTexture, dir: NodeRef, dp: Node
 
 /// `cubeTexture( map ).sample( dir ).level( lod )`.
 pub fn cube_texture_level(map: &CubeTexture, dir: NodeRef, level: NodeRef) -> NodeRef {
+    cube_sample(map, dir, SampleMode::Level(level))
+}
+
+fn cube_sample(map: &CubeTexture, dir: NodeRef, mode: SampleMode) -> NodeRef {
     let dir = vec3_join(vec![dir.x().negate(), dir.yz()]);
-    texture_node(
-        TextureSource::Cube(map.clone()),
-        dir,
-        SampleMode::Level(level),
-        Type::Vec4,
-    )
+    texture_node(TextureSource::Cube(map.clone()), dir, mode, Type::Vec4)
 }
 
 // ---------------------------------------------------------------------------

@@ -122,7 +122,7 @@ fn directional_light_shafts() {
     renderer.shadow_map_enabled = true;
 
     let setup = setup();
-    let (_scene_pass, _node, mut pipeline) = rays(&setup);
+    let (_scene_pass, node, mut pipeline) = rays(&setup);
     let (shadowed, lit) = halves(&mut pipeline, &mut renderer);
     println!("slab: under it {shadowed:.1}, beside it {lit:.1}");
     assert!(lit > 40.0, "lit air scatters light ({lit:.1})");
@@ -130,6 +130,16 @@ fn directional_light_shafts() {
         shadowed < lit * 0.5,
         "the slab's shadow cuts the shaft ({shadowed:.1} of {lit:.1})"
     );
+
+    let texture = node.texture();
+    let size = texture.size();
+    let builds = renderer.info().build.programs_compiled;
+    node.dispose();
+    node.dispose();
+    assert_eq!(texture.size(), (1, 1));
+    assert_eq!(halves(&mut pipeline, &mut renderer), (shadowed, lit));
+    assert_eq!(texture.size(), size);
+    assert!(renderer.info().build.programs_compiled > builds);
 
     // Without a caster both halves gather the same light.
     setup.slab.borrow_mut().cast_shadow = false;
@@ -170,4 +180,17 @@ fn directional_light_shafts() {
     late.slab.borrow_mut().cast_shadow = false;
     halves(&mut late_pipeline, &mut renderer);
     assert_eq!(halves(&mut pipeline, &mut renderer), (shadowed, lit));
+}
+
+#[test]
+fn logarithmic_depth_keeps_the_shadowed_shaft() {
+    let mut parameters = RendererParameters::default();
+    parameters.logarithmic_depth_buffer = true;
+    let mut renderer = Renderer::new(parameters).unwrap();
+    renderer.set_size(SIZE as f64, SIZE as f64);
+    renderer.shadow_map_enabled = true;
+    let setup = setup();
+    let (_pass, _node, mut pipeline) = rays(&setup);
+    let (shadow, lit) = halves(&mut pipeline, &mut renderer);
+    assert!(lit > 40.0 && shadow < lit * 0.5, "{shadow} vs {lit}");
 }

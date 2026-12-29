@@ -7,10 +7,32 @@
 use crate::nodes::builder::current_context;
 use crate::nodes::node::{Builtin, CustomNode, Lazy, Node, NodeRef, Type};
 use crate::nodes::tsl::{
-    camera_far, camera_near, custom, perspective_depth_to_view_z, position_view,
+    call, camera_far, camera_near, custom, inline_fn, logarithmic_depth_to_view_z,
+    pass_depth_texture_uv, perspective_depth_to_view_z, position_view,
     view_z_to_orthographic_depth, view_z_to_perspective_depth,
 };
 use crate::nodes::NodeBuilder;
+use crate::textures::DepthTexture;
+
+/// Godrays and SSS `sampleDepth`. The scene's clip planes belong to the
+/// input pass, not the fullscreen camera. Choose the encoding at build time.
+pub(super) fn sample_scene_depth(
+    map: &DepthTexture,
+    uv: NodeRef,
+    near: NodeRef,
+    far: NodeRef,
+) -> NodeRef {
+    let depth = pass_depth_texture_uv(map, uv);
+    let sample = inline_fn(0, Type::F32, move |_| {
+        if current_context(|cx| cx.logarithmic_depth_buffer) {
+            let z = logarithmic_depth_to_view_z(depth.clone(), near.clone(), far.clone());
+            view_z_to_perspective_depth(z, near.clone(), far.clone())
+        } else {
+            depth.clone()
+        }
+    });
+    call(&sample, vec![])
+}
 
 /// `ViewportDepthNode`, by scope.
 enum ViewportDepthNode {

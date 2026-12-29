@@ -80,7 +80,11 @@ impl LightingInputs {
                 shadow
                     .map(|shadow| {
                         let node = shadow.shadow_node.as_ref().map(NodeRef::key);
-                        (shadow.filter_node.clone(), node)
+                        (
+                            shadow.filter_node.clone(),
+                            node,
+                            shadow.camera.is_orthographic(),
+                        )
                     })
                     .hash(state)
             });

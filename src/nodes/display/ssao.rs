@@ -21,7 +21,7 @@
 //! Three swaps one blur material's `_blurInput.value` between the two blur
 //! draws; the port has two blur materials, one per input texture, each with
 //! its own direction uniform, and both build the same WGSL. Not ported: a
-//! logarithmic depth buffer (the port has none), and the `RedFormat`
+//! logarithmic depth buffer in this effect, and the `RedFormat`
 //! targets, which are `rgba8unorm` read through `.x` as in
 //! [`GtaoNode`](super::GtaoNode).
 

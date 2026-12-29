@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>Logarithmic scene depth for Godrays and SSS</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+			import * as THREE from 'three/webgpu';
+			import { pass } from 'three/tsl';
+			import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
+			import { sss } from 'three/addons/tsl/display/SSSNode.js';
+
+			const renderer = new THREE.WebGPURenderer( { logarithmicDepthBuffer: true } );
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			renderer.shadowMap.enabled = true;
+			document.body.appendChild( renderer.domElement );
+
+			const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+			camera.position.z = 5;
+			const scene = new THREE.Scene();
+			const light = new THREE.DirectionalLight( 0xffffff, 3 );
+			light.position.set( 3, 6, 2 );
+			light.castShadow = true;
+			scene.add( light );
+
+			const box = new THREE.Mesh( new THREE.BoxGeometry(), new THREE.MeshPhongNodeMaterial() );
+			box.castShadow = true;
+			box.receiveShadow = true;
+			scene.add( box );
+
+			const scenePass = pass( scene, camera );
+			const depth = scenePass.getTextureNode( 'depth' );
+			const rays = godrays( depth, camera, light );
+			const shadows = sss( depth, camera, light );
+			const pipeline = new THREE.RenderPipeline( renderer );
+			pipeline.outputNode = scenePass.getTextureNode().mul( shadows.getTextureNode().r ).add( rays.getTextureNode() );
+			renderer.setAnimationLoop( () => pipeline.render() );
+		</script>
+	</body>
+</html>
