@@ -4570,14 +4570,14 @@ when `.context()` wraps it was set up under whatever context was current at
 its construction. That is the same rule three follows for a node whose
 `nodeData` was filled by an earlier build.
 
-**The material's own keys are not visible during the build.** §37 put the
-context stack beside the builder because `materials::setup()` runs before
-the builder exists, and the stack is empty again by the time `build()` runs.
-So a `CustomNode::setup` that calls `normal_view()` gets the default
-context, not its material's `setupNormal` or side. In three the material's
-keys are there. Nothing on the ladder does this yet. The fix, when a rung
-needs it, is to snapshot the material's context into `MaterialFlow` and
-push it at the start of `build()`.
+**Material context during the build.** `materials::setup()` saves a copy of
+the active `BuildContext` in `MaterialFlow`. `NodeBuilder::build()` pushes
+that snapshot so a deferred `CustomNode::setup` calling `normal_view()`
+sees the material's `setupNormal`, side and flat shading. A flow created
+with `MaterialFlow::new()` has no snapshot, so the builder pushes a copy
+of the caller's current context instead. In both cases the builder sets
+`clipSpace` on the copy, and dropping the guard restores the previous
+context when the build ends.
 
 **Fog now reads `getViewZ`.** `Fog.js`' `getViewZNode( builder )` reads
 `builder.context.getViewZ` and falls back to `positionView.z`. The port's
