@@ -206,12 +206,16 @@ impl App {
         let tip = mark.point(height);
         let anchor = mark.point(height + 0.55);
         self.label.borrow_mut().position = anchor;
-        let mut node = self.leader.borrow_mut();
-        let line = node.payload.line_mut().unwrap();
-        let geometry = Rc::make_mut(&mut line.geometry);
-        let position = geometry.get_attribute_mut("position").unwrap();
-        position.set_xyz(0, tip.x, tip.y, tip.z);
-        position.set_xyz(1, anchor.x, anchor.y, anchor.z);
+        let node = self.leader.borrow();
+        let position = node.geometry().unwrap().get_attribute("position").unwrap();
+        position.array_mut().copy_from_slice(&[
+            tip.x as f32,
+            tip.y as f32,
+            tip.z as f32,
+            anchor.x as f32,
+            anchor.y as f32,
+            anchor.z as f32,
+        ]);
         position.set_needs_update();
     }
 
@@ -239,7 +243,9 @@ impl App {
         self.controls.update(&mut self.camera, Some(delta));
         if let (Some(i), Some(_)) = (self.selected, &self.globe) {
             let eye = self.camera.node.borrow().position;
-            self.label.borrow_mut().visible = self.marks[i].axis.dot(&eye) > RADIUS;
+            let visible = self.marks[i].axis.dot(&eye) > RADIUS;
+            self.label.borrow_mut().visible = visible;
+            self.leader.borrow_mut().visible = visible;
         }
         renderer.render(&self.scene, &mut self.camera);
         self.labels.render(&self.scene, &mut self.camera)
