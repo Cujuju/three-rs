@@ -8,6 +8,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **CSS2D labels** (#171). Bind native host elements or HTML elements on
+  wasm32. Labels now support before and after render hooks, presentation,
+  stacking, hiding and automatic detachment when a label is removed.
 - **Custom events** (#170). Use `core::EventDispatcher` and `EventListener`
   to dispatch string-keyed events. Built-in events keep their typed APIs.
 - **Display P3 and extended sRGB output** (#101). Use `Renderer::surface_output`

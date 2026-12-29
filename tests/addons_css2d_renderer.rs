@@ -3,15 +3,18 @@
 //! `examples/jsm/renderers/CSS2DRenderer.js` run under node with a stubbed
 //! `document`.
 //!
-//! `tools/css2d_renderer_reference.mjs` runs the JS classes through eight
+//! `tools/css2d_renderer_reference.mjs` runs the JS classes through nine
 //! scenarios (nested/rotated parents, hidden ancestors, layers, frustum
 //! near/behind/far bounds, equal distances & `renderOrder`, `sortObjects =
 //! false`, `OrthographicCamera`, and `matrixWorldAutoUpdate` + parented
-//! cameras) and writes the parsed DOM style outputs to
+//! cameras) plus a label lifecycle trace and writes the parsed DOM style outputs to
 //! `tests/fixtures/css2d_renderer.json`. This test replays the identical
 //! scenes in Rust under both `CoordinateSystem::WebGpu` (the `three-rs`
 //! default) and `CoordinateSystem::WebGl`, asserting every position,
 //! visibility, center, rotation, `z_index` and draw order matches.
+
+#[path = "addons_css2d_renderer/lifecycle.rs"]
+mod lifecycle;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -512,9 +515,10 @@ fn assert_matches(
     reference: &serde_json::Map<String, serde_json::Value>,
 ) {
     let ported = scenarios(cs);
+    assert_eq!(lifecycle::trace(cs), reference["lifecycle"]);
     assert_eq!(
         reference.len(),
-        ported.len(),
+        ported.len() + 1,
         "{origin} has {} scenarios, the test {}",
         reference.len(),
         ported.len()

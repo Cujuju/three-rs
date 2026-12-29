@@ -1,12 +1,8 @@
 //! Port of `three.js/examples/jsm/renderers/CSS2DRenderer.js` (at `5f610f5`),
 //! with a host-neutral API.
 //!
-//! three.js' `CSS2DRenderer` writes `display`, `transformOrigin`, `transform`
-//! and `zIndex` onto each `CSS2DObject`'s DOM element. Here there is no DOM:
-//! [`Css2DObject`] carries only the scene-graph state (`center` and
-//! `rotation_2d`) in a node's [`Payload::Css2DObject`], and
-//! [`Css2DRenderer::render`] returns a [`Css2DLabel`] for every label in the
-//! scene so the host draws them with its own UI.
+//! Bind a [`super::Css2DElement`] for retained presentation or paint
+//! the projected labels returned by [`Css2DRenderer::render`] directly.
 //!
 //! # Example
 //!
@@ -61,8 +57,9 @@
 //! assert_eq!(labels[0].z_index, Some(1));
 //! ```
 
+use super::css2d_element::element;
 use crate::cameras::RenderCamera;
-use crate::core::{Layers, Object3D, ObjectRef};
+use crate::core::{Object3D, ObjectRef};
 use crate::math::math_utils::cmp_f64;
 use crate::math::{CoordinateSystem, Matrix4, Vector2, Vector3};
 use crate::objects::{Payload, Scene};
@@ -75,8 +72,8 @@ use crate::objects::{Payload, Scene};
 /// `.add(&label)`. The node's own `name`, `id`, `user_data`, `position`,
 /// `visible`, `layers` and `render_order` live on [`Object3D`], as in three.js.
 ///
-/// `element` (DOM) and the `removed` DOM-detach listener are omitted; the host
-/// owns the label's visual representation.
+/// [`Object3D::css2d`] holds the element and hooks. Removing a label detaches
+/// its entire label subtree, including on reparenting.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Css2DObject {
     /// `CSS2DObject.center` — the label's anchor point and rotation pivot as a
@@ -107,6 +104,7 @@ impl Css2DObject {
     pub fn of(label: Self) -> ObjectRef {
         Object3D {
             payload: Payload::Css2DObject(label),
+            css2d: Some(Box::default()),
             ..Default::default()
         }
         .into_node()
@@ -148,6 +146,25 @@ pub struct Css2DLabel {
 }
 
 impl Css2DLabel {
+    /// CSS `transform-origin` and `transform` for a visible label.
+    pub fn css_transform(&self) -> (String, String) {
+        // JavaScript stringifies negative zero as "0".
+        let negate = |value: f64| if value == 0.0 { 0.0 } else { -value };
+        let cx = self.center.x * 100.0;
+        let cy = self.center.y * 100.0;
+        (
+            format!("{cx}% {cy}%"),
+            format!(
+                "translate({}%, {}%) translate({}px, {}px) rotate({}rad)",
+                negate(cx),
+                negate(cy),
+                self.position.x,
+                self.position.y,
+                negate(self.rotation_2d)
+            ),
+        )
+    }
+
     /// Top-left corner in viewport pixels for a label whose rendered size is
     /// `(width, height)`, applying [`center`](Self::center) as three.js's
     /// `translate(-100 * center.x%, -100 * center.y%) translate(tx, ty)` does.
@@ -165,11 +182,12 @@ impl Css2DLabel {
 ///
 /// Projects every [`Css2DObject`] in a scene into viewport pixel coordinates
 /// and computes visibility and stacking order for a perspective or
-/// orthographic camera, leaving DOM or UI drawing to the host.
-///
-/// `domElement`, `onBeforeRender` and `onAfterRender` are omitted.
+/// orthographic camera. Bound elements are presented in traversal order,
+/// between their before and after hooks, then stacked in a second pass.
 #[derive(Clone, Debug)]
 pub struct Css2DRenderer {
+    #[cfg(target_arch = "wasm32")]
+    pub(super) dom_element: Option<web_sys::HtmlElement>,
     width: f64,
     height: f64,
     width_half: f64,
@@ -191,6 +209,8 @@ impl Css2DRenderer {
     /// `new CSS2DRenderer()`.
     pub fn new() -> Self {
         Self {
+            #[cfg(target_arch = "wasm32")]
+            dom_element: None,
             width: 0.0,
             height: 0.0,
             width_half: 0.0,
@@ -205,6 +225,8 @@ impl Css2DRenderer {
         self.height = height;
         self.width_half = width / 2.0;
         self.height_half = height / 2.0;
+        #[cfg(target_arch = "wasm32")]
+        self.resize_dom();
     }
 
     /// `renderer.getSize()` — returns `(width, height)`.
@@ -260,168 +282,146 @@ impl Css2DRenderer {
         let mut view_projection_matrix = Matrix4::identity();
         view_projection_matrix.multiply_matrices(&camera.projection_matrix(), &view_matrix);
 
-        let mut camera_position = Vector3::ZERO;
-        camera_position.set_from_matrix_position(&camera.matrix_world());
-
         let near_z = match camera.coordinate_system() {
             CoordinateSystem::WebGl => -1.0,
             CoordinateSystem::WebGpu => 0.0,
         };
 
         let ctx = RenderContext {
+            renderer: self,
+            root,
+            camera: camera.as_camera(),
             view_projection_matrix,
-            camera_position,
-            camera_layers: camera.layers(),
             near_z,
-            width_half: self.width_half,
-            height_half: self.height_half,
         };
-
         let mut records = Vec::new();
-        collect_object(root, &ctx, &mut records);
-
+        ctx.collect(root, true, &mut records);
         if !self.sort_objects {
             return records.into_iter().map(|record| record.label).collect();
         }
 
-        // Mirrors `CSS2DRenderer`'s `zOrder`: only `traverseVisible` labels
-        // participate in `zIndex` assignment (`zMax = sorted.length`).
-        let mut active: Vec<Record> = Vec::with_capacity(records.len());
-        let mut hidden_subtree: Vec<Css2DLabel> = Vec::new();
-        for record in records {
-            if record.in_visible_tree {
-                active.push(record);
-            } else {
-                hidden_subtree.push(record.label);
+        // Revisit the live tree: hooks may change visibility or render order.
+        let mut indices = std::collections::HashMap::with_capacity(records.len());
+        for (i, record) in records.iter().enumerate() {
+            indices.insert(record.label.object.as_ptr(), i);
+        }
+        let mut active = Vec::new();
+        root.traverse_visible(&mut |node| {
+            if let Some(&i) = indices.get(&node.as_ptr()) {
+                active.push((i, node.borrow().render_order));
+            }
+        });
+        active.sort_by(|&(a, order_a), &(b, order_b)| {
+            cmp_f64(order_b, order_a)
+                .then_with(|| cmp_f64(records[a].distance_squared, records[b].distance_squared))
+        });
+        for (rank, &(i, _)) in active.iter().enumerate() {
+            let label = &mut records[i].label;
+            let index = active.len() - rank;
+            label.z_index = Some(index);
+            if let Some(element) = element(&label.object) {
+                element.set_z_index(index);
             }
         }
-
-        // Stable sort matching three.js: higher `renderOrder` first, then
-        // smaller `distanceToCameraSquared` first.
-        active.sort_by(|a, b| {
-            cmp_f64(b.render_order, a.render_order)
-                .then_with(|| cmp_f64(a.distance_squared, b.distance_squared))
-        });
-
-        let z_max = active.len();
-        for (i, record) in active.iter_mut().enumerate() {
-            record.label.z_index = Some(z_max - i);
+        let mut out = Vec::with_capacity(records.len());
+        for (i, _) in active.into_iter().rev() {
+            out.push(records[i].label.clone());
         }
-
-        // Reverse `active` so the returned slice is in back-to-front draw
-        // order (ascending `z_index`: `1..=z_max`).
-        let mut out: Vec<Css2DLabel> = active
-            .into_iter()
-            .rev()
-            .map(|record| record.label)
-            .collect();
-        out.extend(hidden_subtree);
+        out.extend(
+            records
+                .into_iter()
+                .map(|r| r.label)
+                .filter(|l| l.z_index.is_none()),
+        );
         out
     }
 }
 
-struct RenderContext {
+struct RenderContext<'a> {
+    renderer: &'a Css2DRenderer,
+    root: &'a ObjectRef,
+    camera: &'a dyn RenderCamera,
     view_projection_matrix: Matrix4,
-    camera_position: Vector3,
-    camera_layers: Layers,
     near_z: f64,
-    width_half: f64,
-    height_half: f64,
 }
 
 struct Record {
     label: Css2DLabel,
-    in_visible_tree: bool,
-    render_order: f64,
     distance_squared: f64,
 }
 
-/// Mirrors `hideObject`: marks every descendant `Css2DObject` hidden without
-/// projecting it or adding it to `zOrder`.
-fn hide_object(object: &ObjectRef, out: &mut Vec<Record>) {
-    let (css2d, children) = {
-        let borrowed = object.borrow();
-        (borrowed.css2d_object().copied(), borrowed.children.clone())
-    };
-
-    if let Some(css2d) = css2d {
-        out.push(Record {
-            label: Css2DLabel {
-                object: object.clone(),
-                position: Vector2::ZERO,
-                center: css2d.center,
-                rotation_2d: css2d.rotation_2d,
-                visible: false,
-                z_index: None,
-            },
-            in_visible_tree: false,
-            render_order: 0.0,
-            distance_squared: 0.0,
-        });
+impl RenderContext<'_> {
+    fn collect(&self, node: &ObjectRef, parent_visible: bool, out: &mut Vec<Record>) {
+        let in_tree = parent_visible && node.borrow().visible;
+        let transform = node.borrow().css2d_object().copied();
+        if let Some(transform) = transform {
+            out.push(self.project(node, in_tree, transform));
+        }
+        for child in node.children() {
+            self.collect(&child, in_tree, out);
+        }
     }
 
-    for child in children {
-        hide_object(&child, out);
-    }
-}
-
-/// Mirrors `renderObject`: walks visible subtrees, projects `Css2DObject`s,
-/// and delegates hidden subtrees to [`hide_object`].
-fn collect_object(object: &ObjectRef, ctx: &RenderContext, out: &mut Vec<Record>) {
-    let (object_visible, css2d, matrix_world, layers, render_order, children) = {
-        let borrowed = object.borrow();
-        (
-            borrowed.visible,
-            borrowed.css2d_object().copied(),
-            borrowed.matrix_world,
-            borrowed.layers,
-            borrowed.render_order,
-            borrowed.children.clone(),
-        )
-    };
-
-    if !object_visible {
-        hide_object(object, out);
-        return;
-    }
-
-    if let Some(css2d) = css2d {
-        let mut world_pos = Vector3::ZERO;
-        world_pos.set_from_matrix_position(&matrix_world);
-
-        let mut projected = world_pos;
-        projected.apply_matrix4(&ctx.view_projection_matrix);
-
-        let visible =
-            (projected.z >= ctx.near_z && projected.z <= 1.0) && layers.test(&ctx.camera_layers);
-
+    fn project(&self, node: &ObjectRef, in_tree: bool, initial: Css2DObject) -> Record {
+        let mut projected = Vector3::ZERO;
+        if in_tree {
+            projected.set_from_matrix_position(&node.borrow().matrix_world);
+            projected.apply_matrix4(&self.view_projection_matrix);
+        }
+        let visible = in_tree
+            && (self.near_z..=1.0).contains(&projected.z)
+            && node.borrow().layers.test(&self.camera.layers());
+        let element = element(node);
+        if let Some(element) = &element {
+            element.set_visible(visible);
+        }
+        let renderer = self.renderer;
         let position = if visible {
+            let before = node
+                .borrow()
+                .css2d
+                .as_ref()
+                .and_then(|b| b.on_before_render.clone());
+            if let Some(before) = before {
+                before(node, renderer, self.root, self.camera);
+            }
             Vector2::new(
-                projected.x * ctx.width_half + ctx.width_half,
-                -projected.y * ctx.height_half + ctx.height_half,
+                projected.x * renderer.width_half + renderer.width_half,
+                -projected.y * renderer.height_half + renderer.height_half,
             )
         } else {
             Vector2::ZERO
         };
+        let css2d = node.borrow().css2d_object().copied().unwrap_or(initial);
+        let label = Css2DLabel {
+            object: node.clone(),
+            position,
+            center: css2d.center,
+            rotation_2d: css2d.rotation_2d,
+            visible,
+            z_index: None,
+        };
+        if visible {
+            if let Some(element) = element {
+                element.present(renderer, &label);
+            }
+            let after = node
+                .borrow()
+                .css2d
+                .as_ref()
+                .and_then(|b| b.on_after_render.clone());
+            if let Some(after) = after {
+                after(node, renderer, self.root, self.camera);
+            }
+        }
 
-        let distance_squared = ctx.camera_position.distance_to_squared(&world_pos);
-
-        out.push(Record {
-            label: Css2DLabel {
-                object: object.clone(),
-                position,
-                center: css2d.center,
-                rotation_2d: css2d.rotation_2d,
-                visible,
-                z_index: None,
-            },
-            in_visible_tree: true,
-            render_order,
-            distance_squared,
-        });
-    }
-
-    for child in children {
-        collect_object(&child, ctx, out);
+        let mut world = Vector3::ZERO;
+        world.set_from_matrix_position(&node.borrow().matrix_world);
+        let mut camera = Vector3::ZERO;
+        camera.set_from_matrix_position(&self.camera.matrix_world());
+        Record {
+            label,
+            distance_squared: camera.distance_to_squared(&world),
+        }
     }
 }

@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js revision 5f610f5 (r187) — `
 | addons/controls | 11 | 8 | 3 | 0 | 0 | 73% |
 | addons/loaders | 71 | 39 | 9 | 23 | 0 | 55% |
 | addons/postprocessing | 30 | 0 | 0 | 0 | 30 | — |
-| addons/other | 104 | 59 | 2 | 20 | 23 | 73% |
-| **total** | **1319** | **1102** | **45** | **52** | **120** | **92%** |
+| addons/other | 104 | 61 | 0 | 20 | 23 | 75% |
+| **total** | **1319** | **1104** | **43** | **52** | **120** | **92%** |
 
 TSL by family:
 
@@ -865,8 +865,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ColorEnvironment` | Present | ColorEnvironment (src/environments/color_environment.rs:17) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
 | `DebugEnvironment` | Present | DebugEnvironment (src/environments/debug_environment.rs:19) | tests/addons_scene/objects.rs (three's own class under node, tools/scene_addons_reference.mjs, within 2.4e-7) |  |
 | `RoomEnvironment` | Present | RoomEnvironment (src/environments/room_environment.rs:38) | tests/room_environment.rs; webgpu_postprocessing_sobel |  |
-| `CSS2DObject` | Partial | addons::renderers::Css2DObject (src/addons/renderers/css2d_renderer.rs:82), Payload::Css2DObject | tests/addons_css2d_renderer.rs (three's class under node, tools/css2d_renderer_reference.mjs, 8 scenarios, 1e-9) | host-neutral port (`center`, `rotation_2d`); DOM `element` and its `removed` detach listener are left to the host; row added after the first extraction missed `examples/jsm/renderers/` |
-| `CSS2DRenderer` | Partial | addons::renderers::Css2DRenderer (src/addons/renderers/css2d_renderer.rs:171), Css2DLabel | tests/addons_css2d_renderer.rs (three's class under node, tools/css2d_renderer_reference.mjs, 8 scenarios, 1e-9) | host-neutral port: returns `Vec<Css2DLabel>` (position, center, rotation_2d, visible, z_index) in back-to-front draw order; DOM drawing, `onBeforeRender` and `onAfterRender` are left to the host; clips depth to `[0, 1]` under `CoordinateSystem::WebGpu` and `[-1, 1]` under `WebGl`; row added after the first extraction missed `examples/jsm/renderers/` |
+| `CSS2DObject` | Present | addons::renderers::{Css2DObject, Css2DBinding, Css2DElement} | tests/addons_css2d_renderer.rs (live r187 lifecycle trace), web/examples/css2d_probe.rs | Optional host element, independent element clone and immediate label-subtree detach on removal. The wasm32 adapter accepts or creates an HTML element. Center is copied by value. |
+| `CSS2DRenderer` | Present | addons::renderers::{Css2DRenderer, Css2DLabel} | tests/addons_css2d_renderer.rs (nine r187 projection scenarios and lifecycle trace), web/examples/css2d_probe.rs | Display, before hook, transform and attachment, after hook, then stacking after traversal. Returns a painter list too. Uses [0, 1] depth for WebGPU and [-1, 1] for WebGL. |
 
 ### Supplementary: `examples/jsm/tsl/display/*.js`
 

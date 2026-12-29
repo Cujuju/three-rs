@@ -16,7 +16,18 @@ use crate::core::Layers;
 use crate::math::{Box3, CoordinateSystem, Matrix4, Quaternion, Vector3};
 
 mod sealed {
-    pub trait Sealed {}
+    // Let generic renderers pass even a ?Sized camera to concrete hook signatures.
+    pub trait AsCamera {
+        fn as_camera(&self) -> &dyn super::RenderCamera;
+    }
+
+    impl<T: super::RenderCamera> AsCamera for T {
+        fn as_camera(&self) -> &dyn super::RenderCamera {
+            self
+        }
+    }
+
+    pub trait Sealed: AsCamera {}
     impl Sealed for super::ArrayCamera {}
     impl Sealed for super::OrthographicCamera {}
     impl Sealed for super::PerspectiveCamera {}
