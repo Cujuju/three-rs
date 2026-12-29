@@ -492,6 +492,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- `Renderer::compile()` now releases undrawn programs and their textures when
+  the source material or scene override is replaced and dropped (#115).
 - **TSL array reads in loops** (#95). A single `to_var_intent()` keeps array
   elements live. A second wrapper captures the array only if an element is
   non-deterministic. A third wrapper captures even an array of constants.

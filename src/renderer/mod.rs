@@ -422,6 +422,7 @@ struct Renderable {
     /// snapshotted from — the `material` field is a clone and a clone has a
     /// new id (see `MaterialId`).
     key: MaterialKey,
+    compile_materials: Option<CompileMaterials>,
     setup: SetupContext,
     /// `scene.fogNode`, which `NodeMaterial.setupOutput()` applies to every
     /// material in the scene. Carried per item rather than on `SetupContext` so
@@ -908,7 +909,7 @@ struct CachedProgram {
     light_inputs: Vec<CachedLightInput>,
     /// Owners that precompiled this specific variant and have not yet drawn
     /// it, by address. Used when `MaterialStates::evict_per_variant` is set.
-    compile_owners: HashMap<usize, WeakObjectRef>,
+    compile_owners: HashMap<usize, CompileOwner>,
     /// Weak handle to what this variant was made for; once dropped, the
     /// variant can never hit again and is evicted.
     variant_owner: Option<VariantOwner>,
@@ -1050,6 +1051,62 @@ impl CachedLightInput {
     }
 }
 
+struct CompileOwner {
+    object: WeakObjectRef,
+    materials: Option<CompileMaterials>,
+}
+
+impl CompileOwner {
+    fn new(owner: &WeakObjectRef, item: &Renderable) -> Self {
+        Self {
+            object: owner.clone(),
+            materials: item.compile_materials.clone(),
+        }
+    }
+
+    fn is_alive(&self) -> bool {
+        match &self.materials {
+            Some(materials) => materials.is_current(&self.object),
+            None => self.object.is_alive(),
+        }
+    }
+}
+
+/// A scene draw's original material slot and optional override. The override
+/// belongs to Scene, outside the weakly reachable Object3D tree.
+#[derive(Clone)]
+struct CompileMaterials {
+    source: Option<usize>,
+    material_index: Option<usize>,
+    scene_override: Option<std::sync::Weak<()>>,
+}
+
+impl CompileMaterials {
+    fn is_current(&self, owner: &WeakObjectRef) -> bool {
+        if self
+            .scene_override
+            .as_ref()
+            .is_some_and(|m| m.strong_count() == 0)
+        {
+            return false;
+        }
+        owner.upgrade().is_some_and(|node| {
+            // Retry a borrowed object at the next sweep.
+            node.try_borrow().map_or(true, |object| {
+                let array = object.payload.material_array();
+                match self.material_index {
+                    Some(index) => array
+                        .get(index)
+                        .is_some_and(|m| Some(m.id.get()) == self.source),
+                    None => {
+                        array.is_empty() && object.material().map(|m| m.id.get()) == self.source
+                    }
+                }
+            })
+        })
+    }
+}
+
 /// One material's built programs — `NodeManager.nodeBuilderCache`'s entries
 /// for one `material.id`, at one `material.version`, and for an override's
 /// draws for one source material and its version as well. The per-draw resolution
@@ -1075,10 +1132,10 @@ struct MaterialStates {
     depends_on_samples: bool,
     /// For material-level states (`!evict_per_variant`): the objects (or
     /// lights) whose [`Renderer::compile`] call precompiled this material and
-    /// have not yet drawn it, by address. While one is alive,
+    /// have not yet drawn it, by address. While one still uses it,
     /// [`Renderer::sweep_caches`] retains the state past [`CACHE_GRACE_FRAMES`];
     /// drawing an owner removes only that owner.
-    compile_owners: HashMap<usize, WeakObjectRef>,
+    compile_owners: HashMap<usize, CompileOwner>,
     /// Keyed by the dynamic half of the cache key — the hash of the item's
     /// `SetupContext`, fog, `MaterialKey::variant` and its maps' filters and
     /// wrap modes.
@@ -2725,10 +2782,10 @@ impl Renderer {
     /// and `object.on_before_render`) are not invoked.
     ///
     /// Precompiled entries stay warm until their owning object (or scene /
-    /// light for renderer-owned materials) draws with that material or is
-    /// dropped, so loading frames between `compile()` and `render()` do not
-    /// evict them. After that the normal four-frame grace window applies to
-    /// the material as a whole for user materials and VSM blur materials
+    /// light for renderer-owned materials) draws with that material, or the
+    /// owner drops, its material is replaced or the override drops. Loading
+    /// frames do not evict them. The normal four-frame grace window then
+    /// applies to the whole material for user materials and VSM blur materials
     /// (`docs/api.md` decision 13): while it is being drawn, variants compiled
     /// for later, such as a pass or a light that is still off, stay warm too.
     /// Renderer-owned materials shared across unrelated scenes (background,
@@ -2975,6 +3032,7 @@ impl Renderer {
                 sub_draws: None,
                 texture_overrides: Vec::new(),
                 group: None,
+                compile_materials: None,
                 variant_owner,
             });
         }
@@ -3244,7 +3302,8 @@ impl Renderer {
             // other side of the selection and draw the rest with the pass's
             // own material (`resetSceneState()` has cleared
             // `scene.overrideMaterial` for them).
-            let source = item.material(&object).unwrap_or(&self.default_material);
+            let original = item.material(&object);
+            let source = original.unwrap_or(&self.default_material);
             let (material, key) = match &self.outline_selection {
                 Some(selection) => match selection.material_for(&object) {
                     Some(material) => (Cow::Borrowed(material), MaterialKey::of(material)),
@@ -3372,6 +3431,13 @@ impl Renderer {
                 // `MeshStandardNodeMaterial` in an environment scene and in the
                 // real scene — already gets two programs.
                 key,
+                compile_materials: (mode == PassMode::Compile).then(|| CompileMaterials {
+                    source: original.map(|m| m.id.get()),
+                    material_index: item.group.map(|group| group.material_index),
+                    scene_override: key
+                        .source
+                        .and_then(|_| scene.override_material.as_ref().map(|m| m.id.lifetime())),
+                }),
                 variant_owner,
                 setup: SetupContext {
                     array_cameras: camera.sub_cameras().len(),
@@ -3924,7 +3990,8 @@ impl Renderer {
                 .geometry()
                 .expect("three-rs: the render list only holds drawables")
                 .clone();
-            let source = item.material(&object).unwrap_or(&self.default_material);
+            let original = item.material(&object);
+            let source = original.unwrap_or(&self.default_material);
             // The shadow material is never `wireframe`, so neither is the
             // draw.
             let primitive = Primitive::of(&object, &geometry, false);
@@ -3949,6 +4016,11 @@ impl Renderer {
                 geometry: geometry.clone(),
                 material: shadow_material,
                 key: shadow_key,
+                compile_materials: (mode == PassMode::Compile).then(|| CompileMaterials {
+                    source: original.map(|m| m.id.get()),
+                    material_index: item.group.map(|group| group.material_index),
+                    scene_override: None,
+                }),
                 variant_owner: None,
                 setup: SetupContext {
                     array_cameras: 0,
@@ -4096,6 +4168,7 @@ impl Renderer {
                     texture_overrides: Vec::new(),
                     group: None,
                     object_center: Vector2::new(0.5, 0.5),
+                    compile_materials: None,
                     variant_owner,
                 }];
                 match mode {
@@ -4446,6 +4519,7 @@ impl Renderer {
             geometry: self.quad_geometry(),
             material,
             key,
+            compile_materials: None,
             variant_owner: None,
             // `QuadMesh` draws through its own
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
@@ -5507,6 +5581,7 @@ impl Renderer {
             geometry: self.quad_geometry(),
             material,
             key,
+            compile_materials: None,
             variant_owner: None,
             // `QuadMesh` draws through its own
             // `OrthographicCamera( - 1, 1, 1, - 1, 0, 1 )`.
@@ -6437,7 +6512,9 @@ impl Renderer {
                 }
                 PassMode::Compile => {
                     if let Some(owner) = owner {
-                        states.compile_owners.insert(owner.address(), owner.clone());
+                        states
+                            .compile_owners
+                            .insert(owner.address(), CompileOwner::new(owner, item));
                     }
                 }
             }
@@ -6470,7 +6547,9 @@ impl Renderer {
                     }
                     PassMode::Compile => {
                         if let Some(owner) = owner {
-                            entry.compile_owners.insert(owner.address(), owner.clone());
+                            entry
+                                .compile_owners
+                                .insert(owner.address(), CompileOwner::new(owner, item));
                         }
                     }
                 }
@@ -6527,7 +6606,7 @@ impl Renderer {
         let mut compile_owners = HashMap::new();
         if states.evict_per_variant && mode == PassMode::Compile {
             if let Some(owner) = owner {
-                compile_owners.insert(owner.address(), owner.clone());
+                compile_owners.insert(owner.address(), CompileOwner::new(owner, item));
             }
         }
         states.depends_on_samples |= node.depends_on_samples;

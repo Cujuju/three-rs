@@ -751,12 +751,25 @@ scene ever rendered. Each material's cache state therefore keeps `last_used`
 (preserving decision 13 unchanged for applications that never call `compile()`,
 so drawing a material keeps all of its drawn variants warm across toggles)
 alongside weak handles to the owners (objects, scenes, or lights) that
-precompiled it. A state stays live while fresh or while any compile owner is
-alive; drawing an item removes only that item's own owner, leaving other scenes
-sharing a background, output quad, or VSM material pinned. A fresh material
-keeps every variant, so a pass or a light compiled for later stays warm while
-its scene renders without it. A variant can also hold a spot light's `map`,
-`color_node` or `ies_map`, or a shadow's `shadow_node` or `filter_node`.
+precompiled it. A state stays live while fresh or while any compile pin
+remains valid. Drawing an item removes only that item's pin, leaving other
+owners' pins intact.
+
+For scene and shadow draws, the object must still have the original material
+in the same slot. A grouped mesh checks each group's `material_index`
+independently. Replacing one material releases its pin even if the application
+keeps the old material alive. Other slots stay warm. Reordering the array
+can invalidate pins for moved materials, so their programs may rebuild after
+loading frames even if the mesh still uses them. A draw that used the fallback
+default material requires the object to still have no material of its own.
+An override draw also checks a weak handle to the scene override. A detached
+override kept alive elsewhere can retain its pin until dropped, provided the
+object and its source slot still match.
+
+A fresh material keeps every variant, so a pass or a light compiled for
+later stays warm while its scene renders without it. A variant can also hold
+a spot light's `map`, `color_node` or `ies_map`, or a shadow's `shadow_node`
+or `filter_node`.
 Scene lights with identical inputs can share a variant. When no light at
 that index still holds those inputs, the renderer evicts the variant after
 the grace window even if its compile owner is still alive.
@@ -765,11 +778,11 @@ scenes (the background skybox, canvas output quad, and fallback default
 material) track `last_used` and compile owners per variant instead of across
 the whole material, so drawing one scene's background or output quad does not
 keep another dropped scene's variant cached while live compiled variants stay
-pinned. Background-node and environment-node variants also carry a weak handle
-to the node itself, so replacing and dropping a scene's background before its
-first draw evicts that variant even while the scene stays alive; a variant on
-`output_material`, `default_material`, or a background whose node is still held
-alive stays pinned if compiled and never drawn until its compiling owner drops.
+pinned. Background, canvas output and VSM blur draws have no object material
+slot to check. Their compile pins track only the owning scene or light.
+Background-node and environment-node variants separately track the node
+weakly, so dropping a replaced background can evict its variant even while
+the scene stays alive.
 
 A VSM blur program also tracks its pass's fragment node weakly. Compiling
 keeps the program warm across loading frames while the graph owns its maps.
