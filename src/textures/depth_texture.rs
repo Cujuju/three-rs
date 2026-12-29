@@ -4,7 +4,7 @@
 //! `DepthTexture` referenced both by the render target and by the quad
 //! material's colour node — maps across directly.
 
-use super::TextureId;
+use super::{GpuTexture, TextureId};
 use crate::error::Error;
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
@@ -76,7 +76,7 @@ pub struct DepthTextureInner {
     pub height: u32,
     /// The GPU texture, created by the renderer when the owning render target
     /// is first used.
-    pub(crate) gpu: Option<wgpu::Texture>,
+    pub(crate) gpu: GpuTexture,
     /// The first target to attach this texture owns its storage.
     pub(crate) owner: Weak<RefCell<crate::renderer::RenderTargetInner>>,
     /// Whether a draw or copy initialized this GPU allocation, across all targets.
@@ -127,7 +127,7 @@ impl DepthTexture {
                 min_filter: TextureFilter::Nearest,
                 width: 0,
                 height: 0,
-                gpu: None,
+                gpu: GpuTexture::Empty,
                 owner: Weak::new(),
                 initialized: false,
                 multisample: false,
@@ -154,7 +154,7 @@ impl DepthTexture {
         let mut inner = self.0.borrow_mut();
         if inner.multisample != multisample {
             inner.multisample = multisample;
-            inner.gpu = None;
+            inner.gpu = GpuTexture::Empty;
         }
     }
 
@@ -167,7 +167,7 @@ impl DepthTexture {
         let mut inner = self.0.borrow_mut();
         if !inner.copyable {
             inner.copyable = true;
-            inner.gpu = None;
+            inner.gpu = GpuTexture::Empty;
         }
     }
 
@@ -215,7 +215,7 @@ impl DepthTexture {
     /// The format it has as an attachment: a framebuffer copy keeps its
     /// source's, stencil aspect included.
     pub(crate) fn attachment_format(&self) -> wgpu::TextureFormat {
-        let allocated = self.0.borrow().gpu.as_ref().map(|gpu| gpu.format());
+        let allocated = self.0.borrow().gpu.get().map(|gpu| gpu.format());
         allocated.unwrap_or_else(|| self.gpu_format())
     }
 

@@ -20,6 +20,26 @@ pub use data_texture::{DataTexture, DataTextureData, DataTextureInner};
 pub use depth_texture::{DepthTexture, DepthTextureInner, TextureFilter, TextureType};
 pub use texture::{MinFilter, Mipmap, Texture, TextureInner, Wrapping};
 
+/// Rebuildable uploads belong to the renderer. Thread-local lookup tables
+/// can outlive the device and must never postpone its destruction to TLS cleanup.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum GpuTexture {
+    #[default]
+    Empty,
+    Owned(wgpu::Texture),
+    Cached(std::rc::Weak<wgpu::Texture>),
+}
+
+impl GpuTexture {
+    pub(crate) fn get(&self) -> Option<wgpu::Texture> {
+        match self {
+            Self::Empty => None,
+            Self::Owned(gpu) => Some(gpu.clone()),
+            Self::Cached(gpu) => gpu.upgrade().map(|gpu| (*gpu).clone()),
+        }
+    }
+}
+
 /// `Texture.id` — three.js' `_textureId ++`, shared by every texture class the
 /// port has, the way `Source`/`Texture` ids are one counter upstream.
 ///
