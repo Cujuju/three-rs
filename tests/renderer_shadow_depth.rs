@@ -1,6 +1,5 @@
-//! GPU readback tests for the inputs `Renderer._getShadowNodes()` forwards to
-//! the shadow pass: `depth_node` (issue #70), and the alpha and mask a caster is
-//! cut by (issue #85).
+//! GPU readback tests for shadow caster deformation (#106), `depth_node` (#70),
+//! and the alpha and mask a caster is cut by (#85).
 //!
 //! A `depthNode`'s value is the depth the shadow map stores, so a caster
 //! writing the far plane casts no shadow. Nor does one whose texels all fail
@@ -9,6 +8,9 @@
 //! The scene is that of `renderer_shadow_position.rs`: a white receiver on
 //! `z = 0`, a light at `(0, 5, 4)` and casters at `y = 2.5`, `z = 2`, whose
 //! shadows land on `y = 0` where the camera sees the receiver unobstructed.
+
+#[path = "renderer_shadow_depth/deformation.rs"]
+mod deformation;
 
 use std::rc::Rc;
 use std::sync::Mutex;
@@ -32,6 +34,11 @@ const SHADOW_FAR: f64 = 25.0;
 /// Where the two casters' shadows land for every light kind.
 const SHADOW_X: f64 = 2.0;
 const CASTER_Y: f64 = 2.5;
+const CASTER_Z: f64 = 2.0;
+
+fn caster_geometry() -> three_rs::BufferGeometry {
+    box_geometry(0.9, 0.9, 0.4, 1, 1, 1)
+}
 
 static GPU: Mutex<()> = Mutex::new(());
 
@@ -131,16 +138,18 @@ impl Stage {
     }
 
     fn add_caster(&self, shadow_x: f64, material: MeshBasicNodeMaterial) -> ObjectRef {
-        let caster = Mesh::new(Rc::new(box_geometry(0.9, 0.9, 0.4, 1, 1, 1)), material);
+        let caster = Mesh::new(Rc::new(caster_geometry()), material);
+        self.place_caster(&caster, self.light.caster_x(shadow_x));
+        caster
+    }
+
+    fn place_caster(&self, caster: &ObjectRef, x: f64) {
         {
             let mut object = caster.borrow_mut();
-            object
-                .position
-                .set(self.light.caster_x(shadow_x), CASTER_Y, 2.0);
+            object.position.set(x, CASTER_Y, CASTER_Z);
             object.cast_shadow = true;
         }
-        self.scene.add(&caster);
-        caster
+        self.scene.add(caster);
     }
 
     /// The red channel at world `(x, 0, 0)`.
