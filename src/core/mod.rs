@@ -3,6 +3,7 @@
 mod buffer_attribute;
 mod buffer_geometry;
 mod clock;
+mod event_dispatcher;
 mod events;
 mod indirect_storage_buffer_attribute;
 mod layers;
@@ -21,6 +22,7 @@ pub use buffer_geometry::{
     BoundingBox, BoundingSphere, BufferGeometry, DrawRange, GeometryId, Group, Index,
 };
 pub use clock::Clock;
+pub use event_dispatcher::{EventDispatcher, EventListener};
 pub use events::{
     ListenerHandle, ObjectRenderHook, SceneEvent, SceneEventListener, SceneEventListeners,
     SceneEventType, SceneRenderHook, UpdateMatrixWorldOverride,
