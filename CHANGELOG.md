@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
+follow this one. Still on wgpu 30. Known limitation: everything here was
+graded on Vulkan and in headless Chrome only. Metal has not been run since
+the move to r188, so a Metal-only fault would be fixed in a patch release.
+
 Breaking: the three.js pin moves from 5f610f5 (r187) to the r188 tag
 (ef8cc643), which has 254 `webgpu_*` pages where the old one had 231. The
 existing ports follow r188, and 91 more pages are ported.
@@ -208,6 +215,16 @@ existing ports follow r188, and 91 more pages are ported.
 - `GaussianBlurNode` blurs a float texture in float targets, not 8-bit ones.
 - A 32-bit float 3D texture is filtered linearly where the device can.
 - `normal_view()` inside an `Fn()` body faces by the material's side.
+
+## sdf-text 0.5.0 - 2026-12-30
+
+Breaking only in what it depends on: it moves to `three-rs` 0.5. No API of
+its own changed.
+
+## three-rs-controls 0.5.0 - 2026-12-30
+
+Breaking only in what it depends on: it moves to `three-rs` 0.5 and
+`sdf-text` 0.5. No API of its own changed.
 
 ## [0.4.0] - 2026-12-24
 
@@ -1460,7 +1477,8 @@ _Ships alongside the 0.1.1 fix, both already on `main` before this tag._
   the `WebGPURenderer` port on wgpu with a TSL-generated node system, the
   core materials, lights and shadow maps, and the first graded examples.
 
-[Unreleased]: https://github.com/oneilltomhq/three-rs/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/oneilltomhq/three-rs/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/oneilltomhq/three-rs/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/oneilltomhq/three-rs/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/oneilltomhq/three-rs/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/oneilltomhq/three-rs/compare/v0.1.2...v0.2.0
