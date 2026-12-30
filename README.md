@@ -571,7 +571,7 @@ wgpu types are part of the public API (a caller-owned `Device` and `Queue`,
 external textures), so an application that uses wgpu directly must use the
 same wgpu major version as three-rs, or it builds two copies that cannot
 exchange values. Each three-rs minor release tracks one wgpu major: 0.1 to
-0.4 are all on wgpu 30. Moving to a new wgpu major is a breaking change, so it
+0.5 are all on wgpu 30. Moving to a new wgpu major is a breaking change, so it
 comes in a minor release, never in a patch release.
 
 ```sh
