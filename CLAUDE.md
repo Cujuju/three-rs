@@ -8,7 +8,7 @@ Never `git switch`, `git checkout` or commit in `main/`. It is the clean copy to
 
 Start a branch from `three-rs/`, not from inside a worktree: `git worktree add <branch> -b <branch> main`.
 
-When a branch is done: `git worktree remove <branch>` from `three-rs/`. The branch itself stays.
+When a branch is done, settle its T3 thread; that removes the worktree. Otherwise, on Windows run `pwsh -NoProfile -File ~/.claude/skills/cujuju/worktree/finish.ps1 -Mode Remove -Target <path>` from outside it, never `git worktree remove`. On other platforms use `git worktree remove <branch>` from `three-rs/`. The branch itself stays.
 
 Sessions start inside a worktree (`main/` or `<branch>/`), never in `three-rs/` itself.
 
