@@ -35,6 +35,12 @@ export async function checkViewOptions( page ) {
 	for ( const deviceScaleFactor of [ 2, 1.5 ] ) {
 
 		await page.setViewport( { ...viewport, deviceScaleFactor } );
+		// Emulated ratios fire no media query event in Chrome 153 and later. Real zoom does.
+		await page.evaluate( () => {
+
+			for ( const query of [ ...resolutions.keys() ] ) query.dispatchEvent( new Event( 'change' ) );
+
+		} );
 		await page.waitForFunction( ratio => {
 
 			const canvas = canvases[ 0 ];

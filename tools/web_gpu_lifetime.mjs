@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { once } from 'node:events';
+import { SWIFTSHADER } from './web_swiftshader.mjs';
 
 const vendor = createRequire(resolve(process.env.THREE_JS_DIR, 'package.json'));
 const puppeteer = vendor('puppeteer');
@@ -30,10 +31,9 @@ await once(server, 'listening');
 let browser;
 try {
     browser = await puppeteer.launch({
-        executablePath: process.env.CHROME || puppeteer.executablePath(),
+        executablePath: process.env.CHROME || await puppeteer.executablePath(),
         headless: true,
-        args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader',
-            '--use-vulkan=swiftshader', '--ignore-gpu-blocklist']
+        args: SWIFTSHADER
     });
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}/`);

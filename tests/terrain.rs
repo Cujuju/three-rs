@@ -81,18 +81,30 @@ fn check_chunks(renderer: &mut Renderer, app: &mut App) {
     );
 }
 
+/// The eastern half, less the shared edge where both open sheets cast.
+fn past_seam(pixels: &[u8]) -> Vec<u8> {
+    const SEAM_PIXELS: usize = 2;
+    half(pixels, true)
+        .as_chunks::<{ ROW / 2 }>()
+        .0
+        .iter()
+        .flat_map(|row| &row[SEAM_PIXELS * 4..])
+        .copied()
+        .collect()
+}
+
 fn check_shadow(renderer: &mut Renderer, app: &mut App) {
-    // Only a shadow can carry the western summit across the centre line.
-    let shadowed = half(&draw(renderer, app, 0.0), true);
+    // Only a shadow can carry the western summit past the seam.
+    let shadowed = past_seam(&draw(renderer, app, 0.0));
     app.west.borrow_mut().cast_shadow = false;
-    let lit = half(&draw(renderer, app, 0.0), true);
+    let lit = past_seam(&draw(renderer, app, 0.0));
     assert!(shadowed != lit, "decoded western summit cast no shadow");
     app.west.borrow_mut().cast_shadow = true;
     let west = app.west.borrow().geometry().unwrap().clone();
     app.mesher
         .dispatch(renderer, &west, false, terrain::SEABED, false);
     assert!(
-        half(&draw(renderer, app, 0.0), true) == lit,
+        past_seam(&draw(renderer, app, 0.0)) == lit,
         "stale summit shadow"
     );
 }

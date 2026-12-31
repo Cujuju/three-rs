@@ -2,6 +2,7 @@
 // node tools/web_embedded_views.mjs
 import assert from 'node:assert/strict';
 import { checkViewOptions } from './web_view_options.mjs';
+import { SWIFTSHADER } from './web_swiftshader.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -34,8 +35,7 @@ const resources = new Map( [
 ] );
 const browser = await puppeteer.launch( {
 	headless: true, executablePath: process.env.CHROME || await puppeteer.executablePath(),
-	args: [ '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=swiftshader',
-		'--use-vulkan=swiftshader', '--ignore-gpu-blocklist' ],
+	args: SWIFTSHADER,
 } );
 
 try {
