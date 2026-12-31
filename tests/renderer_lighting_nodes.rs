@@ -789,10 +789,11 @@ fn replacing_a_registered_node_updates_an_off_scene_light() {
     drop(older);
     stage.assert_shadowed(POINT_LIT, "empty setup");
     let gated = register_gated_point();
-    drop(empty);
     stage.assert_lit(POINT_LIT, "wrapped point");
     stage.assert_shadowed(POINT_SHADOW, "wrapped shadow");
     drop(gated);
+    stage.assert_shadowed(POINT_LIT, "previous empty setup restored");
+    drop(empty);
     stage.assert_lit(POINT_LIT, "restored point");
 }
 

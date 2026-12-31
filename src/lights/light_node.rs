@@ -13,11 +13,17 @@ use crate::materials::phong::LightDesc;
 use crate::nodes::tsl::{irradiance, light_color_intensity, uniform};
 use crate::nodes::{NodeRef, Type, UniformGroup, UniformSource};
 
-/// Owns a light class's setup callback. Dropping the current handle restores
-/// built-in setup. Dropping a superseded handle leaves its replacement intact.
-/// Registration is shared by renderers on the current thread, like the
-/// single-threaded scene graph. The last registration for the exact type wins.
-/// Register between renders. Use uniforms for values that change between draws.
+/// Owns a light class's setup callback. All renderers on the current thread
+/// use the newest live registration for the exact type. Dropping it restores
+/// the previous live registration, or built-in setup if none remains.
+///
+/// Register and drop handles between renders, never inside a callback.
+/// To avoid a reference cycle, capture a `Weak` reference to the handle's
+/// owner if the callback needs access to it.
+///
+/// For frequent toggles, gating on intensity and setting it to zero saves
+/// program builds. Each visible registered light's ID enters the program key,
+/// so hiding lights can add cached variants. Intensity only updates a uniform.
 ///
 /// ```
 /// use three_rs::PointLight;
@@ -83,19 +89,25 @@ struct Registration {
     id: u64,
 }
 
+type Registrations = HashMap<LightKind, Vec<Weak<Registration>>>;
+
 thread_local! {
-    static NODES: RefCell<HashMap<LightKind, Weak<Registration>>> = RefCell::default();
+    static NODES: RefCell<Registrations> = RefCell::default();
+}
+
+fn newest(nodes: &Registrations, kind: LightKind) -> Option<Rc<Registration>> {
+    nodes.get(&kind)?.iter().rev().find_map(Weak::upgrade)
 }
 
 impl Drop for LightNodeRegistration {
     fn drop(&mut self) {
         let _ = NODES.try_with(|nodes| {
             let mut nodes = nodes.borrow_mut();
-            if nodes
-                .get(&self.0.kind)
-                .is_some_and(|node| node.as_ptr() == Rc::as_ptr(&self.0))
-            {
-                nodes.remove(&self.0.kind);
+            if let Some(entries) = nodes.get_mut(&self.0.kind) {
+                entries.retain(|node| node.as_ptr() != Rc::as_ptr(&self.0));
+                if entries.is_empty() {
+                    nodes.remove(&self.0.kind);
+                }
             }
         });
     }
@@ -137,14 +149,14 @@ impl LightNodeRegistration {
             setup: Box::new(setup),
             id,
         });
-        NODES.with_borrow_mut(|nodes| nodes.insert(kind, Rc::downgrade(&node)));
+        NODES.with_borrow_mut(|nodes| nodes.entry(kind).or_default().push(Rc::downgrade(&node)));
         Self(node)
     }
 }
 
 impl LightKind {
     fn registration(self) -> Option<Rc<Registration>> {
-        NODES.with_borrow(|nodes| nodes.get(&self).and_then(Weak::upgrade))
+        NODES.with_borrow(|nodes| newest(nodes, self))
     }
 
     pub(crate) fn node_id(self) -> Option<u64> {
@@ -186,7 +198,7 @@ impl LightDesc {
             }
             let mut state = None;
             for (light, id) in lights.iter().zip(ids) {
-                if let Some(node) = nodes.get(&light.kind).and_then(Weak::upgrade) {
+                if let Some(node) = newest(nodes, light.kind) {
                     (node.id, id).hash(state.get_or_insert_with(DefaultHasher::new));
                 }
             }
