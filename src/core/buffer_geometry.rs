@@ -791,12 +791,13 @@ impl BufferGeometry {
     }
 
     /// Set both local bounds on shared geometry, including GPU-generated positions.
-    /// These take precedence over `bounding_sphere` and computed bounds until cleared with `None`.
+    /// These override `bounding_sphere` and computed bounds until cleared with `None`.
+    /// Transforming CPU positions recomputes both bounds.
     pub fn set_bounds(&self, bounds: Option<(BoundingBox, BoundingSphere)>) {
         self.live_bounds.set(bounds);
     }
 
-    fn explicit_sphere(&self) -> Option<BoundingSphere> {
+    pub(crate) fn explicit_sphere(&self) -> Option<BoundingSphere> {
         self.live_bounds
             .get()
             .map(|(_, sphere)| sphere)
@@ -818,6 +819,13 @@ impl BufferGeometry {
         }
     }
 
+    pub(crate) fn explicit_box(&self) -> Option<BoundingBox> {
+        self.live_bounds
+            .get()
+            .map(|(bounds, _)| bounds)
+            .or_else(|| self.position()?.original_box.as_deref().copied())
+    }
+
     /// Returns the box from [`set_bounds`](Self::set_bounds) when present.
     /// Otherwise `BufferGeometry.computeBoundingBox()` — `Box3.setFromBufferAttribute(
     /// position )`. `None` when there is no position attribute, or when
@@ -829,13 +837,8 @@ impl BufferGeometry {
     /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) for when the
     /// cache is recomputed.
     pub fn compute_bounding_box(&self) -> Option<BoundingBox> {
-        if let Some((bounds, _)) = self.live_bounds.get() {
-            return Some(bounds);
-        }
-        if let Some(bounds) = self.position()?.original_box.as_deref() {
-            return Some(*bounds);
-        }
-        self.cached_bounds().map(|(bounding_box, _)| bounding_box)
+        self.explicit_box()
+            .or_else(|| self.cached_bounds().map(|(bounding_box, _)| bounding_box))
     }
 
     /// `BufferGeometry.computeBoundingSphere()`: the bounding box's centre, then
@@ -1103,10 +1106,15 @@ impl BufferGeometry {
             normal.apply_normal_matrix(&normal_matrix);
         }
 
-        if self.bounding_sphere.is_some() {
-            // `computeBoundingSphere()`, which the override would answer.
-            if let Some((_, sphere)) = self.cached_bounds() {
-                self.bounding_sphere = Some(sphere);
+        if self.explicit_sphere().is_some() {
+            // Recompute from transformed positions, bypassing both overrides.
+            if let Some(bounds) = self.cached_bounds() {
+                if self.live_bounds.get().is_some() {
+                    self.set_bounds(Some(bounds));
+                }
+                if self.bounding_sphere.is_some() {
+                    self.bounding_sphere = Some(bounds.1);
+                }
             }
         }
 
@@ -1265,6 +1273,22 @@ mod tests {
             BufferAttribute::new(vec![-1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0], 3),
         );
         geometry
+    }
+
+    #[test]
+    fn transforms_recompute_live_bounds() {
+        let mut geometry = triangle();
+        geometry.set_bounds(Some((
+            geometry.compute_bounding_box().unwrap(),
+            geometry.compute_bounding_sphere().unwrap(),
+        )));
+        geometry.scale(2.0, 3.0, 1.0).translate(7.0, 0.0, 0.0);
+        let bounds = geometry.compute_bounding_box().unwrap();
+        assert_eq!(bounds.min, Vector3::new(5.0, 0.0, 0.0));
+        assert_eq!(bounds.max, Vector3::new(9.0, 6.0, 0.0));
+        let sphere = geometry.compute_bounding_sphere().unwrap();
+        assert_eq!(sphere.center, bounds.center());
+        assert_eq!(sphere.radius, 13_f64.sqrt());
     }
 
     #[test]

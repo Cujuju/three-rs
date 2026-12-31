@@ -574,16 +574,12 @@ impl BatchedMesh {
         }
         info.start = start;
         info.count = count;
-        // Compression saves the object-space box before quantizing positions.
-        // Ordinary ranges compute their bounds lazily from the packed vertices.
-        info.bounding_box = position
-            .original_box
-            .as_deref()
+        // Copy explicit bounds. Ordinary ranges compute them lazily from packed vertices.
+        info.bounding_box = geometry
+            .explicit_box()
             .map(|bounds| Box3::new(bounds.min, bounds.max));
-        // three.js clones `geometry.boundingSphere` when it is set; the port's
-        // field is that same explicit sphere.
         info.bounding_sphere = geometry
-            .bounding_sphere
+            .explicit_sphere()
             .map(|sphere| Sphere::new(sphere.center, sphere.radius));
 
         self.visibility_changed = true;
