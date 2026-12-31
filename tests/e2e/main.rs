@@ -60,6 +60,10 @@ const STEADY_FRAMES: u32 = 3;
 /// cannot pass on any rung. Re-measure with `cargo test --test e2e --
 /// --nocapture` (debug) or `cargo run --release --bin viewer -- <example>
 /// --headless --frames 40` (release).
+///
+/// A software adapter (lavapipe) is not held to it: there the frame's time is
+/// the rasteriser's, seconds on some pages. `steady_frame_builds_nothing`
+/// still fails there on anything rebuilt or uploaded again.
 const STEADY_FRAME_CEILING: Duration = if cfg!(debug_assertions) {
     Duration::from_millis(600)
 } else {
@@ -68,7 +72,7 @@ const STEADY_FRAME_CEILING: Duration = if cfg!(debug_assertions) {
 
 /// Renders `STEADY_FRAMES` more frames through the example's own `animate()`,
 /// waits for the GPU after each, prints their times, and asserts the last is
-/// under [`STEADY_FRAME_CEILING`]. Called after the pixel comparison, so the
+/// under [`STEADY_FRAME_CEILING`], unless the adapter is a CPU. Called after the pixel comparison, so the
 /// graded frame is untouched.
 fn steady_frame<A>(name: &str, app: &mut A, animate: fn(&mut A), device: fn(&A) -> &wgpu::Device) {
     let mut times = Vec::with_capacity(STEADY_FRAMES as usize);
@@ -93,6 +97,10 @@ fn steady_frame<A>(name: &str, app: &mut A, animate: fn(&mut A), device: fn(&A) 
         listed.join(", "),
         STEADY_FRAME_CEILING.as_millis()
     );
+    if device(app).adapter_info().device_type == wgpu::DeviceType::Cpu {
+        println!("{name}: software adapter, ceiling not applied");
+        return;
+    }
 
     assert!(
         last <= STEADY_FRAME_CEILING,
