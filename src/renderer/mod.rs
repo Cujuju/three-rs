@@ -936,6 +936,7 @@ struct CachedProgram {
 /// Identities only. Keeping the shadow graph or filter here would pin its lights.
 #[derive(Default, PartialEq)]
 struct LightResourceIds {
+    registration: Option<u64>,
     spot: SpotLightMapIds,
     shadow_node: Option<usize>,
     filter_node: Option<usize>,
@@ -944,6 +945,7 @@ struct LightResourceIds {
 impl LightResourceIds {
     fn of(node: &ObjectRef, light: &LightObject, shadow: Option<&LightShadow>) -> Self {
         Self {
+            registration: light.kind.node_id(),
             spot: light.spot_maps(node).ids(),
             shadow_node: shadow
                 .and_then(|s| s.shadow_node.as_ref())
@@ -956,6 +958,7 @@ impl LightResourceIds {
 
     fn of_scene_light(light: &LightDesc) -> Self {
         let mut ids = Self {
+            registration: light.kind.node_id(),
             spot: light.spot.ids(),
             ..Self::default()
         };
@@ -983,7 +986,8 @@ impl LightResourceIds {
 
     fn matches(&self, node: &ObjectRef, light: &LightObject) -> bool {
         let current = Self::of(node, light, light.shadow.as_deref());
-        self.spot == current.spot
+        self.registration == current.registration
+            && self.spot == current.spot
             && (self.shadow_node.is_none() || self.shadow_node == current.shadow_node)
             && (self.filter_node.is_none() || self.filter_node == current.filter_node)
     }
@@ -3198,6 +3202,7 @@ impl Renderer {
             .iter()
             .map(|light| light.borrow().id)
             .collect();
+        lighting.scene_node_key = LightDesc::node_key(&light_descs, &lighting.scene_lights);
         lighting.context_shadow = self
             .context_shadow
             .as_ref()
@@ -11265,6 +11270,7 @@ fn light_state(
     let shadow = own_shadow.or(light.shadow.as_deref());
     LightState {
         color: light.color_intensity(),
+        intensity: light.light.intensity,
         view_position,
         distance: light.distance,
         decay: light.decay,

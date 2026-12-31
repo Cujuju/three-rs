@@ -424,14 +424,6 @@ fn shadow_factor(
     }
 }
 
-/// `AmbientLightNode.setup()` — `irradiance += lightColor`, no attenuation.
-/// The first one's assign emits `irradiance`'s zero initialiser above it.
-pub(crate) fn ambient_lights(indices: &[usize], out: &mut Vec<NodeRef>) {
-    for index in indices {
-        out.push(irradiance().assign(irradiance().add(light_color_intensity(*index))));
-    }
-}
-
 /// One direct light's contribution: its `lightDirection` / `lightColor` pair
 /// (including the shadow factor when it casts one) fed through
 /// `PhongLightingModel.direct()`.

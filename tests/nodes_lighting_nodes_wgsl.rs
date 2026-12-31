@@ -213,3 +213,85 @@ fn lighting_nodes_match_three() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
+
+#[test]
+fn standard_point_gate_contains_shadow_and_attenuation() {
+    use three_rs::nodes::{BindingDesc, UniformSource};
+    use three_rs::textures::CubeDepthTexture;
+    use three_rs::{Color, MeshBasicNodeMaterial, PointLight};
+
+    let _registration = PointLight::register_node(|light| {
+        let lit = light.intensity().greater_than(0.0);
+        vec![three_rs::nodes::tsl::if_then(lit, light.setup_builtin())]
+    });
+    let light = page::point(1.0);
+    let mut ctx = context(Some(light.borrow().id));
+    let desc = &mut ctx.lights[0];
+    desc.kind = LightKind::Point;
+    desc.spot.light = light.downgrade();
+    let map_size = light
+        .borrow()
+        .light()
+        .unwrap()
+        .shadow
+        .as_ref()
+        .unwrap()
+        .map_size
+        .x;
+    desc.shadow_map = Some(ShadowMap::Cube(CubeDepthTexture::new(map_size as u32)));
+    let material = MeshBasicNodeMaterial::standard(Color::from_hex(0xffffff), 1.0, 0.0);
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    let uniform = |source| {
+        program
+            .groups
+            .iter()
+            .flatten()
+            .find_map(|binding| {
+                let BindingDesc::Uniforms { members, .. } = binding else {
+                    return None;
+                };
+                members
+                    .iter()
+                    .find(|m| m.source == source)
+                    .map(|m| format!("render.{} ", m.name))
+            })
+            .expect("missing render uniform")
+    };
+    let intensity = uniform(UniformSource::LightIntensity(0));
+    let decay = uniform(UniformSource::LightDecay(0));
+    let cutoff = uniform(UniformSource::LightCutoffDistance(0));
+    let wgsl = &program.fragment_wgsl;
+    let gate = wgsl
+        .lines()
+        .find(|line| line.trim_start().starts_with("if (") && line.contains(&intensity))
+        .expect("intensity branch");
+    let indent = &gate[..gate.len() - gate.trim_start().len()];
+    let body = wgsl
+        .split_once(gate)
+        .unwrap()
+        .1
+        .split_once(&format!("\n{indent}}}"))
+        .unwrap()
+        .0;
+    for operation in ["textureSampleCompare(", &decay, &cutoff] {
+        assert!(body.contains(operation), "missing {operation} inside gate");
+        assert_eq!(
+            body.matches(operation).count(),
+            wgsl.matches(operation).count(),
+            "{operation} outside gate"
+        );
+    }
+}
+
+#[test]
+fn registration_releases_captured_state() {
+    use std::rc::Rc;
+    use three_rs::PointLight;
+
+    let state = Rc::new(three_rs::nodes::tsl::float(1.0));
+    let weak = Rc::downgrade(&state);
+    let registration = PointLight::register_node(move |_| vec![(*state).clone()]);
+    assert!(weak.upgrade().is_some());
+    drop(registration);
+    assert!(weak.upgrade().is_none());
+}

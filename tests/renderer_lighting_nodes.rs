@@ -719,3 +719,134 @@ fn nested_shadow_keeps_the_opted_out_casters_main_camera() {
     let red = stage.at(at);
     assert!(red <= SHADOW_MAX, "expected the black caster, got {red}");
 }
+
+// At the fixture's lit sample the point is about seven units away.
+// Offset inverse-square attenuation and Lambert's division by pi.
+const POINT_INTENSITY: f64 = 7.0 * 7.0 * std::f64::consts::PI;
+
+fn register_gated_point() -> three_rs::lights::LightNodeRegistration {
+    three_rs::PointLight::register_node(|light| {
+        let lit = light.intensity().greater_than(0.0);
+        vec![three_rs::nodes::tsl::if_then(lit, light.setup_builtin())]
+    })
+}
+
+#[test]
+fn registered_point_toggles_without_pipeline_builds() {
+    let _gpu = gpu();
+    // A positive cutoff distinguishes the branch from ordinary zero radiance.
+    const CUTOFF: f64 = POINT_INTENSITY / 2.0;
+    let _registration = three_rs::PointLight::register_node(|light| {
+        let lit = light.intensity().greater_than(CUTOFF);
+        vec![three_rs::nodes::tsl::if_then(lit, light.setup_builtin())]
+    });
+    let mut stage = Stage::new(MeshBasicNodeMaterial::phong(Color::from_hex(0xffffff)));
+    stage.render();
+    let unlit = stage.renderer.read_canvas_pixels().unwrap().2;
+
+    let light = point(0.0);
+    light.borrow_mut().cast_shadow = false;
+    stage.scene.add(&light);
+    stage.render();
+    assert_eq!(stage.renderer.read_canvas_pixels().unwrap().2, unlit);
+
+    for intensity in [POINT_INTENSITY, CUTOFF / 2.0, 0.0] {
+        light.borrow_mut().light_mut().unwrap().light.intensity = intensity;
+        stage.render();
+        let build = stage.renderer.info().build;
+        assert_eq!(build.programs_compiled, 0);
+        assert_eq!(build.pipelines_built, 0);
+        if intensity > CUTOFF {
+            assert!(stage.at(POINT_LIT) >= LIT_MIN);
+        } else {
+            assert_eq!(stage.renderer.read_canvas_pixels().unwrap().2, unlit);
+        }
+    }
+}
+
+#[test]
+fn an_unregistered_directional_light_keeps_its_program_and_shadows() {
+    let _gpu = gpu();
+    let mut stage = Stage::new(MeshBasicNodeMaterial::lambert(Color::from_hex(0xffffff)));
+    stage.scene.add(&directional(std::f64::consts::PI));
+    stage.assert_lit(PARALLEL_LIT, "built-in directional");
+    stage.assert_shadowed(PARALLEL_SHADOW, "built-in directional");
+    let expected = stage.renderer.read_canvas_pixels().unwrap().2;
+    let _registration = three_rs::PointLight::register_node(|_| Vec::new());
+    stage.render();
+    assert_eq!(stage.renderer.info().build.programs_compiled, 0);
+    assert_eq!(stage.renderer.read_canvas_pixels().unwrap().2, expected);
+}
+
+#[test]
+fn replacing_a_registered_node_updates_an_off_scene_light() {
+    let _gpu = gpu();
+    let light = point(POINT_INTENSITY);
+    let mut stage = Stage::new(colored(diffuse([&light])));
+    stage.assert_lit(POINT_LIT, "built-in point");
+    let older = register_gated_point();
+    let empty = three_rs::PointLight::register_node(|_| Vec::new());
+    drop(older);
+    stage.assert_shadowed(POINT_LIT, "empty setup");
+    let gated = register_gated_point();
+    drop(empty);
+    stage.assert_lit(POINT_LIT, "wrapped point");
+    stage.assert_shadowed(POINT_SHADOW, "wrapped shadow");
+    drop(gated);
+    stage.assert_lit(POINT_LIT, "restored point");
+}
+
+#[test]
+fn standard_gated_point_preserves_shadows() {
+    let _gpu = gpu();
+    let mut stage = Stage::new(MeshBasicNodeMaterial::standard(
+        Color::from_hex(0xffffff),
+        1.0,
+        0.0,
+    ));
+    let light = point(POINT_INTENSITY);
+    stage.scene.add(&light);
+    let _registration = register_gated_point();
+    stage.assert_lit(POINT_LIT, "standard point");
+    stage.assert_shadowed(POINT_SHADOW, "standard point shadow");
+    light.borrow_mut().light_mut().unwrap().light.intensity = 0.0;
+    stage.assert_shadowed(POINT_LIT, "standard gate closed");
+    assert_eq!(stage.renderer.info().build.pipelines_built, 0);
+}
+
+#[test]
+fn same_slot_uses_each_points_captured_uniform() {
+    use three_rs::nodes::tsl::{if_then, uniform_settable};
+    use three_rs::nodes::Type;
+
+    let _gpu = gpu();
+    let mut stage = Stage::new(MeshBasicNodeMaterial::lambert(Color::from_hex(0xffffff)));
+    let a = point(POINT_INTENSITY);
+    let b = point(POINT_INTENSITY);
+    a.borrow_mut().cast_shadow = false;
+    b.borrow_mut().cast_shadow = false;
+    let a_id = a.borrow().id;
+    let (first, first_value) = uniform_settable(Type::F32, vec![1.0]);
+    let (second, second_value) = uniform_settable(Type::F32, vec![0.0]);
+    let registration = three_rs::PointLight::register_node(move |node| {
+        let gate = if node.light().borrow().id == a_id {
+            &first
+        } else {
+            &second
+        };
+        vec![if_then(gate.greater_than(0.0), node.setup_builtin())]
+    });
+    stage.scene.add(&a);
+    stage.assert_lit(POINT_LIT, "first uniform");
+    stage.scene.remove(&a);
+    stage.scene.add(&b);
+    stage.assert_shadowed(POINT_LIT, "second uniform");
+    second_value.set(vec![1.0]);
+    stage.assert_lit(POINT_LIT, "second uniform updated");
+    stage.scene.remove(&b);
+    stage.scene.add(&a);
+    first_value.set(vec![0.0]);
+    stage.assert_shadowed(POINT_LIT, "first uniform updated");
+    drop(registration);
+    stage.assert_lit(POINT_LIT, "built-in restored");
+}

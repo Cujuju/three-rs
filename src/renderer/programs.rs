@@ -467,6 +467,8 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
 pub struct LightState {
     /// `light.color * light.intensity`, in the working colour space.
     pub color: Color,
+    /// Unscaled intensity for custom light nodes.
+    pub intensity: f64,
     /// The light's world position through the camera's view matrix.
     pub view_position: Vector3,
     /// `light.distance` — the shader's `cutoffDistance`.
@@ -516,6 +518,7 @@ impl Default for LightState {
     fn default() -> Self {
         Self {
             color: Color::new(0.0, 0.0, 0.0),
+            intensity: 0.0,
             view_position: Vector3::new(0.0, 0.0, 0.0),
             distance: 0.0,
             decay: 2.0,
@@ -1123,6 +1126,7 @@ impl<'a> UniformContext<'a> {
                 UniformSource::PointSizeScale => vec![self.point_size_scale as f32],
                 UniformSource::CameraNear => vec![self.camera_near as f32],
                 UniformSource::CameraFar => vec![self.camera_far as f32],
+                UniformSource::LightIntensity(i) => vec![self.light_at(*i).intensity as f32],
                 UniformSource::LightColorIntensity(i) => {
                     let light = self.light_at(*i);
                     vec![
