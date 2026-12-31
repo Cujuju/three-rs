@@ -2,7 +2,7 @@
 //! sit far away must still be drawn.
 //!
 //! The failure this pins down is silent. The batch node is one `InstancedMesh`
-//! over a unit `PlaneGeometry( 1, 1 )` whose quads come from `positionNode`, so
+//! over a unit `PlaneGeometry( 1, 1 )` with a matrix per glyph, so
 //! the geometry's bounding sphere is a half-unit blob at the node's origin and
 //! nothing about the members' placement reaches the frustum cull. Point a
 //! camera at the members, leave the node at the origin, and the renderer drops
@@ -75,6 +75,41 @@ fn camera_on_the_member() -> OrthographicCamera {
     camera.update_projection_matrix();
     camera.update_matrix_world();
     camera
+}
+
+#[test]
+fn glyph_matrices_map_unit_corners_to_member_bounds() {
+    let mut batch = batch_with_a_distant_member();
+    let check = |batch: &BatchedText, glyph: usize, world: &Matrix4| {
+        let object = batch.node().borrow();
+        let matrix = object.payload.instanced_mesh().unwrap().matrix_at(glyph);
+        let bounds = &batch.glyph_bounds_array()[glyph * 4..glyph * 4 + 4];
+        for (x, u) in [(-0.5, 0), (0.5, 2)] {
+            for (y, v) in [(-0.5, 1), (0.5, 3)] {
+                let mut actual = Vector3::new(x, y, 0.0);
+                actual.apply_matrix4(&matrix);
+                let mut expected = Vector3::new(bounds[u] as f64, bounds[v] as f64, 0.0);
+                expected.apply_matrix4(world);
+                // The instance matrix is uploaded as f32.
+                let tolerance = f32::EPSILON as f64 * expected.length().max(1.0);
+                assert!(
+                    actual.distance_to(&expected) <= tolerance,
+                    "{actual:?} vs {expected:?}"
+                );
+            }
+        }
+    };
+    let mut world = Matrix4::identity();
+    world.make_translation(FAR_X, 0.0, 0.0);
+    check(&batch, 0, &world);
+    world.make_rotation_y(std::f64::consts::FRAC_PI_2);
+    world.scale(&Vector3::new(2.0, 3.0, 1.0));
+    batch.set_matrix_at(0, &world);
+    check(&batch, 0, &world);
+    check(&batch, 1, &world);
+    batch.set_matrix_at(1, &Matrix4::identity());
+    check(&batch, 1, &Matrix4::identity());
+    check(&batch, 0, &world);
 }
 
 #[test]
