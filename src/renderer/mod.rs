@@ -1863,10 +1863,10 @@ pub struct Renderer {
     /// by [`BufferKey`]; swept like `interleaved_buffers`.
     vertex_attribute_buffers: HashMap<BufferKey, VertexAttributeBuffer>,
     /// `instancedArray()` storage, keyed by `BufferId`. Unlike [`buffers`] this
-    /// is **never** aged out and never re-uploaded: the buffer *is* the state —
+    /// is **never** aged out or implicitly re-uploaded: the buffer *is* the state —
     /// a compute pass writes it and the next frame reads what it wrote — so
     /// dropping it would silently reset the simulation. It lives as long as the
-    /// renderer, which is three.js' own lifetime for a `StorageBufferNode`'s
+    /// renderer unless explicitly disposed, like a `StorageBufferNode`'s
     /// backing buffer (`Backend.get( attribute ).buffer`, released only when the
     /// attribute is disposed).
     ///
@@ -6107,6 +6107,51 @@ impl Renderer {
             out.push(self.bind_group(LayoutKey::Compute(program_key), group_index, &resources));
         }
         out
+    }
+
+    /// Replace a live prefix of a floating-point storage array on this renderer.
+    /// Queue order decides whether a draw sees this upload or a compute write.
+    /// Values are packed as on the CPU, including three floats per vec3.
+    ///
+    /// Panics for partial elements, incompatible layouts or excess elements.
+    pub fn write_storage_buffer(&mut self, array: &StorageArray, values: &[f32]) {
+        let node = array.buffer_node();
+        let ty = node.element_ty;
+        assert_eq!(ty.component_type(), Type::F32);
+        assert_ne!(ty, Type::Mat3, "mat3 needs padded columns");
+        let width = ty.components();
+        assert_eq!(values.len() % width, 0);
+        assert!(values.len() / width <= node.count);
+        if values.is_empty() {
+            return;
+        }
+        let buffer = self.storage_buffer_for(node.id.get(), &node.source, node.count, ty);
+        let padded;
+        let data = if ty == Type::Vec3 {
+            padded = values
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|v| [v[0], v[1], v[2], 0.0])
+                .collect::<Vec<_>>();
+            padded.as_slice()
+        } else {
+            values
+        };
+        self.queue
+            .write_buffer(&buffer.gpu, 0, bytemuck::cast_slice(data));
+    }
+
+    /// Release simulation state on this renderer, including all views of the
+    /// same array. The next use starts from its original initial data.
+    /// Returns whether the array had a resident allocation.
+    pub fn dispose_storage_buffer(&mut self, array: &StorageArray) -> bool {
+        if let Some(buffer) = self.storage_buffers.remove(&array.id().get()) {
+            buffer.gpu.destroy();
+            true
+        } else {
+            false
+        }
     }
 
     /// Read an `instancedArray()` back to the CPU.
