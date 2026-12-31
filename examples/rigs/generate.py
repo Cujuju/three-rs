@@ -13,7 +13,7 @@ BYTE, UNSIGNED_BYTE, FLOAT = 5120, 5121, 5126
 SNORM = 127
 SHOULDER = (30, 20)
 ROOT = (255, 0, 0, 0)
-BLEND = (63, 64, 64, 64)
+BLEND = (31, 48, 16, 160)
 HAND = (0, 255, 0, 0)
 VENDOR = Path(os.environ['THREE_JS_DIR']) / 'examples/textures/ktx2'
 

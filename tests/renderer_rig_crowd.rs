@@ -60,15 +60,15 @@ fn assert_raised(flat: &[u8], raised: &[u8]) {
     assert!(shadow(raised, x, y, z) < shadow(flat, x, y, z));
     let (x, y, z) = hand(0.0);
     assert!(shadow(raised, x, y, z) > shadow(flat, x, y, z));
-    // Sleeve centre at x=61. The four rotations are 0, 60, 20 and 40 degrees.
-    // Neither the rigid hand nor the unrotated strip covers this halfway point.
+    // Probe (61,25) near the upper sleeve edge so exchanging the last two weights moves it outside.
+    let (dx, dy) = (61.0 - 30.0, 25.0 - 20.0);
     let unit = 0.8 / 127.0;
     let mut x = 30.0;
     let mut y = 20.0;
-    for (degrees, weight) in [(0.0_f64, 63.0), (60.0, 64.0), (20.0, 64.0), (40.0, 64.0)] {
+    for (degrees, weight) in [(0.0_f64, 31.0), (60.0, 48.0), (20.0, 16.0), (40.0, 160.0)] {
         let (sin, cos) = degrees.to_radians().sin_cos();
-        x += 31.0 * weight / 255.0 * cos;
-        y += 31.0 * weight / 255.0 * sin;
+        x += (dx * cos - dy * sin) * weight / 255.0;
+        y += (dx * sin + dy * cos) * weight / 255.0;
     }
     let sleeve = pixel(
         raised,
