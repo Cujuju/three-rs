@@ -235,6 +235,19 @@ fn on_init_is_submitted_first_but_numbered_after_its_caller() {
 }
 
 #[test]
+fn device_destroyed_before_first_resolve_disables_tracking() {
+    let mut renderer = Renderer::new(tracked()).unwrap();
+    if !renderer.track_timestamp() {
+        return;
+    }
+    renderer.compute(&ComputeFlow::new(Vec::new(), 1)).unwrap();
+    renderer.device().destroy();
+    let pending = renderer.resolve_timestamps_async(Compute);
+    assert!(!renderer.track_timestamp());
+    assert_eq!(block_on(pending), None);
+}
+
+#[test]
 fn lost_device_ends_pending_and_later_requests() {
     let mut renderer = Renderer::new(tracked()).unwrap();
     if !renderer.track_timestamp() {
@@ -270,22 +283,7 @@ fn shadow_output_and_present_are_distinct_calls() {
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.0, 1.0);
     renderer.set_size(16.0, 16.0);
     renderer.render(&scene, &mut camera);
-    let format = wgpu::TextureFormat::Rgba8Unorm;
-    let surface = renderer.device().create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: 16,
-            height: 16,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    assert!(renderer.present(&surface.create_view(&Default::default()), format));
+    present(&mut renderer);
     let sample = block_on(renderer.resolve_timestamps_async(Render)).unwrap();
     let expected = [
         Shadow(id, None),
@@ -310,4 +308,53 @@ fn shadow_output_and_present_are_distinct_calls() {
             .map(|p| p.duration)
             .sum::<std::time::Duration>()
     );
+}
+
+fn present(renderer: &mut Renderer) {
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let surface = renderer.device().create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 16,
+            height: 16,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    assert!(renderer.present(&surface.create_view(&Default::default()), format));
+}
+
+#[test]
+fn presentation_only_tick_keeps_the_last_render_frame() {
+    let mut renderer = Renderer::new(tracked()).unwrap();
+    if !renderer.track_timestamp() {
+        return;
+    }
+    renderer.set_size(16.0, 16.0);
+    let rendered = renderer.begin_timestamp_frame();
+    renderer.render_quad(&QuadMesh::new(MeshBasicNodeMaterial::new()));
+    let presented = renderer.begin_timestamp_frame();
+    present(&mut renderer);
+    let sample = block_on(renderer.resolve_timestamps_async(Render)).unwrap();
+    assert_eq!(sample.frame, rendered);
+    assert!(sample.frames().eq([rendered, presented]));
+    assert_eq!(
+        sample.duration,
+        sample
+            .passes
+            .iter()
+            .filter(|p| p.id.frame == rendered)
+            .map(|p| p.duration)
+            .sum::<std::time::Duration>()
+    );
+
+    present(&mut renderer);
+    let only_present = block_on(renderer.resolve_timestamps_async(Render)).unwrap();
+    assert_eq!(only_present.frame, presented);
+    assert!(only_present.duration.is_zero());
 }

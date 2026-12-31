@@ -31,16 +31,12 @@ impl Driver {
         self.0.failed.get()
     }
 
-    pub(super) fn start(
-        &self,
-        kind: TimestampQuery,
-        state: &Arc<Completion>,
-        _device: &wgpu::Device,
-    ) {
-        self.0.active.borrow_mut()[kind as usize] = Arc::downgrade(state);
-        #[cfg(not(target_arch = "wasm32"))]
+    // Allocate alongside the first query pool. The device can already be
+    // lost by the time the host first requests a resolve.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn prepare(&self, device: &wgpu::Device) {
         self.0.probe.get_or_init(|| {
-            _device.create_buffer(&wgpu::BufferDescriptor {
+            device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("three-rs timestamp device probe"),
                 size: wgpu::MAP_ALIGNMENT,
                 usage: wgpu::BufferUsages::MAP_READ,
@@ -49,10 +45,22 @@ impl Driver {
         });
     }
 
-    // Queue submission drives native callbacks without Device::poll's fatal
-    // device-loss path. A map on an already lost device fails synchronously.
+    pub(super) fn start(&self, kind: TimestampQuery, state: &Arc<Completion>) -> bool {
+        self.0.active.borrow_mut()[kind as usize] = Arc::downgrade(state);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.check_device()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            true
+        }
+    }
+
+    // A map on an already lost device fails synchronously. Cancel a
+    // successful request before the probe can be reused.
     #[cfg(not(target_arch = "wasm32"))]
-    fn progress(&self, queue: &wgpu::Queue) {
+    fn check_device(&self) -> bool {
         let probe = self.0.probe.get().expect("started readback has a probe");
         let failed = Arc::new(AtomicBool::new(false));
         let signal = failed.clone();
@@ -67,12 +75,10 @@ impl Driver {
             for request in active.iter().filter_map(Weak::upgrade) {
                 request.finish(None);
             }
-            return;
+            return false;
         }
-        queue.submit([]);
-        // The probe has no GPU uses. Unmap also cancels any outstanding map
-        // if loss interrupted submission, before the next progress check.
         probe.unmap();
+        true
     }
 
     // One sleeping timer per active driver. It only holds weak requests.
@@ -143,8 +149,9 @@ impl Completion {
     ) -> Option<Timestamp> {
         poll_fn(move |cx| {
             #[cfg(not(target_arch = "wasm32"))]
-            if !self.done() {
-                _driver.progress(&_queue);
+            // Native submission drives callbacks without Device::poll's fatal loss path.
+            if !self.done() && _driver.check_device() {
+                _queue.submit([]);
             }
             let mut state = self.0.lock().unwrap();
             if let Some(result) = &state.result {

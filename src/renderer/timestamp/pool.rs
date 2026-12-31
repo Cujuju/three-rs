@@ -125,7 +125,11 @@ impl Pool {
                     let oldest = (skipped_passes % ids.len() as u64) as usize;
                     ids.rotate_left(oldest);
                     times.rotate_left(oldest);
-                    let frame = ids.last()?.frame;
+                    let frame = ids
+                        .iter()
+                        .rfind(|id| id.context != TimestampContext::Present)
+                        .or_else(|| ids.last())?
+                        .frame;
                     let passes = valid_passes(ids, times, period);
                     let invalid_passes = count as usize / QUERIES_PER_PASS as usize - passes.len();
                     let duration = passes

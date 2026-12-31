@@ -75,7 +75,8 @@ pub struct Timestamp {
     pub frame: u64,
     /// Increases on each successful resolve, even within the same frame.
     pub sequence: u64,
-    /// Last frame's render or compute time, excluding presentation and mip generation.
+    /// Last non-presentation frame's render or compute time, excluding presentation and mip generation.
+    /// A presentation-only batch reports its last frame with zero duration.
     /// Without [Renderer::begin_timestamp_frame] this totals all frames since the last resolve.
     pub duration: Duration,
     /// Number of oldest passes evicted from this batch when the pool filled.
@@ -218,7 +219,11 @@ impl Renderer {
         };
         Some(
             t.pools[kind as usize]
-                .get_or_insert_with(|| Pool::new(&self.device))
+                .get_or_insert_with(|| {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    t.driver.prepare(&self.device);
+                    Pool::new(&self.device)
+                })
                 .allocate(id),
         )
     }
@@ -243,7 +248,9 @@ impl Renderer {
                 return None;
             }
             let state = Arc::new(Completion::default());
-            t.driver.start(kind, &state, &self.device);
+            if !t.driver.start(kind, &state) {
+                return None;
+            }
             pool.resolve(&self.device, &self.queue, latest, state.clone());
             pool.pending = Some(state.clone());
             Some((state, t.driver.clone(), pool.read.clone()))
