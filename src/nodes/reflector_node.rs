@@ -19,16 +19,14 @@
 //! `_defaultRT.texture` from every reflector and rewrites `textureNode.value`
 //! in place; a draw binds whatever `value` is when it is recorded. The port's
 //! bindings are resolved from the program, so each reflector has its own
-//! default texture, which the renderer finds in this module's registry and
-//! replaces, per draw, with the `value` the reflector had when that draw's
+//! default texture, whose graph handle owns the reflector. The renderer
+//! replaces it, per draw, with the `value` the reflector had when that draw's
 //! object came up in the render list. The draw sees the texture three's
 //! would.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
+use std::cell::{Cell, RefCell};
+use std::rc::{Rc, Weak};
 
-use crate::cameras::PerspectiveCamera;
 use crate::core::{Object3D, ObjectRef, WeakObjectRef};
 use crate::nodes::tsl::{screen_uv, texture_uv};
 use crate::nodes::NodeRef;
@@ -77,15 +75,8 @@ pub struct ReflectorBase {
     pub force_update: bool,
     /// `hasOutput`.
     pub has_output: bool,
-    /// `virtualCameras`, keyed on the id of the camera being mirrored.
-    pub(crate) virtual_cameras: HashMap<u32, PerspectiveCamera>,
-    /// `renderTargets`, keyed on the id of the *virtual* camera.
-    pub(crate) render_targets: HashMap<u32, RenderTarget>,
-    /// `_defaultRT` — what the texture node samples before this reflector has
-    /// rendered anything. One per reflector here; see the module docs.
-    pub(crate) default_render_target: RenderTarget,
-    /// `textureNode.value`.
-    pub(crate) value: Texture,
+    pub(crate) placeholder: Texture,
+    pub(crate) value: Weak<Texture>,
     /// The object [`ReflectorNode::add_target_on_setup`] defers
     /// `object.add( target )` to, until the reflector is first set up.
     pub(crate) add_target_to: Option<WeakObjectRef>,
@@ -97,7 +88,6 @@ impl std::fmt::Debug for ReflectorBase {
             .field("resolution_scale", &self.resolution_scale)
             .field("bounces", &self.bounces)
             .field("samples", &self.samples)
-            .field("virtual_cameras", &self.virtual_cameras.len())
             .finish_non_exhaustive()
     }
 }
@@ -125,60 +115,32 @@ impl Reflector {
     /// The id of the texture the texture node was built over — the binding
     /// the renderer swaps for [`value`](Self::value).
     pub(crate) fn default_texture_id(&self) -> usize {
-        self.0.borrow().default_render_target.texture().id()
+        self.0.borrow().placeholder.id()
     }
 
-    /// `textureNode.value`.
+    /// `textureNode.value` from the last renderer, or the placeholder before
+    /// rendering and after that renderer releases its targets.
     pub fn value(&self) -> Texture {
-        self.0.borrow().value.clone()
+        let base = self.borrow();
+        base.value
+            .upgrade()
+            .map_or_else(|| base.placeholder.clone(), |value| (*value).clone())
     }
 }
 
 thread_local! {
-    /// Default texture id → reflector, so the renderer can tell a reflector's
-    /// binding from any other texture's.
-    ///
-    /// The entries are strong. In three the material graph keeps the
-    /// `ReflectorBaseNode` alive through the `ReflectorNode` it holds; here
-    /// the graph holds only the texture node over the default texture, so the
-    /// registry keeps the reflector until nothing but the reflector itself
-    /// holds that texture any more ([`prune`]).
-    static REGISTRY: RefCell<HashMap<usize, Rc<RefCell<ReflectorBase>>>> =
-        RefCell::new(HashMap::new());
-    /// `const _defaultUV = screenUV.flipX()` — one node for every reflector.
+    static LIVE: Cell<usize> = const { Cell::new(0) };
     static DEFAULT_UV: NodeRef = screen_uv().flip_x();
 }
 
-impl ReflectorBase {
-    /// Whether anything outside this reflector — a material graph, a built
-    /// program's bindings — still holds its default texture.
-    fn is_sampled(&self) -> bool {
-        let texture = self.default_render_target.texture();
-        // This clone, the render target's own handle, and `value` when it is
-        // still the default texture.
-        let own = 2 + usize::from(self.value.id() == texture.id());
-        texture.handle_count() > own
+impl Drop for ReflectorBase {
+    fn drop(&mut self) {
+        let _ = LIVE.try_with(|count| count.set(count.get() - 1));
     }
 }
 
-/// Drops every reflector nothing samples any more.
-fn prune(registry: &mut HashMap<usize, Rc<RefCell<ReflectorBase>>>) {
-    registry.retain(|_, base| base.try_borrow().map_or(true, |base| base.is_sampled()));
-}
-
-/// The reflector whose default texture is `texture_id`, if there is one.
-pub(crate) fn lookup(texture_id: usize) -> Option<Reflector> {
-    REGISTRY.with(|registry| registry.borrow().get(&texture_id).cloned().map(Reflector))
-}
-
-/// Whether any reflector is still sampled — the renderer skips the per-item
-/// lookup entirely on every page that has none.
 pub(crate) fn any() -> bool {
-    REGISTRY.with(|registry| {
-        let mut registry = registry.borrow_mut();
-        prune(&mut registry);
-        !registry.is_empty()
-    })
+    LIVE.get() != 0
 }
 
 /// `ReflectorNode` — the `TextureNode` half.
@@ -218,7 +180,12 @@ impl ReflectorNode {
     /// reflection at [`uv_node`](Self::uv_node). `setUpdateMatrix( false )`,
     /// so no uv transform.
     pub fn node(&self) -> NodeRef {
-        let texture = self.reflector.0.borrow().default_render_target.texture();
+        let texture = self
+            .reflector
+            .borrow()
+            .placeholder
+            .clone()
+            .with_reflector(self.reflector.clone());
         texture_uv(&texture, self.uv_node.clone())
     }
 }
@@ -233,9 +200,7 @@ impl From<&ReflectorNode> for NodeRef {
 pub fn reflector(parameters: ReflectorParameters) -> ReflectorNode {
     // `const _defaultRT = new RenderTarget()`; `setup()` resizes it to the
     // drawing buffer before it can be sampled.
-    let default_render_target = RenderTarget::new(1, 1);
-    let value = default_render_target.texture();
-    let texture_id = value.id();
+    let placeholder = RenderTarget::new(1, 1).texture();
 
     let base = Rc::new(RefCell::new(ReflectorBase {
         target: parameters
@@ -246,16 +211,12 @@ pub fn reflector(parameters: ReflectorParameters) -> ReflectorNode {
         samples: parameters.samples,
         force_update: false,
         has_output: false,
-        virtual_cameras: HashMap::new(),
-        render_targets: HashMap::new(),
-        default_render_target,
-        value,
+        placeholder,
+        value: Weak::new(),
         add_target_to: None,
     }));
 
-    REGISTRY.with(|registry| {
-        registry.borrow_mut().insert(texture_id, base.clone());
-    });
+    LIVE.set(LIVE.get() + 1);
 
     ReflectorNode {
         uv_node: DEFAULT_UV.with(|uv| uv.clone()),

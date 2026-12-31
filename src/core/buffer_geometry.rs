@@ -353,6 +353,7 @@ pub struct BufferGeometry {
     /// `BufferGeometry.morphAttributes` — per name, one attribute per morph
     /// target.
     morph_attributes: Vec<(String, Vec<BufferAttribute>)>,
+    pub(crate) morph_entry: OnceCell<crate::nodes::morph::MorphEntry>,
     /// `BufferGeometry.morphTargetsRelative`.
     pub morph_targets_relative: bool,
     /// `BufferGeometry.groups`.
@@ -426,6 +427,7 @@ impl BufferGeometry {
             attributes,
             index: None,
             morph_attributes,
+            morph_entry: Default::default(),
             morph_targets_relative: self.morph_targets_relative,
             groups: self.groups.clone(),
             draw_range: self.draw_range.clone(),
@@ -683,6 +685,7 @@ impl BufferGeometry {
         attributes: Vec<BufferAttribute>,
     ) -> &mut Self {
         self.invalidate_bounds();
+        self.morph_entry.take();
         match self
             .morph_attributes
             .iter_mut()

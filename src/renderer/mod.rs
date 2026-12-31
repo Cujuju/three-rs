@@ -10,6 +10,7 @@ mod canvas_target;
 pub mod cube_render_target;
 mod direct_render_pipeline;
 mod framebuffer_copy;
+pub(crate) mod gpu;
 mod info;
 mod mipmap;
 mod occlusion;
@@ -47,6 +48,7 @@ use canvas_target::{CanvasFramebuffer, ParkedCanvas};
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
 pub use framebuffer_copy::FramebufferRectangle;
+use gpu::Allocate;
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
 use mipmap::{create_mipmap_pipeline, MipmapShader};
 pub use pass::{
@@ -161,7 +163,7 @@ pub const SUBGROUP_FEATURES: wgpu::Features = wgpu::Features::SUBGROUP;
 /// or one upload of an `InstancedBufferAttribute`'s array — with the same
 /// `render()`-clock stamp the material states carry.
 struct BufferEntry {
-    buffer: Serial<wgpu::Buffer>,
+    buffer: Serial<gpu::Buffer>,
     last_used: u64,
     /// For a `BufferSource::Attribute`: the very array the buffer holds. The
     /// buffer is reused while the node still points at this `Rc`, and rebuilt
@@ -186,7 +188,7 @@ const INSTANCE_MATRIX_USAGE: wgpu::BufferUsages =
 struct AttributeBuffer {
     /// Matrices as uploaded, including any untouched ranges, for velocity.
     matrices: Option<Rc<Vec<f32>>>,
-    buffer: Serial<wgpu::Buffer>,
+    buffer: Serial<gpu::Buffer>,
     version: u32,
     last_used: u64,
 }
@@ -197,7 +199,7 @@ struct AttributeBuffer {
 /// `queue.write_buffer`n into it; re-created only when a rebuilt program needs
 /// it bigger (issue #137).
 struct SlotBuffer {
-    buffer: Serial<wgpu::Buffer>,
+    buffer: Serial<gpu::Buffer>,
     usage: wgpu::BufferUsages,
     last_used: u64,
     /// For a named uniform group, the program and the
@@ -245,14 +247,14 @@ struct GeometryEntry {
 /// `Rc<InterleavedBuffer>` read this single GPU buffer, matching three.js'
 /// `backend.get( attribute.data )`. Swept when the last `Rc` drops.
 struct InterleavedBufferEntry {
-    buffer: wgpu::Buffer,
+    buffer: gpu::Buffer,
     version: u32,
     owner: Weak<InterleavedBuffer>,
 }
 
 /// The GPU buffer of a `bufferAttribute()` whose attribute owns its array.
 struct VertexAttributeBuffer {
-    buffer: wgpu::Buffer,
+    buffer: gpu::Buffer,
     version: u32,
     owner: Weak<BufferAttribute>,
 }
@@ -261,7 +263,7 @@ struct VertexAttributeBuffer {
 /// was last written from.
 struct IndexGpu {
     id: usize,
-    buffer: wgpu::Buffer,
+    buffer: gpu::Buffer,
     format: wgpu::IndexFormat,
     count: u32,
     version: u32,
@@ -277,20 +279,20 @@ struct GeometryGpu {
     /// attribute's entry is the storage buffer itself, recorded by
     /// [`Renderer::geometry_vertex_buffer`] the first time a draw reads it
     /// (whoever made the buffer) and re-written there when its version moves.
-    buffers: Vec<(BufferKey, wgpu::Buffer, u32)>,
+    buffers: Vec<(BufferKey, gpu::Buffer, u32)>,
     index: Option<IndexGpu>,
     /// `Geometries.wireframes.get( geometry )` — the `getWireframeIndex()`
     /// buffer, built the first time a `wireframe` material draws this
     /// geometry and invalidated whenever the index (or unindexed position)
     /// changes.
-    wireframe_index: Option<(wgpu::Buffer, wgpu::IndexFormat, u32)>,
+    wireframe_index: Option<(gpu::Buffer, wgpu::IndexFormat, u32)>,
     vertex_count: u32,
 }
 
 impl GeometryGpu {
     /// `Geometries.getIndex( renderObject )`: the wireframe index under a
     /// `wireframe` material, the geometry's own otherwise.
-    fn draw_index(&self, wireframe: bool) -> Option<(&wgpu::Buffer, wgpu::IndexFormat, u32)> {
+    fn draw_index(&self, wireframe: bool) -> Option<(&gpu::Buffer, wgpu::IndexFormat, u32)> {
         if wireframe {
             self.wireframe_index
                 .as_ref()
@@ -302,7 +304,7 @@ impl GeometryGpu {
         }
     }
 
-    fn buffer(&self, key: BufferKey) -> Option<&wgpu::Buffer> {
+    fn buffer(&self, key: BufferKey) -> Option<&gpu::Buffer> {
         self.buffers
             .iter()
             .find(|(candidate, _, _)| *candidate == key)
@@ -1239,13 +1241,20 @@ struct Texture2DEntry {
     owner: TextureOwner,
 }
 
+struct ArrayUpload {
+    owner: TextureOwner,
+    gpu: Rc<wgpu::Texture>,
+    version: u32,
+}
+
 impl Texture2DEntry {
     /// Keeps showing the last upload when a browser image source cannot be
     /// copied at `version`, with `texture`'s size matching what is on the GPU.
     fn keep_upload(&mut self, texture: &Texture, version: u32) -> wgpu::Texture {
         self.version = version;
         // The unready source cannot recreate the last good frame.
-        texture.set_gpu(self.upload.gpu.as_ref().clone());
+        texture.borrow_mut_inner().gpu =
+            crate::textures::GpuTexture::Pinned(self.upload.gpu.clone());
         let mut inner = texture.borrow_mut_inner();
         inner.width = self.upload.key.width;
         inner.height = self.upload.key.height;
@@ -1264,7 +1273,7 @@ trait Counted {
     fn count(build: &mut BuildCounts);
 }
 
-impl Counted for wgpu::Buffer {
+impl Counted for gpu::Buffer {
     fn count(build: &mut BuildCounts) {
         build.buffers_created += 1;
     }
@@ -1287,7 +1296,7 @@ impl Counted for wgpu::Sampler {
 struct Draw {
     geometry_id: usize,
     /// One buffer per `VertexBufferDesc`, in slot order.
-    vertex_buffers: Vec<wgpu::Buffer>,
+    vertex_buffers: Vec<gpu::Buffer>,
     pipeline: PipelineKey,
     bind_groups: Vec<wgpu::BindGroup>,
     instance_count: u32,
@@ -1298,7 +1307,7 @@ struct Draw {
     /// `geometry.indirect`'s GPU buffer: the draw's arguments are read from
     /// it (`drawIndirect` / `drawIndexedIndirect` at offset 0) and
     /// `instance_count`, `first` and `elements` are not used.
-    indirect: Option<wgpu::Buffer>,
+    indirect: Option<gpu::Buffer>,
     /// The render object's id, and its `occlusionTest` — what
     /// `WebGPUBackend.draw()` compares to `lastOcclusionObject`.
     object: Option<u32>,
@@ -1806,6 +1815,7 @@ pub struct Renderer {
     texture_overrides: Vec<(usize, Texture)>,
     /// `ReflectorNode.js`' module-level `_inReflector`.
     in_reflector: bool,
+    reflections: HashMap<usize, reflector::Reflection>,
     /// `new Mesh( geometry )`'s implicit `MeshBasicMaterial`, and the shadow
     /// pass's source for a mesh with no material of its own. One instance so
     /// it has one `material.id` for the program cache.
@@ -1829,6 +1839,7 @@ pub struct Renderer {
     /// `Textures`' GPU side, keyed by `Texture::id`. Compatible clones share an
     /// `Rc<Texture2DUpload>` via [`texture_2d_uploads`](Self::texture_2d_uploads).
     textures_2d: HashMap<usize, Texture2DEntry>,
+    array_uploads: HashMap<usize, ArrayUpload>,
     /// Live shareable 2D uploads keyed by `(content_id, upload settings)`.
     texture_2d_uploads: HashMap<Texture2DKey, Weak<Texture2DUpload>>,
     /// Distinct live `Texture2DUpload` allocations held by `textures_2d`.
@@ -1867,7 +1878,7 @@ pub struct Renderer {
     /// attribute is disposed).
     ///
     /// [`buffers`]: Self::buffers
-    storage_buffers: HashMap<usize, Serial<wgpu::Buffer>>,
+    storage_buffers: HashMap<usize, Serial<gpu::Buffer>>,
     /// The live [`ReadbackBuffer`]s this renderer has read into.
     readback_buffers: readback::ReadbackTally,
     /// Each draw's uniform groups, bone matrices and morph influences, one
@@ -2282,6 +2293,7 @@ impl Renderer {
             occlusion_context: None,
             texture_overrides: Vec::new(),
             in_reflector: false,
+            reflections: HashMap::new(),
             default_material: MeshBasicNodeMaterial::new(),
             output_hook: None,
             background_material: {
@@ -2301,6 +2313,7 @@ impl Renderer {
             pipelines: HashMap::new(),
             geometries: HashMap::new(),
             textures_2d: HashMap::new(),
+            array_uploads: HashMap::new(),
             texture_2d_uploads: HashMap::new(),
             live_textures_2d: 0,
             cube_textures: HashMap::new(),
@@ -4361,7 +4374,7 @@ impl Renderer {
                 let (depth_texture, color) = cached.unwrap_or_else(|| {
                     let depth_texture = light_depth_texture;
                     let size = depth_texture.size();
-                    let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+                    let gpu = self.device.allocate_texture(&wgpu::TextureDescriptor {
                         label: Some("three-rs point shadow depth"),
                         size: wgpu::Extent3d {
                             width: size,
@@ -4380,7 +4393,7 @@ impl Renderer {
                     // The colour attachment of the cube render target. Nothing
                     // ever samples it — the shadow material writes black — but
                     // the pass needs a target.
-                    let color = self.device.create_texture(&wgpu::TextureDescriptor {
+                    let color = self.device.allocate_texture(&wgpu::TextureDescriptor {
                         label: Some("three-rs point shadow map"),
                         size: wgpu::Extent3d {
                             width: size,
@@ -5073,6 +5086,8 @@ impl Renderer {
         clear: ClearOps,
         fallback_owner: Option<&WeakObjectRef>,
     ) {
+        #[cfg(target_arch = "wasm32")]
+        let _recording = gpu::Recording::begin();
         let mut draws = Vec::with_capacity(items.len());
         let mut occurrences = Occurrences::default();
         let pass_format = target.format();
@@ -5857,7 +5872,7 @@ impl Renderer {
         slot: SlotKey,
         skeleton: &crate::nodes::node::SkeletonRef,
         count: usize,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         update_skeleton(&mut self.node_frame, &skeleton.0);
         let skeleton = skeleton.0.borrow();
         let mut data = vec![0f32; count * 16];
@@ -5931,6 +5946,8 @@ impl Renderer {
         flow: &ComputeFlow,
         indirect: Option<&crate::core::IndirectStorageBufferAttribute>,
     ) -> Result<(), Error> {
+        #[cfg(target_arch = "wasm32")]
+        let _recording = gpu::Recording::begin();
         let invalid_dispatch = || Error::ComputeDispatch {
             count: flow.count,
             workgroup_size: flow.workgroup_size,
@@ -6555,7 +6572,7 @@ impl Renderer {
         let unpadded_bytes_per_row = width * bytes_per_texel;
         let bytes_per_row = unpadded_bytes_per_row.div_ceil(256) * 256;
 
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = self.device.allocate_buffer(&wgpu::BufferDescriptor {
             label: Some("three-rs readback"),
             size: (bytes_per_row * height) as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
@@ -7075,7 +7092,7 @@ impl Renderer {
         instance_matrix: &Option<InstanceData>,
         instance_color: &Option<InstanceData>,
         uniforms: &UniformContext,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         // `skeleton.update()` rewrites `boneMatrices` every frame, so the bone
         // buffer is re-written per draw: kept on the draw's slot, never on the
         // node's identity.
@@ -7231,11 +7248,11 @@ impl Renderer {
         id: usize,
         size: u64,
         init: Option<&[u32]>,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         if let Some(buffer) = self.storage_buffers.get(&id) {
             return buffer.clone();
         }
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = self.device.allocate_buffer(&wgpu::BufferDescriptor {
             label: Some("three-rs storage buffer"),
             size,
             usage: wgpu::BufferUsages::STORAGE
@@ -7264,7 +7281,7 @@ impl Renderer {
         source: &BufferSource,
         count: usize,
         element_ty: Type,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         match source {
             BufferSource::Struct { init, .. } | BufferSource::StorageData { init, .. } => {
                 self.storage_buffer(id, (init.len() * 4) as u64, Some(init))
@@ -7279,7 +7296,7 @@ impl Renderer {
     fn indirect_buffer(
         &mut self,
         attribute: &crate::core::IndirectStorageBufferAttribute,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         let init = attribute.array();
         self.storage_buffer(attribute.id().get(), (init.len() * 4) as u64, Some(&init))
     }
@@ -7306,7 +7323,7 @@ impl Renderer {
         buffer: &Rc<crate::nodes::node::InstanceBuffer>,
         instance_matrix: &Option<InstanceData>,
         instance_color: &Option<InstanceData>,
-    ) -> wgpu::Buffer {
+    ) -> gpu::Buffer {
         if let BufferSource::VertexAttribute { attribute, dynamic } = &buffer.source {
             return self.vertex_attribute_buffer(&attribute.0, *dynamic);
         }
@@ -7349,7 +7366,7 @@ impl Renderer {
         instance_matrix: &Option<InstanceData>,
         instance_color: &Option<InstanceData>,
         usage: wgpu::BufferUsages,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         match source {
             BufferSource::MorphInfluences
             | BufferSource::LightProbe(_)
@@ -7779,7 +7796,7 @@ impl Renderer {
         if texture.borrow().is_render_target {
             usage |= wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
         }
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+        let gpu = self.device.allocate_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs data 3d texture"),
             size: wgpu::Extent3d {
                 width,
@@ -7884,7 +7901,7 @@ impl Renderer {
         let (width, height) = texture.size();
         let uint = texture.is_uint();
         if !texture.has_gpu() {
-            let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+            let gpu = self.device.allocate_texture(&wgpu::TextureDescriptor {
                 label: Some("three-rs data texture"),
                 size: wgpu::Extent3d {
                     width,
@@ -7946,8 +7963,10 @@ impl Renderer {
     /// mip chain follows when `generateMipmaps` is set.
     fn ensure_data_array_texture(&mut self, texture: &DataArrayTexture) -> wgpu::Texture {
         let (width, height, depth) = texture.size();
-        let created = !texture.has_gpu();
-        if created {
+        let version = texture.version();
+        let (gpu, previous) = if let Some(entry) = self.array_uploads.get(&texture.id()) {
+            (entry.gpu.clone(), Some(entry.version))
+        } else {
             let format = texture.format();
             self.assert_format_supported(format);
             let mip_level_count = texture.mip_level_count();
@@ -7956,7 +7975,7 @@ impl Renderer {
                 self.assert_mipmap_format(format);
                 usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
             }
-            let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+            let gpu = self.device.allocate_texture(&wgpu::TextureDescriptor {
                 label: Some("three-rs data array texture"),
                 size: wgpu::Extent3d {
                     width,
@@ -7970,14 +7989,17 @@ impl Renderer {
                 usage,
                 view_formats: &[],
             });
-            texture.set_gpu(gpu);
-        }
+            (Rc::new(gpu), None)
+        };
 
-        if created || texture.needs_upload() {
-            let gpu = texture.with_gpu(|gpu| gpu.clone());
+        if previous != Some(version) {
             {
                 let inner = texture.borrow();
-                if !created && !inner.layer_updates.is_empty() {
+                // A lagging renderer missed layers already consumed by another renderer.
+                if previous.is_some()
+                    && previous == inner.uploaded
+                    && !inner.layer_updates.is_empty()
+                {
                     for &layer in &inner.layer_updates {
                         self.write_array_layer(&gpu, inner.data.bytes(), layer, inner.flip_y);
                     }
@@ -7989,11 +8011,19 @@ impl Renderer {
             }
             self.generate_mipmaps(&gpu);
             texture.clear_layer_updates();
-            texture.mark_uploaded();
+            self.array_uploads.insert(
+                texture.id(),
+                ArrayUpload {
+                    owner: texture.owner(),
+                    gpu: gpu.clone(),
+                    version,
+                },
+            );
             self.info.build.textures_uploaded += 1;
         }
 
-        texture.with_gpu(|gpu| gpu.clone())
+        texture.bind_upload(&gpu);
+        (*gpu).clone()
     }
 
     /// Writes one layer of level 0 from `data`, which holds every layer.
@@ -8265,7 +8295,7 @@ impl Renderer {
             usage |= wgpu::TextureUsages::STORAGE_BINDING;
         }
 
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+        let gpu = self.device.allocate_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs texture"),
             size: wgpu::Extent3d {
                 width,
@@ -8303,7 +8333,7 @@ impl Renderer {
         let size = src.size();
         let format = src.format();
         let mip_level_count = src.mip_level_count();
-        let dst = self.device.create_texture(&wgpu::TextureDescriptor {
+        let dst = self.device.allocate_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs texture"),
             size,
             mip_level_count,
@@ -8675,7 +8705,10 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
 
         // The copy can make the CPU image stale. Keep its result alive.
-        dst_texture.set_gpu(destination.clone());
+        if let Some(entry) = self.textures_2d.get(&dst_texture.id()) {
+            dst_texture.borrow_mut_inner().gpu =
+                crate::textures::GpuTexture::Pinned(entry.upload.gpu.clone());
+        }
 
         // `generate_mipmaps` checks the uploaded GPU texture's mip count and
         // `RENDER_ATTACHMENT` usage, so manual mipmaps and 1-mip uploads are
@@ -8831,7 +8864,7 @@ impl Renderer {
             usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
         }
 
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+        let gpu = self.device.allocate_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs cube texture"),
             size: wgpu::Extent3d {
                 width,
@@ -9026,7 +9059,7 @@ impl Renderer {
 
     /// Write an [`UploadPlan`] into `buffer`; returns whether any bytes were
     /// submitted.
-    fn write_upload_plan(&self, buffer: &wgpu::Buffer, plan: UploadPlan) -> bool {
+    fn write_upload_plan(&self, buffer: &gpu::Buffer, plan: UploadPlan) -> bool {
         match plan {
             UploadPlan::Full(bytes) => {
                 if bytes.is_empty() {
@@ -9050,7 +9083,7 @@ impl Renderer {
 
     /// Write an [`UploadPlan`] into a fixed-size storage `buffer`, clamping
     /// writes to `buffer.size()`. Returns whether any bytes were submitted.
-    fn write_upload_plan_clamped(&self, buffer: &wgpu::Buffer, plan: UploadPlan) -> bool {
+    fn write_upload_plan_clamped(&self, buffer: &gpu::Buffer, plan: UploadPlan) -> bool {
         let cap = buffer.size();
         let align_mask = !(wgpu::COPY_BUFFER_ALIGNMENT as usize - 1);
         match plan {
@@ -9095,7 +9128,7 @@ impl Renderer {
         &mut self,
         attribute: &Rc<BufferAttribute>,
         dynamic: bool,
-    ) -> wgpu::Buffer {
+    ) -> gpu::Buffer {
         if let Some(data) = attribute.data_buffer() {
             self.sync_interleaved_buffer(data, dynamic);
             return self.interleaved_buffers[&data.id()].buffer.clone();
@@ -9226,7 +9259,7 @@ impl Renderer {
         // `createAttribute()` once per buffer: views of one interleaved buffer
         // share one entry in `self.interleaved_buffers`, a storage attribute
         // is not uploaded here, and every first upload is whole.
-        let mut buffers: Vec<(BufferKey, wgpu::Buffer, u32)> = Vec::new();
+        let mut buffers: Vec<(BufferKey, gpu::Buffer, u32)> = Vec::new();
         let mut buffers_written = 0u64;
         for (_, attribute) in geometry.attributes() {
             let Some(key) = attribute.buffer_key() else {
@@ -9560,12 +9593,12 @@ impl Renderer {
         geometry: &BufferGeometry,
         geometry_id: usize,
         name: &str,
-    ) -> wgpu::Buffer {
+    ) -> gpu::Buffer {
         let attribute = geometry
             .get_attribute(name)
             .unwrap_or_else(|| panic!("three-rs: the geometry has no {name} attribute"));
         if let Some(buffer) = attribute.external_buffer() {
-            return buffer;
+            return gpu::host_buffer(buffer);
         }
         let key = attribute
             .buffer_key()
@@ -9840,10 +9873,11 @@ impl Renderer {
         // textures it samples: a texture whose last holder was a program
         // evicted just above goes in this same sweep, not the next one.
         //
-        // The `wgpu::Texture` is dropped, not `destroy()`ed. The views and bind
-        // groups made from it are swept below, so nothing of the renderer's
-        // keeps it; a handle the consumer took with `Texture::with_gpu` is
-        // theirs, and wgpu frees the memory when the last one goes.
+        // Cached views also retain the allocation until their own sweep.
+        self.reflections
+            .retain(|_, state| state.owner.strong_count() > 0);
+        self.array_uploads
+            .retain(|_, entry| entry.owner.strong_count() > 0);
         let before_2d = self.textures_2d.len();
         self.textures_2d
             .retain(|_, entry| entry.owner.strong_count() > 0);
@@ -10017,7 +10051,7 @@ impl Renderer {
         label: &str,
         contents: &[u8],
         usage: wgpu::BufferUsages,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         let frames = self.node_frame.frame_id;
         let bytes = bindings::padded(contents);
         if let Some(entry) = self.slot_buffers.get_mut(&slot) {
@@ -10051,7 +10085,7 @@ impl Renderer {
         program_key: u64,
         group: crate::nodes::UniformGroup,
         contents: impl FnOnce() -> Vec<u8>,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         let stamp = match group {
             crate::nodes::UniformGroup::Named(group) => group
                 .stamp(self.node_frame.frame_id, self.node_frame.render_id)
@@ -10078,7 +10112,7 @@ impl Renderer {
     /// array directly into `buffer`, returning whether any bytes were written.
     fn write_f32_ranges(
         queue: &wgpu::Queue,
-        buffer: &wgpu::Buffer,
+        buffer: &gpu::Buffer,
         bytes: &[u8],
         elem_len: usize,
         ranges: &[UpdateRange],
@@ -10116,7 +10150,7 @@ impl Renderer {
         label: &str,
         attribute: &InstanceData,
         usage: wgpu::BufferUsages,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         self.versioned_buffer(
             label,
             attribute.id,
@@ -10127,7 +10161,7 @@ impl Renderer {
         )
     }
 
-    fn matrix_buffer(&mut self, attribute: &InstanceData) -> Serial<wgpu::Buffer> {
+    fn matrix_buffer(&mut self, attribute: &InstanceData) -> Serial<gpu::Buffer> {
         let key = (attribute.id, INSTANCE_MATRIX_USAGE);
         let cached = self.attribute_buffers.get(&key);
         if cached.is_some_and(|entry| entry.version == attribute.version) {
@@ -10148,7 +10182,7 @@ impl Renderer {
 
     /// [`attribute_buffer`](Self::attribute_buffer) of `getPreviousInstance()`'s
     /// clone of `attribute`.
-    fn previous_attribute_buffer(&mut self, attribute: &InstanceData) -> Serial<wgpu::Buffer> {
+    fn previous_attribute_buffer(&mut self, attribute: &InstanceData) -> Serial<gpu::Buffer> {
         // Either binding may be resolved first.
         self.matrix_buffer(attribute);
         let mut uploaded = attribute.clone();
@@ -10179,7 +10213,7 @@ impl Renderer {
         bytes: &[u8],
         update_ranges: &std::cell::RefCell<Vec<UpdateRange>>,
         usage: wgpu::BufferUsages,
-    ) -> Serial<wgpu::Buffer> {
+    ) -> Serial<gpu::Buffer> {
         let frames = self.node_frame.frame_id;
         if let Some(entry) = self.attribute_buffers.get_mut(&(id, usage)) {
             entry.last_used = frames;
@@ -10223,14 +10257,14 @@ impl Renderer {
         label: &str,
         contents: &[u8],
         usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer {
+    ) -> gpu::Buffer {
         // Pad to 4 bytes, as `write_buffer` requires.
         let mut padded = contents.to_vec();
         while !padded.len().is_multiple_of(4) {
             padded.push(0);
         }
 
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+        let buffer = self.device.allocate_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
             size: padded.len() as u64,
             usage: usage | wgpu::BufferUsages::COPY_DST,
@@ -10334,7 +10368,7 @@ impl Renderer {
         // `Math.log2( Math.max( width, height ) ) + 1` — the same chain
         // `GPUTexture` gets from three's `_getMipLevelCount()`.
         let mip_level_count = (width.max(height) as f32).log2().floor() as u32 + 1;
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+        let gpu = self.device.allocate_texture(&wgpu::TextureDescriptor {
             label: Some(if back_side {
                 "three-rs viewportBackSideTexture"
             } else {
@@ -10673,7 +10707,7 @@ impl Renderer {
         };
 
         let msaa = (sample_count > 1).then(|| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
+            self.device.allocate_texture(&wgpu::TextureDescriptor {
                 label: Some("three-rs canvas msaa"),
                 size: wgpu::Extent3d {
                     width,
@@ -10714,7 +10748,7 @@ impl Renderer {
         stencil: bool,
         transient: bool,
     ) -> wgpu::Texture {
-        self.device.create_texture(&wgpu::TextureDescriptor {
+        self.device.allocate_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs depth buffer"),
             size: wgpu::Extent3d {
                 width,
@@ -10749,7 +10783,7 @@ impl Renderer {
         if planar && !inner.texture.has_gpu() {
             inner
                 .texture
-                .set_gpu(self.device.create_texture(&wgpu::TextureDescriptor {
+                .set_gpu(self.device.allocate_texture(&wgpu::TextureDescriptor {
                     label: Some("three-rs render target"),
                     size: wgpu::Extent3d {
                         width,
@@ -10782,7 +10816,7 @@ impl Renderer {
         // `webgpu_postprocessing_difference` sees.
         for (name, texture) in inner.extra_textures.iter().chain(&inner.previous_textures) {
             if planar && !texture.has_gpu() {
-                texture.set_gpu(self.device.create_texture(&wgpu::TextureDescriptor {
+                texture.set_gpu(self.device.allocate_texture(&wgpu::TextureDescriptor {
                     label: Some("three-rs render target attachment"),
                     size: wgpu::Extent3d {
                         width,
@@ -10806,7 +10840,7 @@ impl Renderer {
         }
 
         if sample_count > 1 && inner.msaa.is_none() {
-            inner.msaa = Some(self.device.create_texture(&wgpu::TextureDescriptor {
+            inner.msaa = Some(self.device.allocate_texture(&wgpu::TextureDescriptor {
                 label: Some("three-rs render target msaa"),
                 size: wgpu::Extent3d {
                     width,
@@ -10831,7 +10865,7 @@ impl Renderer {
                 .extra_textures
                 .iter()
                 .map(|(_, texture)| {
-                    self.device.create_texture(&wgpu::TextureDescriptor {
+                    self.device.allocate_texture(&wgpu::TextureDescriptor {
                         label: Some("three-rs render target attachment msaa"),
                         size: wgpu::Extent3d {
                             width,
@@ -10871,7 +10905,7 @@ impl Renderer {
                 depth.width = width;
                 depth.height = height;
                 depth.initialized = false;
-                depth.gpu = crate::textures::GpuTexture::Owned(self.device.create_texture(
+                depth.gpu = crate::textures::GpuTexture::Owned(self.device.allocate_texture(
                     &wgpu::TextureDescriptor {
                         label: Some("three-rs depth texture"),
                         size: wgpu::Extent3d {
@@ -10928,7 +10962,7 @@ fn decode_rgba16f(bytes: &[u8]) -> Vec<f32> {
 /// A submitted texture-to-buffer copy, waiting for its buffer to be mapped.
 /// See [`Renderer::submit_readback`].
 struct PendingReadback {
-    buffer: wgpu::Buffer,
+    buffer: gpu::Buffer,
     width: u32,
     height: u32,
     bytes_per_row: u32,
@@ -11003,7 +11037,7 @@ fn create_canvas_color(
     width: u32,
     height: u32,
 ) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+    device.allocate_texture(&wgpu::TextureDescriptor {
         label: Some("three-rs canvas"),
         size: wgpu::Extent3d {
             width,

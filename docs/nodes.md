@@ -3844,13 +3844,16 @@ issue. The stack is empty between material setups, and because the guard
 pops on drop, a panic inside one setup can no longer leave its keys
 installed for the next build on that thread.
 
-**Not moved.** The accessor memo maps (`NORMAL_VIEW`, `TANGENT_VIEW`,
-`NORMAL_WORLD`, `POSITION_VIEW`, `CLEARCOAT_NORMAL_VIEW`, …) and the
-singleton `Lazy` cells stay thread-locals. They are process-wide
-memoisation keyed on context values, not context: they give two builds with
-the same context the same node, as three's per-build `nodeData` gives one
-build one node. #155 proposes keying them on a hash of the context; that is
-left for when `context()` can install arbitrary keys.
+**Accessor identity (#193).** Thread-local maps index specialized nodes weakly
+by their graph inputs and shading context. Setup and deferred builds reuse
+live nodes. Either member of a position or tangent pair keeps both alive.
+Fixed, input-independent accessors remain lazy singletons.
+
+Hosts that install GPU resources in thread-wide stores must release them
+before exit. Restore the built-in LTC library with
+`RectAreaLightNode::set_ltc(RectAreaLightTexturesLib::init())`, clear the
+loader cache with `cache::clear()`, and clear callbacks and URL modifiers
+on the default loading manager. Remove any GPU-owning handlers by id.
 
 Nothing generated changed. `dump_wgsl`'s output is identical after each of
 the eight migrations, apart from the one `ObjectUpdate` pointer noted in §36.
@@ -5412,13 +5415,10 @@ resolves that item's bind groups. The renders happen in the same order and
 are submitted before the outer pass, and each draw sees the texture three's
 would.
 
-Because the graph only holds bindings, three's single module-level
-`_defaultRT` becomes one default target per reflector. That texture's id is
-how the renderer tells a reflector binding from any other texture. A
-thread-local registry maps the id to the reflector. The registry holds the
-reflector strongly, since in the port the material graph holds only the
-texture node. It drops a reflector once nothing but the reflector itself
-holds that default texture any more.
+Each reflector has a placeholder texture. Graph and program handles to it
+own the reflector, while the reflector's own handle has no back reference.
+Each renderer owns its default target, virtual cameras and reflection targets.
+The reflector exposes the last bound value through a weak reference.
 
 A render nested inside another neither resets `renderer.info` nor starts a
 new frame (`Renderer::call_depth`). It is part of the frame around it.

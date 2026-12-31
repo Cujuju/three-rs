@@ -523,6 +523,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- Release renderer-owned WebGPU textures and buffers explicitly on browser resize, eviction and teardown (#216).
+
+- Release morph, mirror and material graph resources before Windows thread teardown (#193).
+  `DataArrayTexture::with_gpu` requires the last renderer that bound it to remain alive.
+- Rebind GPU-only texture handles across independent wgpu instances (#194).
+
 - **Windows shutdown** (#192). Renderer-owned sampled 2D uploads and viewport
   copies no longer keep the GPU device alive through thread-local cleanup.
   Call `Texture::with_gpu` while the renderer that uploaded the image is live.
