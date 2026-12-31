@@ -443,6 +443,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Changed
 
+- **Instanced and batched materials** (#215). As in three.js r187,
+  `position_node` now runs after batching and instancing. Use `position_local()`
+  for the transformed vertex. An absolute result replaces that position, and
+  offsets added to it no longer rotate or scale with individual instances.
+
 - **`sss()` takes any camera, and draws into a one-channel target** (#100), as
   in three.js. (Breaking: the shadow term's node is an `f32`, so read `.x()`
   only; `PmremHandle` can no longer be built from a literal.)

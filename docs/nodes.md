@@ -953,18 +953,13 @@ is what `Loop( { start, end } )` with **node** bounds generates and what
 only in the two orderings already listed above (struct blocks and helper `fn`
 declaration order).
 
-The vertex stage is where the port and three genuinely disagree:
-
-* **`positionNode` runs before the instance matrix, not after.** Three's
-  `NodeMaterial.setupPosition()` applies instancing first and *then*
-  `positionLocal.assign( positionNode )`, so the page's bob is added to an
-  already-instanced position; this port applies `positionNode` first (see the
-  comment at `src/materials/node_material.rs`, `setup()`, which names the
-  downstream consumer written against it). The two agree whenever the
-  instance matrix is an affine map with no scale or rotation applied to the
-  offset — and `webgpu_postprocessing_anamorphic`'s instance matrices are pure
-  translations, so the graded frame is unaffected. A rung that instances with
-  rotation *and* a `positionNode` will have to pick three's order.
+As in r187, `NodeMaterial.setupPosition()` applies morphing, skinning,
+displacement, batching and instancing before assigning `position_node` in
+the `POSITION` sub-build. The node reads transformed `position_local()` and
+`normal_local()`. Returning an absolute position replaces the transformed
+position. Adding an offset to `position_local()` leaves that offset unaffected
+by instance rotation and scale. The object's model matrix still applies.
+Velocity uses the previous transform on `position_previous()` separately.
 
 ### The MaterialX library (#142)
 
@@ -6134,9 +6129,13 @@ first sight.
 is `velocity.setProjectionMatrix()`. It sits on the renderer because the
 store does.
 
+**Batching.** Velocity draws use the current indirect instance ID to sample
+both matrix textures. The previous texture starts with the current matrices
+and updates after the object draws. Instancing is §101.3.
+
 ### 62.3 Not ported
 
-- `positionPrevious` for batching and `Line2`. Instancing is §101.3.
+- `positionPrevious` for `Line2`.
 - The bone-texture path.
 - `useVelocity` on shadow casters. `docs/webgpu_postprocessing_motion_blur-progress.md`
   explains why no pixel depends on it.

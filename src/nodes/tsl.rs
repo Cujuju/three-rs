@@ -430,12 +430,10 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
         return pair;
     }
     // `NodeMaterial.setupPositionView()`: `modelViewMatrix.mul( positionLocal ).xyz`.
-    let view = value.unwrap_or_else(|| {
-        model_view_matrix()
-            .mul(vec4_join(vec![position_local(), float(1.0)]))
-            .xyz()
-    });
-    let view = to_varying(Some("v_positionView"), view);
+    let view = value.map_or_else(
+        || transformed_position("v_positionView", model_view_matrix()),
+        |value| to_varying(Some("v_positionView"), value),
+    );
     // `NodeMaterial.setupModelViewProjection()`.
     let mvp = to_varying(
         Some("v_modelViewProjection"),
@@ -3459,9 +3457,8 @@ accessor!(
     /// the vertex's local position *last frame*, for
     /// [`velocity`](crate::nodes::velocity::velocity). Skinning reassigns it
     /// to the position under last frame's bones when the pass's MRT has a
-    /// `velocity` output (`builder.needsPreviousData()`); everything else
-    /// leaves it the geometry's position, which is right for a rigid mesh —
-    /// its motion is all in the previous model matrix.
+    /// `velocity` output. Batching and instancing then apply their previous
+    /// matrices independently of the current position node.
     position_previous,
     to_varying(Some("positionPrevious"), position_geometry())
 );
@@ -3643,6 +3640,58 @@ pub fn clip_space() -> NodeRef {
         })
     })
 }
+
+fn transformed_position(name: &'static str, matrix: NodeRef) -> NodeRef {
+    to_varying(
+        Some(name),
+        matrix
+            .mul(vec4_join(vec![position_local(), float(1.0)]))
+            .xyz(),
+    )
+}
+
+fn world_direction(name: &'static str) -> NodeRef {
+    let direction = model_world_matrix()
+        .mul(vec4_join(vec![position_local(), float(0.0)]))
+        .xyz()
+        .normalize();
+    to_var(
+        Some("positionWorldDirection"),
+        to_varying(Some(name), direction).normalize(),
+    )
+}
+
+fn view_direction(name: &'static str, orthographic: bool) -> NodeRef {
+    let value = if orthographic {
+        vec3(0.0, 0.0, 1.0)
+    } else {
+        to_varying(Some(name), position_view().negate()).normalize()
+    };
+    to_var(Some("positionViewDirection"), value)
+}
+
+/// Position.js caches derived accessors separately while positionLocal is being assigned.
+pub(crate) fn position_sub_build(node: &NodeRef) -> Option<fn() -> NodeRef> {
+    match node.node() {
+        Node::Varying(_) if node.key() == position_world().key() => {
+            Some(|| transformed_position("POSITION_v_positionWorld", model_world_matrix()))
+        }
+        Node::Varying(_) if shared_accessor(node) == Some("positionView") => {
+            Some(|| transformed_position("POSITION_v_positionView", model_view_matrix()))
+        }
+        Node::Var(_) if node.key() == position_world_direction().key() => {
+            Some(|| world_direction("POSITION_v_positionWorldDirection"))
+        }
+        Node::Var(_) if shared_accessor(node) == Some("positionViewDirection") => Some(|| {
+            view_direction(
+                "POSITION_v_positionViewDirection",
+                current_context(|cx| cx.orthographic_camera),
+            )
+        }),
+        _ => None,
+    }
+}
+
 /// `positionView` — `Position.js`' `Fn( builder =>
 /// builder.context.setupPositionView() ).once( [ 'POSITION', 'VERTEX' ] )`.
 pub fn position_view() -> NodeRef {
@@ -3655,12 +3704,7 @@ accessor!(
     /// `positionWorld` — `modelWorldMatrix * vec4( positionLocal, 1 )`, carried
     /// to the fragment stage as `v_positionWorld`.
     position_world,
-    to_varying(
-        Some("v_positionWorld"),
-        model_world_matrix()
-            .mul(vec4_join(vec![position_local(), float(1.0)]))
-            .xyz()
-    )
+    transformed_position("v_positionWorld", model_world_matrix())
 );
 accessor!(
     /// `positionWorldDirection` — `positionLocal.transformDirection(
@@ -3672,17 +3716,7 @@ accessor!(
     /// becomes a varying and once after the interpolation, which is what
     /// `CubeRenderTarget.fromEquirectangularTexture`'s box shader shows.
     position_world_direction,
-    to_var(
-        Some("positionWorldDirection"),
-        to_varying(
-            Some("v_positionWorldDirection"),
-            model_world_matrix()
-                .mul(vec4_join(vec![position_local(), float(0.0)]))
-                .xyz()
-                .normalize()
-        )
-        .normalize()
-    )
+    world_direction("v_positionWorldDirection")
 );
 /// `positionViewDirection`.
 ///
@@ -3705,14 +3739,7 @@ pub fn position_view_direction() -> NodeRef {
     if let Some(node) = POSITION_VIEW_DIRECTION.with(|m| m.borrow().get(&orthographic).cloned()) {
         return node;
     }
-    let node = outside_sub_build(|| {
-        let value = if orthographic {
-            vec3(0.0, 0.0, 1.0)
-        } else {
-            to_varying(Some("v_positionViewDirection"), position_view().negate()).normalize()
-        };
-        to_var(Some("positionViewDirection"), value)
-    });
+    let node = outside_sub_build(|| view_direction("v_positionViewDirection", orthographic));
     register_accessor(&node, "positionViewDirection");
     POSITION_VIEW_DIRECTION.with(|m| m.borrow_mut().insert(orthographic, node.clone()));
     node

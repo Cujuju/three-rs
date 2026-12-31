@@ -708,16 +708,6 @@ fn setup_inner(
     // `if ( material.displacementMap )` — third, along the skinned normal.
     material_lightings::displacement(material, &mut pre_vertex);
 
-    // `material.positionNode` is applied *before* the instance transform. three
-    // r186 does the reverse (`NodeMaterial.js:798` instancing, then `:804`
-    // `positionLocal.assign( positionNode )`), which throws the instance matrix
-    // away; lib3's `BatchedText` was written against the order here. On the unit
-    // `PlaneGeometry( 1, 1 )` the two formulations agree vertex for vertex, so
-    // this also reproduces d3-three's baked-matrix workaround exactly. Recorded as a
-    // deviation in `docs/nodes.md` §10 and plan §5.2.
-    if let Some(node) = &material.position_node {
-        pre_vertex.push(position_local().assign(to_vec3(node.clone())));
-    }
     // `if ( object.isBatchedMesh ) batch( object )` — `NodeMaterial.js:792`,
     // after morphing and displacement and before instancing.
     if let Some(entry) = &ctx.batch {
@@ -733,6 +723,12 @@ fn setup_inner(
             previous.as_ref(),
             !ctx.geometry_missing_normal,
         ));
+    }
+
+    // NodeMaterial.setupPosition(): positionNode sees the transformed locals.
+    if let Some(node) = &material.position_node {
+        let position = sub_build("POSITION", || to_vec3(node.clone()));
+        pre_vertex.push(position_local().assign(position));
     }
 
     // `setupHardwareClipping()` and `setupClipping()`: a `ClippingGroup`'s

@@ -683,8 +683,7 @@ impl NodeCache {
 /// See `docs/nodes.md` §38.
 #[derive(Clone)]
 pub(crate) struct BuildContext {
-    /// `NodeBuilder.subBuildLayers`, one layer deep: `NORMAL` is the only name
-    /// the ladder needs. Three keeps it on the builder beside `context`.
+    /// The active layer of `NodeBuilder.subBuildLayers`.
     pub(crate) sub_build: Option<&'static str>,
     /// `overrideNodes`: what `material.contextNode = overrideNodes( … )`
     /// installs for the whole of one material's setup (§27).
@@ -1685,6 +1684,13 @@ impl NodeBuilder {
             return Some(self.override_output(node, &value));
         }
         match node.node() {
+            // Eager graphs already hold the ordinary accessor. Give POSITION its
+            // own derived values without isolating the mutable positionLocal/normalLocal.
+            Node::Varying(_) | Node::Var(_)
+                if current_context(|cx| cx.sub_build) == Some("POSITION") =>
+            {
+                super::tsl::position_sub_build(node).map(|build| self.output_of(node, |_| build()))
+            }
             Node::VarIntent(v) if self.transparent_intent(node) => Some(v.value.clone()),
             Node::DefaultUv { texture, uv } => {
                 let (callback, replacement) =
