@@ -1,5 +1,4 @@
 //! cargo run --example rig_crowd [-- phase-in-radians]
-//! Set THREE_JS_DIR to the r187 checkout for the Basis texture.
 pub mod rigs;
 
 use three_rs::{loaders::Ktx2Loader, testing, Renderer, RendererParameters};

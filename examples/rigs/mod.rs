@@ -1,3 +1,4 @@
+mod skin;
 mod troupe;
 pub use troupe::Troupe;
 
@@ -48,7 +49,9 @@ impl App {
             Troupe::load(include_bytes!("ears.gltf"), loader, 1),
         ];
         for group in &groups {
-            scene.add(&group.mesh);
+            for mesh in &group.meshes {
+                scene.add(mesh);
+            }
         }
         let camera = OrthographicCamera::new(
             -HALF_WIDTH,
@@ -85,7 +88,7 @@ impl App {
                 // An odd period avoids mirrored sine samples at phase zero.
                 let offset = (layer * 2 + group) as f64 / (SIDE * SIDE + 1) as f64;
                 let angle = FRAC_PI_3 * (phase + TAU * offset).sin();
-                troupe.pose(layer, angle);
+                troupe.pose(layer, angle, -angle / 2.0);
             }
         }
     }

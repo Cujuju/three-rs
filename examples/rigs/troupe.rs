@@ -1,82 +1,106 @@
-use super::{CELL_HEIGHT, CELL_WIDTH, HALF_HEIGHT, HALF_WIDTH, SIDE};
+use super::{skin, CELL_HEIGHT, CELL_WIDTH, HALF_HEIGHT, HALF_WIDTH, SIDE};
 use std::{cell::RefCell, rc::Rc};
+use three_rs::core::BufferAttribute;
 use three_rs::loaders::{GltfLoader, Ktx2Loader};
-use three_rs::nodes::{node::Type, tsl::*, NodeRef};
 use three_rs::objects::Skeleton;
 use three_rs::textures::{DataArrayTexture, Texture};
-use three_rs::{testing, InstancedMesh, Matrix4, ObjectRef};
+use three_rs::{InstancedMesh, Matrix4, ObjectRef, Vector3};
 
 pub struct Troupe {
-    pub mesh: ObjectRef,
+    pub meshes: Vec<ObjectRef>,
     pub palette: DataArrayTexture,
     pub map: Texture,
     skeleton: Rc<RefCell<Skeleton>>,
-    shoulder: ObjectRef,
-    angles: Vec<Option<f64>>,
+    slots: Rc<BufferAttribute>,
+    angles: Vec<Option<(f64, f64)>>,
 }
 
-const MATRIX_COLUMNS: u32 = 4;
+const LIVE: usize = SIDE * SIDE / 2;
+const CAPACITY: usize = LIVE + 1;
+
+fn placement(cell: usize) -> Matrix4 {
+    let x = (cell % SIDE) as f64 + 0.5;
+    let y = (cell / SIDE) as f64 + 0.5;
+    let fraction = cell as f64 / (SIDE * SIDE - 1) as f64;
+    let yaw = std::f64::consts::FRAC_PI_6 * (1.0 - 2.0 * fraction);
+    let scale = 0.8 + 0.2 * fraction;
+    let mut matrix = Matrix4::identity();
+    matrix
+        .make_rotation_y(yaw)
+        .scale(&Vector3::new(scale, scale, scale));
+    matrix.set_position(
+        x * CELL_WIDTH - HALF_WIDTH,
+        HALF_HEIGHT - y * CELL_HEIGHT,
+        0.0,
+    );
+    matrix
+}
 
 impl Troupe {
     pub(super) fn load(bytes: &[u8], loader: &Ktx2Loader, parity: usize) -> Self {
-        let base = testing::three_js_dir().join("examples/textures/ktx2");
-        let asset = GltfLoader::parse_with_ktx2(bytes, base, loader).unwrap();
-        let part = &asset.primitives[0];
-        let skeleton = asset.skins[part.skin.unwrap()].clone();
-        let shoulder = skeleton.borrow().get_bone_by_name("Shoulder").unwrap();
-        let count = SIDE * SIDE / 2;
-        let width = skeleton.borrow().bones.len() as u32 * MATRIX_COLUMNS;
+        let asset = GltfLoader::parse_with_ktx2(bytes, Default::default(), loader).unwrap();
+        let skeleton = asset.skins[0].clone();
+        let width = skeleton.borrow().bones.len() as u32 * skin::MATRIX_COLUMNS;
         let palette = DataArrayTexture::new(
-            vec![0.0; count * skeleton.borrow().bone_matrices.len()],
+            vec![0.0; LIVE * skeleton.borrow().bone_matrices.len()],
             width,
             1,
-            count as u32,
+            LIVE as u32,
         );
-        let mut material = part.node.borrow().material().unwrap().clone();
-        let map = material.map.clone().unwrap();
-        material.position_node = Some(posed_position(&palette));
-        let mesh = InstancedMesh::new(part.geometry.clone(), material, count);
-        {
-            let mut object = mesh.borrow_mut();
-            object.cast_shadow = true;
-            for layer in 0..count {
-                let cell = layer * 2 + parity;
-                let x = (cell % SIDE) as f64 + 0.5;
-                let y = (cell / SIDE) as f64 + 0.5;
-                let mut matrix = Matrix4::identity();
-                matrix.make_translation(
-                    x * CELL_WIDTH - HALF_WIDTH,
-                    HALF_HEIGHT - y * CELL_HEIGHT,
-                    0.0,
-                );
-                object.set_matrix_at(layer, &matrix);
+        let slots = Rc::new(BufferAttribute::new_instanced(
+            (0..CAPACITY).map(|i| (i % LIVE) as f32).collect(),
+            1,
+        ));
+        let mut meshes = Vec::new();
+        for part in &asset.primitives {
+            let material = part.node.borrow().material().unwrap().clone();
+            let mesh = InstancedMesh::new(part.geometry.clone(), material, CAPACITY);
+            let position = skin::skin(&mesh, &palette, &slots);
+            {
+                let mut object = mesh.borrow_mut();
+                object.cast_shadow = true;
+                let instances = object.payload.instanced_mesh_mut().unwrap();
+                instances.mesh.material.as_mut().unwrap().position_node = Some(position);
+                instances.count = LIVE;
+                for i in 0..LIVE {
+                    instances.set_matrix_at(i, &placement(i * 2 + parity));
+                }
+                instances.compute_bounding_sphere();
             }
-            object
-                .payload
-                .instanced_mesh_mut()
-                .unwrap()
-                .compute_bounding_sphere();
+            meshes.push(mesh);
         }
+        let map = meshes[0].borrow().material().unwrap().map.clone().unwrap();
         Self {
-            mesh,
+            meshes,
             palette,
             map,
             skeleton,
-            shoulder,
-            angles: vec![None; count],
+            slots,
+            angles: vec![None; LIVE],
         }
     }
 
     pub fn count(&self) -> usize {
-        self.angles.len()
+        LIVE
     }
 
-    pub fn pose(&mut self, layer: usize, angle: f64) {
-        if self.angles[layer] == Some(angle) {
+    pub fn set_slot(&self, instance: usize, layer: usize) {
+        assert!(instance < LIVE && layer < LIVE);
+        self.slots.array_mut()[instance] = layer as f32;
+        self.slots.add_update_range(instance, 1);
+        self.slots.set_needs_update();
+    }
+
+    pub fn pose(&mut self, layer: usize, angle: f64, twist: f64) {
+        if self.angles[layer] == Some((angle, twist)) {
             return;
         }
-        self.shoulder.borrow_mut().set_rotation(0.0, 0.0, angle);
         let mut skeleton = self.skeleton.borrow_mut();
+        // The hand turns fully, with two intermediate joints along the sleeve.
+        for (bone, fraction) in skeleton.bones[1..].iter().zip([1.0, 1.0 / 3.0, 2.0 / 3.0]) {
+            bone.borrow_mut()
+                .set_rotation(0.0, twist * fraction, angle * fraction);
+        }
         skeleton.bones[0].update_matrix_world(true);
         skeleton.update();
         let matrices = &skeleton.bone_matrices;
@@ -84,25 +108,6 @@ impl Troupe {
         self.palette
             .with_f32_mut(|data| data[start..start + matrices.len()].copy_from_slice(matrices));
         self.palette.add_layer_update(layer as u32);
-        self.angles[layer] = Some(angle);
+        self.angles[layer] = Some((angle, twist));
     }
-}
-
-// Each cutout vertex has one joint of weight one. All rotations preserve the +Z normal.
-fn posed_position(palette: &DataArrayTexture) -> NodeRef {
-    let joint = attribute("skinIndex", Type::UVec4).x().to_int();
-    let first = joint.mul(int(MATRIX_COLUMNS.into()));
-    let layer = instance_index().to_int();
-    let columns = (0..MATRIX_COLUMNS)
-        .map(|i| {
-            let coord = ivec2(first.add(int(i.into())), int(0));
-            texture_load_array(palette, coord, layer.clone())
-        })
-        .collect();
-    let bind = attribute("position", Type::Vec3);
-    let posed = mat4_join(columns)
-        .mul(vec4_join(vec![bind.clone(), float(1.0)]))
-        .xyz();
-    // positionLocal already includes the instance translation. Apply the local displacement once.
-    position_local().add(posed.sub(bind))
 }
