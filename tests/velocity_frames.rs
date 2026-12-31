@@ -219,6 +219,7 @@ fn a_batch_that_moves(renderer: Renderer) -> Renderer {
     move_to(2.0);
     assert_near(rig.frame(), [ONE_UNIT_NDC, 0.0], "batch moved");
     assert_near(rig.frame(), [0.0, 0.0], "batch at rest");
+    assert_near(rig.frame(), [0.0, 0.0], "batch still at rest");
     rig.renderer
 }
 

@@ -38,6 +38,7 @@ use std::rc::{Rc, Weak};
 
 use crate::core::{AttributeId, ObjectRef as SceneNode, WeakObjectRef};
 use crate::math::Matrix4;
+use crate::nodes::batch::PreviousBatch;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     float, model_view_matrix, position_local, position_previous, to_const, uniform, vec4_join,
@@ -164,7 +165,7 @@ pub struct VelocityState {
     /// `Instance.js`' `_previousInstanceMatrices`, by attribute id.
     instances: HashMap<usize, InstanceHistory>,
     /// Batch.js keeps one previous texture per batch, shared across program variants.
-    batches: HashMap<usize, (DataTexture, u64)>,
+    batches: HashMap<usize, (PreviousBatch, u64)>,
     /// `VelocityNode.projectionMatrix` — what `setProjectionMatrix()` set.
     /// Three's `velocity` is one shared node, so one override serves every
     /// draw; `TRAANode` sets it to the unjittered projection for the length of
@@ -312,11 +313,15 @@ impl VelocityState {
     }
 
     /// A new or resized matrix texture seeds its own history.
-    pub(crate) fn previous_batch(&mut self, frame_id: u64, matrices: &DataTexture) -> DataTexture {
+    pub(crate) fn previous_batch(
+        &mut self,
+        frame_id: u64,
+        matrices: &DataTexture,
+    ) -> PreviousBatch {
         let (previous, touched) = self
             .batches
             .entry(matrices.id())
-            .or_insert_with(|| (matrices.duplicate(), frame_id));
+            .or_insert_with(|| (PreviousBatch::new(matrices), frame_id));
         *touched = frame_id;
         previous.clone()
     }

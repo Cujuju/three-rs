@@ -60,6 +60,8 @@ pub struct SetupContext {
     pub skin: Option<crate::nodes::skinning::SkinEntry>,
     /// `object.isBatchedMesh`: the three data textures `batch()` reads.
     pub batch: Option<crate::nodes::batch::BatchEntry>,
+    /// Matrix history for a batched velocity draw.
+    pub previous_batch: Option<crate::nodes::batch::PreviousBatch>,
     /// `object.center && object.center.isVector2` — the object is a `Sprite`,
     /// so `SpriteNodeMaterial.setupPositionView()` offsets the quad by
     /// `center - 0.5`. A `SpriteNodeMaterial` on anything else (the
@@ -711,7 +713,10 @@ fn setup_inner(
     // `if ( object.isBatchedMesh ) batch( object )` — `NodeMaterial.js:792`,
     // after morphing and displacement and before instancing.
     if let Some(entry) = &ctx.batch {
-        pre_vertex.extend(crate::nodes::batch::batch(entry));
+        pre_vertex.extend(crate::nodes::batch::batch_with_previous(
+            entry,
+            ctx.previous_batch.as_ref(),
+        ));
     }
 
     // `builder.needsPreviousData()`.

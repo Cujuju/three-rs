@@ -3436,16 +3436,12 @@ impl Renderer {
             // `object.isBatchedMesh`: the three data textures the node system
             // binds, and the sub-ranges `onBeforeRender()` (run just above)
             // left in `_multiDrawStarts` / `_multiDrawCounts`.
-            let (mut batch, sub_draws) = batch_draw_data(&object, mode);
-            if needs_previous_data {
-                if let Some(entry) = &mut batch {
-                    entry.previous_matrices = Some(
-                        self.node_frame
-                            .velocity
-                            .previous_batch(self.node_frame.frame_id, &entry.matrices),
-                    );
-                }
-            }
+            let (batch, sub_draws) = batch_draw_data(&object, mode);
+            let previous_batch = batch.as_ref().filter(|_| needs_previous_data).map(|entry| {
+                self.node_frame
+                    .velocity
+                    .previous_batch(self.node_frame.frame_id, &entry.matrices)
+            });
 
             // `NodeMaterial.setupEnvironment()`: the material's own `envNode`
             // wins, and `scene.environmentNode` is the fallback.
@@ -3609,6 +3605,7 @@ impl Renderer {
                     morph,
                     skin,
                     batch: batch.clone(),
+                    previous_batch: previous_batch.clone(),
                     sprite: object.payload.is_sprite(),
                     points: object.is_points(),
                     mrt: mrt_context.clone(),
@@ -4165,6 +4162,7 @@ impl Renderer {
                     morph,
                     skin,
                     batch,
+                    previous_batch: None,
                     sprite: !source.allow_override && object.payload.is_sprite(),
                     points: !source.allow_override && object.is_points(),
                     // A shadow pass renders into a depth-only target; MRT

@@ -20,8 +20,6 @@ pub struct BatchEntry {
     pub indirect: DataTexture,
     /// `_matricesTexture` — `rgba32float`, four texels per instance matrix.
     pub matrices: DataTexture,
-    /// Last velocity draw's matrices, indexed by the current indirect id.
-    pub previous_matrices: Option<DataTexture>,
     /// `_colorsTexture` — `null` until the first `setColorAt()`.
     pub colors: Option<DataTexture>,
 }
@@ -30,11 +28,38 @@ impl std::hash::Hash for BatchEntry {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.indirect.id().hash(state);
         self.matrices.id().hash(state);
-        self.previous_matrices
-            .as_ref()
-            .map(DataTexture::id)
-            .hash(state);
         self.colors.as_ref().map(|t| t.id()).hash(state);
+    }
+}
+
+/// Renderer-owned history shared by all velocity programs for a matrix texture.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub struct PreviousBatch {
+    matrices: DataTexture,
+    copied_version: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
+impl std::hash::Hash for PreviousBatch {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.matrices.id().hash(state);
+    }
+}
+
+impl PreviousBatch {
+    pub(crate) fn new(current: &DataTexture) -> Self {
+        Self {
+            matrices: current.duplicate(),
+            copied_version: std::rc::Rc::new(std::cell::Cell::new(current.borrow().version)),
+        }
+    }
+
+    fn update_after(&self, current: &DataTexture) {
+        let version = current.borrow().version;
+        if self.copied_version.get() != version {
+            current.with_f32(|src| self.matrices.with_f32_mut(|dst| dst.copy_from_slice(src)));
+            self.copied_version.set(version);
+        }
     }
 }
 
@@ -68,6 +93,13 @@ fn texture_width(map: &DataTexture) -> NodeRef {
 /// lazy, so the vars are pushed as statements to keep the emitted order the
 /// same as the dump's.
 pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
+    batch_with_previous(entry, None)
+}
+
+pub(crate) fn batch_with_previous(
+    entry: &BatchEntry,
+    previous: Option<&PreviousBatch>,
+) -> Vec<NodeRef> {
     let mut statements = Vec::new();
 
     // --- getIndirectIndex( _indirectTexture, int( instanceIndex ) )
@@ -154,8 +186,8 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
         ),
     );
 
-    if let Some(previous) = &entry.previous_matrices {
-        let matrix = load_matrix(previous);
+    if let Some(previous) = previous {
+        let matrix = load_matrix(&previous.matrices);
         statements.push(
             position_previous().assign(
                 matrix
@@ -166,7 +198,7 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
         let previous = previous.clone();
         let current = entry.matrices.clone();
         statements.push(on_after_object_update(move |_| {
-            current.with_f32(|src| previous.with_f32_mut(|dst| dst.copy_from_slice(src)));
+            previous.update_after(&current);
         }));
     }
 
@@ -183,4 +215,30 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
     statements.push(normal_local().assign(bm.mul(transformed).xyz()));
 
     statements
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_history_uploads_only_changed_matrices() {
+        let mut matrix = crate::math::Matrix4::identity();
+        let current = DataTexture::new_f32(matrix.to_f32_array().to_vec(), 4, 1);
+        let previous = PreviousBatch::new(&current);
+        let initial = previous.matrices.borrow().version;
+        previous.update_after(&current);
+        assert_eq!(previous.matrices.borrow().version, initial);
+
+        matrix.make_translation(1.0, 0.0, 0.0);
+        current.with_f32_mut(|dst| dst.copy_from_slice(&matrix.to_f32_array()));
+        previous.clone().update_after(&current);
+        previous
+            .matrices
+            .with_f32(|src| assert_eq!(src, matrix.to_f32_array()));
+        let moved = previous.matrices.borrow().version;
+        assert_ne!(moved, initial);
+        previous.update_after(&current);
+        assert_eq!(previous.matrices.borrow().version, moved);
+    }
 }
