@@ -333,9 +333,7 @@ impl Renderer {
     fn readback_source(&mut self, source: ReadbackSource<'_>) -> wgpu::Buffer {
         match source {
             ReadbackSource::Storage(attribute) => {
-                let init = attribute.init_words(false);
-                let size = std::mem::size_of_val(init.as_slice()) as u64;
-                self.storage_buffer(attribute.id().get(), size, Some(&init))
+                self.storage_attribute_buffer(attribute, false, false)
             }
             ReadbackSource::Indirect(attribute) => self.indirect_buffer(attribute),
             ReadbackSource::Array(array) => {

@@ -1,9 +1,12 @@
 use std::rc::Rc;
+use three_rs::core::{ArrayKind, StorageBufferAttribute};
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::{BlendFactor, Blending};
 use three_rs::nodes::{node::SettableValue, tsl::*, ComputeFlow, Type};
 use three_rs::{Matrix4, Mesh, MeshBasicNodeMaterial, ObjectRef, Renderer, Vector3};
 
+pub const PHASE_STEP: f64 = 0.618_034;
+const MATRIX_COMPONENTS: usize = 16;
 pub const COUNT: usize = 128;
 pub const FALL: f64 = 6.0;
 pub const WIDTH: f64 = 0.16;
@@ -11,6 +14,7 @@ pub const HEIGHT: f64 = 0.52;
 
 pub struct Rain {
     pub mesh: ObjectRef,
+    matrices: StorageBufferAttribute,
     pub transforms: StorageArray,
     pub offsets: StorageArray,
     pub wind: UniformArray,
@@ -20,11 +24,13 @@ pub struct Rain {
 
 impl Rain {
     pub(super) fn new() -> Self {
-        let transforms = instanced_array(COUNT, Type::Mat4);
+        let matrices =
+            StorageBufferAttribute::new_instanced(COUNT, MATRIX_COMPONENTS, ArrayKind::F32);
+        let transforms = storage(&matrices, Type::Mat4, COUNT);
         let offsets = instanced_array(COUNT, Type::F32);
-        let wind = uniform_array_vec2(&[[0.0; 2]; 2]);
+        let wind = uniform_array(Type::Vec2, vec![0.0; 4]);
         let (clock, time) = uniform_settable(Type::F32, vec![0.0]);
-        let seed = instance_index().to(Type::F32).mul(0.618_034);
+        let seed = instance_index().to(Type::F32).mul(PHASE_STEP);
         let distance = clock.add(seed).fract().mul(FALL);
         let fall = ComputeFlow::new(
             vec![offsets.element(instance_index()).assign(distance)],
@@ -63,6 +69,7 @@ impl Rain {
         Self {
             mesh,
             transforms,
+            matrices,
             offsets,
             wind,
             time,
@@ -70,12 +77,23 @@ impl Rain {
         }
     }
 
-    pub fn upload(&self, renderer: &mut Renderer, poses: &[Matrix4]) {
-        let data = poses
-            .iter()
-            .flat_map(|m| m.elements.map(|v| v as f32))
-            .collect::<Vec<_>>();
-        renderer.write_storage_buffer(&self.transforms, &data);
+    pub fn upload(&self, poses: &[Matrix4]) {
+        assert!(poses.len() <= COUNT);
+        self.matrices.clear_update_ranges();
+        if !poses.is_empty() {
+            let mut data = self.matrices.array_mut();
+            for (dst, pose) in data
+                .as_chunks_mut::<MATRIX_COMPONENTS>()
+                .0
+                .iter_mut()
+                .zip(poses)
+            {
+                *dst = pose.elements.map(|v| v as f32);
+            }
+            self.matrices
+                .add_update_range(0, poses.len() * MATRIX_COMPONENTS);
+            self.matrices.set_needs_update();
+        }
         self.mesh.borrow_mut().payload.mesh_mut().unwrap().count = Some(poses.len());
     }
 
@@ -95,7 +113,7 @@ impl Rain {
                 .set_position(x, FALL / 2.0, 3.0);
             poses.push(pose);
         }
-        self.upload(renderer, &poses);
+        self.upload(&poses);
         self.wind
             .set_values(vec![phase.sin(), 0.0, phase.cos(), 0.0]);
         self.advance(renderer, phase / std::f64::consts::TAU);

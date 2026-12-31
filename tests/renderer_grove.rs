@@ -1,6 +1,10 @@
 //! Orthographic readbacks of the example. World +Y points up.
+#[path = "renderer_grove/effects.rs"]
+mod effects;
 #[path = "../examples/grove/mod.rs"]
 pub mod grove;
+#[path = "renderer_grove/storage.rs"]
+mod storage;
 
 use grove::{
     canopy::{plant, GUST},
@@ -19,6 +23,7 @@ fn setup() -> (Renderer, App) {
     let mut app = App::new();
     app.resize(&mut renderer, SIZE as f64, SIZE as f64);
     app.rain.mesh.borrow_mut().visible = false;
+    app.streaks.lines.borrow_mut().visible = false;
     app.swarm.borrow_mut().visible = false;
     app.canopy.place(&[]);
     (renderer, app)
@@ -64,14 +69,19 @@ fn transformed_prefix_recovers_after_culling_and_zero_count() {
     pair.leaf(2.0, 1.5);
     assert_eq!(pair.rgb(slit, 1.5), clear.rgb(slit, 1.5));
     assert_eq!(pair.rgb(-2.0, 1.6), clear.rgb(-2.0, 1.6));
-    app.canopy.place(&[left]);
-    let single = draw(&mut renderer, &mut app);
+    let far = plant(40.0, 1.0, 0.0, 1.0, 1.0);
+    let farther = plant(45.0, 1.0, 0.0, 1.0, 1.0);
     let visible_calls = renderer.info().render.calls;
-    single.leaf(-1.0, 1.0);
-    assert_eq!(single.rgb(2.0, 0.5), clear.rgb(2.0, 0.5));
-    app.canopy.place(&[plant(40.0, 1.0, 0.0, 1.0, 1.0)]);
+    app.canopy.place(&[far, farther]);
     assert_eq!(draw(&mut renderer, &mut app).0, clear.0);
     assert!(renderer.info().render.calls < visible_calls);
+    app.canopy.place(&[left]);
+    let single = draw(&mut renderer, &mut app);
+    single.leaf(-1.0, 1.0);
+    assert_eq!(single.rgb(2.0, 0.5), clear.rgb(2.0, 0.5));
+    // The second GPU slot still holds the right plant. Its CPU pose stayed offscreen.
+    app.canopy.place(&[left, farther]);
+    assert_eq!(draw(&mut renderer, &mut app).0, single.0);
     app.canopy.place(&[]);
     assert_eq!(draw(&mut renderer, &mut app).0, clear.0);
     app.canopy.place(&[right]);
@@ -127,21 +137,31 @@ fn cpu_pose_compute_fall_and_uniform_drift_move_the_streak_in_sequence() {
     app.rain.mesh.borrow_mut().visible = true;
     let mut pose = Matrix4::identity();
     pose.set_position(-1.0, 2.0, 3.0);
-    app.rain.upload(&mut renderer, &[pose]);
+    let mut second = Matrix4::identity();
+    second.set_position(-2.0, 2.5, 3.0);
+    app.rain.upload(&[pose, second]);
     app.rain.advance(&mut renderer, 0.0);
     let sites = [(-1.0, 2.0), (1.0, 2.0), (1.0, -1.0), (2.0, -1.0)];
+    let y = 2.5 - grove::rain::PHASE_STEP * grove::rain::FALL;
+    let after_fall = y + grove::rain::FALL / 2.0;
+    let other = [(-2.0, y), (-2.5, y), (-2.5, after_fall), (-3.5, after_fall)];
     for step in 0..sites.len() {
         match step {
             1 => {
                 pose.set_position(1.0, 2.0, 3.0);
-                app.rain.upload(&mut renderer, &[pose]);
+                second.set_position(-2.5, 2.5, 3.0);
+                app.rain.upload(&[pose, second]);
             }
             2 => app.rain.advance(&mut renderer, 0.5),
             3 => app.rain.wind.set_values(vec![1.0, 0.0, -1.0, 0.0]),
             _ => {}
         }
         let frame = draw(&mut renderer, &mut app);
-        for (index, (x, y)) in sites.iter().copied().enumerate() {
+        for (index, (x, y)) in sites
+            .into_iter()
+            .enumerate()
+            .chain(other.into_iter().enumerate())
+        {
             if index == step {
                 assert!(
                     frame.rgb(x, y)[2] > clear.rgb(x, y)[2] + 30,
@@ -172,6 +192,20 @@ fn gated_standard_lights_toggle_independently_without_pipeline_builds() {
         assert_eq!(renderer.info().build.pipelines_built, 0);
     }
     for lamp in &app.lamps {
+        lamp.borrow_mut().light_mut().unwrap().light.intensity = grove::DARK_CUTOFF;
+    }
+    assert_eq!(draw(&mut renderer, &mut app).0, unlit.0);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+    for lamp in &app.lamps[..2] {
+        lamp.borrow_mut().light_mut().unwrap().light.intensity = LAMP_POWER;
+    }
+    let pair = draw(&mut renderer, &mut app);
+    assert_eq!(renderer.info().build.pipelines_built, 0);
+    for (i, lamp) in app.lamps[..2].iter().enumerate() {
+        let x = lamp.borrow().position.x;
+        assert!(pair.rgb(x, -1.8)[i] > unlit.rgb(x, -1.8)[i] + 20);
+    }
+    for lamp in &app.lamps {
         app.scene.remove(lamp);
     }
     assert_eq!(draw(&mut renderer, &mut app).0, unlit.0);
@@ -183,6 +217,8 @@ fn disposing_grove_releases_owners_and_both_simulation_buffers() {
     let (mut renderer, mut app) = setup();
     app.canopy.place(&[plant(0.0, 1.0, 0.0, 1.0, 1.0)]);
     app.rain.mesh.borrow_mut().visible = true;
+    app.streaks.lines.borrow_mut().visible = true;
+    let lines = app.streaks.lines.downgrade();
     app.swarm.borrow_mut().visible = true;
     let swarm = app.swarm.downgrade();
     app.update(&mut renderer, 0.5);
@@ -220,6 +256,7 @@ fn disposing_grove_releases_owners_and_both_simulation_buffers() {
         assert!(geometry.upgrade().is_none());
     }
     assert!(swarm.upgrade().is_none());
+    assert!(lines.upgrade().is_none());
     assert!(lights.iter().all(|light| light.upgrade().is_none()));
     assert_eq!(mask.handle_count(), 1);
     drop(mask);
@@ -236,11 +273,16 @@ fn premultiplied_rain_attenuates_only_the_sprites_drawn_before_it() {
     let mut pose = Matrix4::identity();
     pose.set_position(x, y, z);
     app.rain.mesh.borrow_mut().visible = true;
-    app.rain.upload(&mut renderer, &[pose]);
+    app.rain.upload(&[pose]);
     app.rain.advance(&mut renderer, 0.0);
-    let rain = draw(&mut renderer, &mut app).rgb(x, y);
+    let only_rain = draw(&mut renderer, &mut app);
+    let rain = only_rain.rgb(x, y);
     app.swarm.borrow_mut().visible = true;
-    let behind = draw(&mut renderer, &mut app).rgb(x, y);
+    let both = draw(&mut renderer, &mut app);
+    let behind = both.rgb(x, y);
+    let angle = std::f64::consts::TAU / grove::fireflies::COUNT as f64;
+    let other = (4.0 * angle.cos(), 2.8 + 0.8 * (angle * 5.0).sin());
+    assert!(both.rgb(other.0, other.1)[0] > only_rain.rgb(other.0, other.1)[0]);
     app.swarm.borrow_mut().render_order = app.rain.mesh.borrow().render_order + 1.0;
     let front = draw(&mut renderer, &mut app).rgb(x, y);
     assert!(
@@ -248,45 +290,4 @@ fn premultiplied_rain_attenuates_only_the_sprites_drawn_before_it() {
         "{rain:?} {behind:?} {front:?}"
     );
     app.dispose(&mut renderer);
-}
-
-#[test]
-fn normal_follows_the_tilt_of_a_nonuniformly_scaled_leaf() {
-    use three_rs::Vector3;
-    let _guard = GPU.lock().unwrap_or_else(|e| e.into_inner());
-    let (mut renderer, mut app) = setup();
-    let mut green = |angle| {
-        let mut pose = Matrix4::identity();
-        pose.make_rotation_x(angle)
-            .scale(&Vector3::new(0.7, 1.3, 1.0))
-            .set_position(0.0, 1.0, 2.0);
-        app.canopy.place(&[pose]);
-        draw(&mut renderer, &mut app).rgb(0.0, 0.7)[1]
-    };
-    // Light from +Y. Both front faces cover the lower half of the blade.
-    let tilt = std::f64::consts::FRAC_PI_4;
-    let toward = green(-tilt);
-    let away = green(tilt);
-    assert!(toward > 100 && away < toward / 2, "{toward} {away}");
-}
-
-#[test]
-fn storage_prefix_preserves_padded_tail_and_disposal_resets_all_views() {
-    use three_rs::nodes::{tsl::storage_f32, Type};
-    let _guard = GPU.lock().unwrap_or_else(|e| e.into_inner());
-    let mut renderer = Renderer::new(Default::default()).unwrap();
-    let array = storage_f32(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], Type::Vec3);
-    let view = array.to_read_only();
-    renderer.write_storage_buffer(&array, &[7.0, 8.0, 9.0]);
-    let bytes = renderer.read_buffer(&view, 0, None).unwrap();
-    assert_eq!(
-        bytemuck::cast_slice::<u8, f32>(&bytes),
-        &[7.0, 8.0, 9.0, 0.0, 4.0, 5.0, 6.0, 0.0]
-    );
-    assert!(renderer.dispose_storage_buffer(&view));
-    let bytes = renderer.read_buffer(&array, 0, None).unwrap();
-    assert_eq!(
-        bytemuck::cast_slice::<u8, f32>(&bytes),
-        &[1.0, 2.0, 3.0, 0.0, 4.0, 5.0, 6.0, 0.0]
-    );
 }

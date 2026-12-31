@@ -362,7 +362,10 @@ fn layout_entry(binding: u32, desc: &BindingDesc) -> wgpu::BindGroupLayoutEntry 
                 // why the page asks for `maxStorageBuffersInVertexStage: 1`.
                 ty: match source {
                     // `.toReadOnly()` is `read` in a kernel too.
-                    BufferSource::StorageData {
+                    BufferSource::StorageAttribute {
+                        read_only: true, ..
+                    }
+                    | BufferSource::StorageData {
                         read_only: true, ..
                     } => wgpu::BufferBindingType::Storage { read_only: true },
                     source if source.is_storage() => wgpu::BufferBindingType::Storage {

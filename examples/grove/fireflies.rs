@@ -5,7 +5,7 @@ use three_rs::objects::Payload;
 use three_rs::{ObjectRef, Sprite};
 
 pub const FIRST: [f32; 3] = [-1.0, 2.0, 3.0];
-const COUNT: usize = 32;
+pub const COUNT: usize = 32;
 
 pub(super) fn fireflies() -> ObjectRef {
     let mut positions = Vec::from(FIRST);

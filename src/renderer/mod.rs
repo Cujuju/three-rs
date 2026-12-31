@@ -267,16 +267,14 @@ struct IndexGpu {
     version: u32,
 }
 
+struct StorageAllocation {
+    buffer: Serial<wgpu::Buffer>,
+    cpu_version: u32,
+}
+
 struct GeometryGpu {
-    /// One vertex buffer per [`BufferKey::Attribute`] or
-    /// [`BufferKey::Storage`]. Interleaved buffers live in
-    /// [`Renderer::interleaved_buffers`] instead so geometries sharing an
-    /// `Rc<InterleavedBuffer>` share one GPU buffer. Each entry holds the
-    /// `version` it had when written; a geometry seen with a later version has
-    /// that buffer re-written ([`Renderer::refresh_geometry`]). A storage
-    /// attribute's entry is the storage buffer itself, recorded by
-    /// [`Renderer::geometry_vertex_buffer`] the first time a draw reads it
-    /// (whoever made the buffer) and re-written there when its version moves.
+    /// Owned vertex buffers only. Interleaved and storage attributes resolve
+    /// through the renderer-wide allocation keyed by their shared identity.
     buffers: Vec<(BufferKey, wgpu::Buffer, u32)>,
     index: Option<IndexGpu>,
     /// `Geometries.wireframes.get( geometry )` — the `getWireframeIndex()`
@@ -1871,7 +1869,7 @@ pub struct Renderer {
     /// attribute is disposed).
     ///
     /// [`buffers`]: Self::buffers
-    storage_buffers: HashMap<usize, Serial<wgpu::Buffer>>,
+    storage_buffers: HashMap<usize, StorageAllocation>,
     /// The live [`ReadbackBuffer`]s this renderer has read into.
     readback_buffers: readback::ReadbackTally,
     /// Each draw's uniform groups, bone matrices and morph influences, one
@@ -6109,45 +6107,12 @@ impl Renderer {
         out
     }
 
-    /// Replace a live prefix of a floating-point storage array on this renderer.
-    /// Queue order decides whether a draw sees this upload or a compute write.
-    /// Values are packed as on the CPU, including three floats per vec3.
-    ///
-    /// Panics for partial elements, incompatible layouts or excess elements.
-    pub fn write_storage_buffer(&mut self, array: &StorageArray, values: &[f32]) {
-        let node = array.buffer_node();
-        let ty = node.element_ty;
-        assert_eq!(ty.component_type(), Type::F32);
-        assert_ne!(ty, Type::Mat3, "mat3 needs padded columns");
-        let width = ty.components();
-        assert_eq!(values.len() % width, 0);
-        assert!(values.len() / width <= node.count);
-        if values.is_empty() {
-            return;
-        }
-        let buffer = self.storage_buffer_for(node.id.get(), &node.source, node.count, ty);
-        let padded;
-        let data = if ty == Type::Vec3 {
-            padded = values
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .flat_map(|v| [v[0], v[1], v[2], 0.0])
-                .collect::<Vec<_>>();
-            padded.as_slice()
-        } else {
-            values
-        };
-        self.queue
-            .write_buffer(&buffer.gpu, 0, bytemuck::cast_slice(data));
-    }
-
     /// Release simulation state on this renderer, including all views of the
-    /// same array. The next use starts from its original initial data.
+    /// same array. The next use starts from current CPU data or the initial fill.
     /// Returns whether the array had a resident allocation.
     pub fn dispose_storage_buffer(&mut self, array: &StorageArray) -> bool {
-        if let Some(buffer) = self.storage_buffers.remove(&array.id().get()) {
-            buffer.gpu.destroy();
+        if let Some(allocation) = self.storage_buffers.remove(&array.id().get()) {
+            allocation.buffer.gpu.destroy();
             true
         } else {
             false
@@ -7273,8 +7238,8 @@ impl Renderer {
         size: u64,
         init: Option<&[u32]>,
     ) -> Serial<wgpu::Buffer> {
-        if let Some(buffer) = self.storage_buffers.get(&id) {
-            return buffer.clone();
+        if let Some(allocation) = self.storage_buffers.get(&id) {
+            return allocation.buffer.clone();
         }
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("three-rs storage buffer"),
@@ -7291,7 +7256,41 @@ impl Renderer {
                 .write_buffer(&buffer, 0, bytemuck::cast_slice(init));
         }
         let buffer = self.serial(buffer);
-        self.storage_buffers.insert(id, buffer.clone());
+        self.storage_buffers.insert(
+            id,
+            StorageAllocation {
+                buffer: buffer.clone(),
+                cpu_version: 0,
+            },
+        );
+        buffer
+    }
+
+    /// Every storage binding, vertex view and readback resolves the same
+    /// allocation. A compute write never advances the CPU revision.
+    fn storage_attribute_buffer(
+        &mut self,
+        attribute: &crate::core::StorageBufferAttribute,
+        normalized: bool,
+        dynamic: bool,
+    ) -> Serial<wgpu::Buffer> {
+        let id = attribute.id().get();
+        let version = attribute.version();
+        let buffer = if let Some(allocation) = self.storage_buffers.get(&id) {
+            if allocation.cpu_version == version && !dynamic {
+                return allocation.buffer.clone();
+            }
+            let plan = attribute.upload_plan(normalized, allocation.cpu_version);
+            if self.write_upload_plan_clamped(&allocation.buffer.gpu, plan) {
+                self.info.build.buffers_written += 1;
+            }
+            allocation.buffer.clone()
+        } else {
+            let init = attribute.init_words(normalized);
+            attribute.consume_ranges();
+            self.storage_buffer(id, (init.len() * 4) as u64, Some(&init))
+        };
+        self.storage_buffers.get_mut(&id).unwrap().cpu_version = version;
         buffer
     }
 
@@ -7307,6 +7306,9 @@ impl Renderer {
         element_ty: Type,
     ) -> Serial<wgpu::Buffer> {
         match source {
+            BufferSource::StorageAttribute { attribute, .. } => {
+                self.storage_attribute_buffer(attribute, false, false)
+            }
             BufferSource::Struct { init, .. } | BufferSource::StorageData { init, .. } => {
                 self.storage_buffer(id, (init.len() * 4) as u64, Some(init))
             }
@@ -7355,6 +7357,9 @@ impl Renderer {
         // `bufferNode.toAttribute()`: the storage buffer a kernel writes,
         // bound as a vertex buffer — one GPU buffer under both names, keyed on
         // the storage node's id. `item_size` is the padded storage stride.
+        if let BufferSource::StorageAttribute { attribute, .. } = &buffer.source {
+            return self.storage_attribute_buffer(attribute, false, false).gpu;
+        }
         if buffer.source.is_storage() {
             let size = (buffer.count * buffer.item_size * 4) as u64;
             let init = match &buffer.source {
@@ -7407,6 +7412,7 @@ impl Renderer {
             | BufferSource::Storage
             | BufferSource::AtomicStorage
             | BufferSource::Struct { .. }
+            | BufferSource::StorageAttribute { .. }
             | BufferSource::StorageData { .. }
             | BufferSource::SkeletonBoneMatrices(_) => {
                 unreachable!(
@@ -9619,63 +9625,17 @@ impl Renderer {
                 .buffer
                 .clone();
         }
-        let BufferKey::Storage(id) = key else {
-            return self.geometries[&geometry_id]
-                .gpu
-                .buffer(key)
-                .unwrap_or_else(|| panic!("three-rs: the geometry has no {name} attribute"))
-                .clone();
-        };
-
-        // Keyed on the storage id and the attribute's version, as
-        // `refresh_geometry` keys its own buffers: the initial contents are
-        // built only when the buffer is first made or the version moved.
-        let version = attribute.version();
-        let dynamic = self.dynamic_upload_due(attribute.usage, key);
-        let gpu = &self.geometries[&geometry_id].gpu;
-        let slot = gpu.buffers.iter().position(|(k, _, _)| *k == key);
-        if let Some(slot) = slot {
-            if gpu.buffers[slot].2 == version && !dynamic {
-                return gpu.buffers[slot].1.clone();
-            }
+        if let Some(storage) = attribute.storage_buffer() {
+            let dynamic = self.dynamic_upload_due(attribute.usage, key);
+            return self
+                .storage_attribute_buffer(storage, attribute.normalized, dynamic)
+                .gpu;
         }
-        let storage = attribute
-            .storage_buffer()
-            .expect("three-rs: a storage key has a storage attribute");
-        let buffer = match self.storage_buffers.get(&id.get()) {
-            Some(buffer) => {
-                let buffer = buffer.gpu.clone();
-                if slot.is_some() || dynamic {
-                    // `updateAttribute()`: `needsUpdate` on the attribute, or
-                    // `DynamicDrawUsage`, writes its array (or queued ranges) over what the GPU
-                    // holds, kernel output included. A buffer cannot grow, so
-                    // writes are clamped to it.
-                    let wrote = self.write_upload_plan_clamped(&buffer, attribute.upload_plan());
-                    if wrote {
-                        self.info.build.buffers_written += 1;
-                    }
-                    attribute.clear_update_ranges();
-                }
-                buffer
-            }
-            // Neither a kernel nor an earlier draw has made it yet.
-            None => {
-                let init = storage.init_words(attribute.normalized);
-                attribute.clear_update_ranges();
-                self.storage_buffer(id.get(), (init.len() * 4) as u64, Some(&init))
-                    .gpu
-            }
-        };
-        let gpu = &mut self
-            .geometries
-            .get_mut(&geometry_id)
-            .expect("three-rs: the entry was read above")
-            .gpu;
-        match slot {
-            Some(slot) => gpu.buffers[slot].2 = version,
-            None => gpu.buffers.push((key, buffer.clone(), version)),
-        }
-        buffer
+        self.geometries[&geometry_id]
+            .gpu
+            .buffer(key)
+            .unwrap_or_else(|| panic!("three-rs: the geometry has no {name} attribute"))
+            .clone()
     }
 
     /// Dropped at the start of every `render()`: everything the renderer is

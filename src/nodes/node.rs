@@ -958,6 +958,15 @@ pub enum BufferSource {
         /// `.toReadOnly()` — `var<storage, read>` rather than `read_write`.
         read_only: bool,
     },
+    /// Live CPU data shared by storage and geometry views.
+    StorageAttribute {
+        /// Attribute holding the CPU revision and update ranges.
+        attribute: crate::core::StorageBufferAttribute,
+        /// Whether compute may only read the binding.
+        read_only: bool,
+        /// Whether compute uses atomic integer elements.
+        atomic: bool,
+    },
     /// `buffer( skeleton.boneMatrices, 'mat4', bones )` — `computeSkinning()`'s
     /// bone matrices: a plain uniform `BufferNode` over the skeleton's own
     /// array rather than `SkinningNode`'s `referenceBuffer`, so it is resolved
@@ -1125,6 +1134,7 @@ impl BufferSource {
                 | BufferSource::AtomicStorage
                 | BufferSource::Struct { .. }
                 | BufferSource::StorageData { .. }
+                | BufferSource::StorageAttribute { .. }
         )
     }
 
@@ -2906,6 +2916,15 @@ impl std::hash::Hash for BufferSource {
             }
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
+            BufferSource::StorageAttribute {
+                attribute,
+                atomic,
+                read_only,
+            } => {
+                attribute.id().hash(state);
+                atomic.hash(state);
+                read_only.hash(state);
+            }
             BufferSource::SkeletonBoneMatrices(skeleton) => {
                 (Rc::as_ptr(&skeleton.0) as *const u8 as usize).hash(state)
             }
@@ -3019,6 +3038,16 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::UniformArray(data) => f
                 .debug_tuple("UniformArray")
                 .field(&format_args!("{} floats", data.len()))
+                .finish(),
+            BufferSource::StorageAttribute {
+                attribute,
+                atomic,
+                read_only,
+            } => f
+                .debug_struct("StorageAttribute")
+                .field("id", &attribute.id())
+                .field("atomic", atomic)
+                .field("read_only", read_only)
                 .finish(),
             BufferSource::StorageData { init, read_only } => f
                 .debug_struct("StorageData")

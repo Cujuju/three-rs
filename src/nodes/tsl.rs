@@ -5788,7 +5788,16 @@ impl StorageArray {
         StorageArray {
             buffer: Rc::new(BufferNode {
                 id: self.buffer.id,
-                source: BufferSource::AtomicStorage,
+                source: match &self.buffer.source {
+                    BufferSource::StorageAttribute { attribute, .. } => {
+                        BufferSource::StorageAttribute {
+                            attribute: attribute.clone(),
+                            read_only: false,
+                            atomic: true,
+                        }
+                    }
+                    _ => BufferSource::AtomicStorage,
+                },
                 element_ty: self.buffer.element_ty,
                 count: self.buffer.count,
             }),
@@ -5845,12 +5854,9 @@ pub fn storage_f32(array: &[f32], element_ty: Type) -> StorageArray {
 
 /// `storage( attribute, type, count )` over a
 /// [`StorageBufferAttribute`](crate::core::StorageBufferAttribute) — a
-/// `StorageBufferNode` whose buffer **is** the attribute's: the node takes the
-/// attribute's [`BufferId`](crate::nodes::node::BufferId) and its contents
-/// (8- and 16-bit integers widened to 32 bits, at the padded storage stride,
-/// as `createAttribute()` uploads them) as the buffer's initial data, so a
-/// kernel writing this node and a draw reading the attribute from the
-/// geometry meet on one GPU buffer.
+/// `StorageBufferNode` sharing the attribute's CPU data, version and update
+/// ranges. The renderer widens small integers and pads vec3 at upload.
+/// Geometry, compute and readback resolve the same allocation per renderer.
 ///
 /// [`to_attribute`](StorageArray::to_attribute) steps per vertex for a
 /// `StorageBufferAttribute` and per instance for a
@@ -5876,8 +5882,9 @@ pub fn storage(
     StorageArray {
         buffer: Rc::new(BufferNode {
             id: attribute.id(),
-            source: BufferSource::StorageData {
-                init: Rc::new(attribute.init_words(false)),
+            source: BufferSource::StorageAttribute {
+                attribute: attribute.clone(),
+                atomic: false,
                 read_only: false,
             },
             element_ty,
@@ -5892,6 +5899,15 @@ impl StorageArray {
     /// buffer, so the same GPU buffer; only the declaration changes.
     pub fn to_read_only(&self) -> StorageArray {
         let source = match &self.buffer.source {
+            BufferSource::StorageAttribute {
+                attribute,
+                atomic: false,
+                ..
+            } => BufferSource::StorageAttribute {
+                attribute: attribute.clone(),
+                atomic: false,
+                read_only: true,
+            },
             BufferSource::StorageData { init, .. } => BufferSource::StorageData {
                 init: init.clone(),
                 read_only: true,

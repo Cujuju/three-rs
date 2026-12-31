@@ -5038,7 +5038,10 @@ impl NodeBuilder {
                 // compute stage and forced to `read` everywhere else.
                 let read_only = matches!(
                     source,
-                    BufferSource::StorageData {
+                    BufferSource::StorageAttribute {
+                        read_only: true,
+                        ..
+                    } | BufferSource::StorageData {
                         read_only: true,
                         ..
                     }
@@ -5056,11 +5059,11 @@ impl NodeBuilder {
                         layout.name
                     )),
                     // A runtime-sized array — no element count.
-                    BufferSource::Storage | BufferSource::StorageData { .. } => out.push_str(&format!(
+                    BufferSource::Storage | BufferSource::StorageAttribute { atomic: false, .. } | BufferSource::StorageData { .. } => out.push_str(&format!(
                         "\nstruct {name}Struct {{\n\tvalue : array< {element} >\n}};\n@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {name}Struct;\n"
                     )),
                     // `bufferNode.isAtomic ? `atomic<${ bufferType }>``.
-                    BufferSource::AtomicStorage => out.push_str(&format!(
+                    BufferSource::AtomicStorage | BufferSource::StorageAttribute { atomic: true, .. } => out.push_str(&format!(
                         "\nstruct {name}Struct {{\n\tvalue : array< atomic<{element}> >\n}};\n@binding( {binding} ) @group( {gi} )\nvar<storage, {access}> {name} : {name}Struct;\n"
                     )),
                     _ => out.push_str(&format!(

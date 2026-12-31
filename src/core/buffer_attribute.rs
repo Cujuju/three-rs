@@ -177,9 +177,8 @@
 //! a `BufferId` the renderer keys the GPU buffer on. [`StorageBufferAttribute`]
 //! is the attribute-side handle to the same id: `StorageBufferAttribute::new(
 //! count_or_array, item_size, TypedArray kind )` mints a `BufferId` and holds
-//! the initial contents; `storage(&attribute, ty, count)` builds a
-//! `StorageArray` over **that** id (`BufferSource::StorageData` with the
-//! attribute's bytes as `init`), and `attribute.to_attribute()` /
+//! the CPU data; `storage(&attribute, ty, count)` builds a
+//! `StorageArray` sharing that attribute. The node’s `to_attribute()` or
 //! `geometry.set_attribute(name, attribute.into())` reads it as a vertex
 //! buffer with `stepMode: 'vertex'`, or `'instance'` for
 //! `StorageInstancedBufferAttribute` (`new_instanced`). A kernel writing the
@@ -1575,15 +1574,30 @@ impl From<Vec<f32>> for StorageContents {
 /// is: clones are the same attribute, and the renderer keys the one GPU buffer
 /// on [`id`](Self::id), which `storage( &attribute, ty, count )` (in
 /// `nodes::tsl`) carries too. Turn it into a geometry attribute with
-/// `.into()`. The array is the buffer's initial contents only; it is uploaded
-/// once, padded to `vec4` stride when the item size is 3.
+/// `.into()`. Clones share CPU data, version and ranges. Call
+/// [`set_needs_update`](Self::set_needs_update) after editing the data.
 #[derive(Clone, Debug)]
 pub struct StorageBufferAttribute {
     id: BufferId,
     array: Rc<RefCell<TypedArray>>,
+    updates: Rc<StorageUpdates>,
     /// `BufferAttribute.itemSize`, unpadded.
     pub item_size: usize,
     instanced: bool,
+}
+
+#[derive(Debug, Default)]
+struct StorageUpdates {
+    version: Cell<u32>,
+    pending: RefCell<Vec<UpdateRange>>,
+    // Retain the last consumed ranges for another renderer at the same version.
+    uploaded: RefCell<Option<(u32, Vec<UpdateRange>)>>,
+}
+
+impl PartialEq for StorageBufferAttribute {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
 }
 
 impl StorageBufferAttribute {
@@ -1598,6 +1612,7 @@ impl StorageBufferAttribute {
         Self {
             id: BufferId::next(),
             array: Rc::new(RefCell::new(array)),
+            updates: Rc::default(),
             item_size,
             instanced: false,
         }
@@ -1626,9 +1641,89 @@ impl StorageBufferAttribute {
         self.array.borrow().len() / self.item_size
     }
 
-    /// `attribute.array` — the initial contents.
+    /// `attribute.array` — the CPU copy, independent of compute writes.
     pub fn data(&self) -> Ref<'_, TypedArray> {
         self.array.borrow()
+    }
+
+    /// Edit the CPU array. Mark it dirty after writing.
+    pub fn data_mut(&self) -> RefMut<'_, TypedArray> {
+        self.array.borrow_mut()
+    }
+
+    /// Read Float32 components. Panics on a different array kind.
+    pub fn array(&self) -> Ref<'_, Vec<f32>> {
+        f32_ref(self.data())
+    }
+
+    /// Edit Float32 components. Panics on a different array kind.
+    pub fn array_mut(&self) -> RefMut<'_, Vec<f32>> {
+        f32_ref_mut(self.data_mut())
+    }
+
+    /// CPU revision shared by all attribute and storage node views.
+    pub fn version(&self) -> u32 {
+        self.updates.version.get()
+    }
+
+    /// Request a CPU upload on each renderer's next use.
+    pub fn set_needs_update(&self) {
+        self.updates.version.set(self.version() + 1);
+    }
+
+    /// Queue a range in unpadded CPU components.
+    pub fn add_update_range(&self, start: usize, count: usize) {
+        self.updates
+            .pending
+            .borrow_mut()
+            .push(UpdateRange { start, count });
+    }
+
+    /// Ranges queued for the next upload. Empty means the entire array.
+    pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
+        Ref::map(self.updates.pending.borrow(), Vec::as_slice)
+    }
+
+    /// Forget queued ranges without changing the version.
+    pub fn clear_update_ranges(&self) {
+        self.updates.pending.borrow_mut().clear();
+    }
+
+    pub(crate) fn consume_ranges(&self) {
+        let mut uploaded = self.updates.uploaded.borrow_mut();
+        if uploaded
+            .as_ref()
+            .is_none_or(|(version, _)| *version != self.version())
+        {
+            *uploaded = Some((self.version(), self.updates.pending.take()));
+        }
+    }
+
+    pub(crate) fn upload_plan(&self, normalized: bool, previous: u32) -> UploadPlan {
+        if previous == self.version() {
+            // DynamicDrawUsage can request an upload without a version bump.
+            return self.plan_for_ranges(normalized, &self.updates.pending.take());
+        }
+        self.consume_ranges();
+        let uploaded = self.updates.uploaded.borrow();
+        // A renderer that skipped revisions cannot reconstruct earlier dirty ranges.
+        let ranges = if previous.checked_add(1) == Some(self.version()) {
+            uploaded.as_ref().unwrap().1.as_slice()
+        } else {
+            &[]
+        };
+        self.plan_for_ranges(normalized, ranges)
+    }
+
+    fn plan_for_ranges(&self, normalized: bool, ranges: &[UpdateRange]) -> UploadPlan {
+        let kind = self.upload_kind(normalized);
+        let padded = self.padded_item_size(normalized);
+        let array = self.array.borrow();
+        if ranges.is_empty() {
+            UploadPlan::Full(array.to_bytes(kind, self.item_size, padded))
+        } else {
+            UploadPlan::Ranges(array.upload_ranges(kind, self.item_size, padded, ranges))
+        }
     }
 
     /// `isStorageInstancedBufferAttribute`.
@@ -2060,6 +2155,7 @@ impl BufferAttribute {
     pub fn version(&self) -> u32 {
         match &self.storage {
             Backing::Interleaved { data, .. } => data.version(),
+            Backing::Storage(storage) => storage.version(),
             _ => self.version.get(),
         }
     }
@@ -2070,6 +2166,7 @@ impl BufferAttribute {
     pub fn set_needs_update(&self) {
         match &self.storage {
             Backing::Interleaved { data, .. } => data.set_needs_update(),
+            Backing::Storage(storage) => storage.set_needs_update(),
             _ => self.version.set(self.version.get() + 1),
         }
     }
@@ -2080,6 +2177,7 @@ impl BufferAttribute {
     pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
         match &self.storage {
             Backing::Interleaved { data, .. } => data.update_ranges(),
+            Backing::Storage(storage) => storage.update_ranges(),
             _ => Ref::map(self.update_ranges.borrow(), Vec::as_slice),
         }
     }
@@ -2092,8 +2190,9 @@ impl BufferAttribute {
     pub fn add_update_range(&self, start: usize, count: usize) {
         match &self.storage {
             Backing::Interleaved { data, .. } => data.add_update_range(start, count),
+            Backing::Storage(storage) => storage.add_update_range(start, count),
             Backing::External(_) => {}
-            Backing::Own(_) | Backing::Storage(_) => self
+            Backing::Own(_) => self
                 .update_ranges
                 .borrow_mut()
                 .push(UpdateRange { start, count }),
@@ -2105,6 +2204,7 @@ impl BufferAttribute {
     pub fn clear_update_ranges(&self) {
         match &self.storage {
             Backing::Interleaved { data, .. } => data.clear_update_ranges(),
+            Backing::Storage(storage) => storage.clear_update_ranges(),
             _ => self.update_ranges.borrow_mut().clear(),
         }
     }
@@ -2497,15 +2597,7 @@ impl BufferAttribute {
                 }
             }
             Backing::Storage(storage) => {
-                let ranges = self.update_ranges.borrow();
-                let kind = storage.upload_kind(self.normalized);
-                let padded = storage.padded_item_size(self.normalized);
-                let array = storage.array.borrow();
-                if ranges.is_empty() {
-                    UploadPlan::Full(array.to_bytes(kind, self.item_size, padded))
-                } else {
-                    UploadPlan::Ranges(array.upload_ranges(kind, self.item_size, padded, &ranges))
-                }
+                storage.plan_for_ranges(self.normalized, &storage.update_ranges())
             }
             Backing::External(_) => panic_external("BufferAttribute"),
         }
@@ -2593,6 +2685,7 @@ impl Clone for BufferAttribute {
             Backing::Storage(storage) => Backing::Storage(StorageBufferAttribute {
                 id: BufferId::next(),
                 array: Rc::new(RefCell::new(storage.array.borrow().clone())),
+                updates: Rc::default(),
                 item_size: storage.item_size,
                 instanced: storage.instanced,
             }),

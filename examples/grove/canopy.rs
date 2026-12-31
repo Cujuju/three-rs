@@ -98,6 +98,8 @@ impl Canopy {
         }
         if !poses.is_empty() {
             batch.instance_matrix.add_update_range(0, poses.len() * 16);
+            // A previously culled slot can differ on the GPU even when its CPU matrix is unchanged.
+            batch.instance_matrix.set_needs_update();
             batch.compute_bounding_sphere();
             batch.bounding_sphere.as_mut().unwrap().radius += GUST;
         }

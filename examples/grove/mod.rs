@@ -1,6 +1,7 @@
 pub mod canopy;
 pub mod fireflies;
 pub mod rain;
+pub mod streaks;
 
 use std::rc::Rc;
 use three_rs::geometries::plane_geometry;
@@ -12,6 +13,8 @@ use three_rs::{
 };
 
 pub const HALF_HEIGHT: f64 = 4.0;
+/// Below this level a lamp is treated as dark during a fade.
+pub const DARK_CUTOFF: f64 = 1.0;
 pub const LAMP_POWER: f64 = 12.0;
 
 pub struct App {
@@ -19,6 +22,7 @@ pub struct App {
     pub camera: OrthographicCamera,
     pub canopy: canopy::Canopy,
     pub rain: rain::Rain,
+    pub streaks: streaks::Streaks,
     pub swarm: ObjectRef,
     pub lamps: [ObjectRef; 3],
     _registration: LightNodeRegistration,
@@ -27,7 +31,7 @@ pub struct App {
 impl App {
     pub fn new() -> Self {
         let registration = PointLight::register_node(|light| {
-            let active = light.intensity().greater_than(0.0);
+            let active = light.intensity().greater_than(DARK_CUTOFF);
             vec![if_then(active, light.setup_builtin())]
         });
         let scene = Scene::new();
@@ -69,6 +73,8 @@ impl App {
         let rain = rain::Rain::new();
         scene.add(&canopy.mesh);
         scene.add(&rain.mesh);
+        let streaks = streaks::Streaks::new();
+        scene.add(&streaks.lines);
         let swarm = fireflies::fireflies();
         scene.add(&swarm);
         Self {
@@ -76,6 +82,7 @@ impl App {
             camera,
             canopy,
             rain,
+            streaks,
             swarm,
             lamps,
             _registration: registration,
@@ -94,6 +101,7 @@ impl App {
     pub fn update(&self, renderer: &mut Renderer, phase: f64) {
         self.canopy.phase.set(vec![phase]);
         self.rain.update(renderer, phase);
+        self.streaks.set(phase / std::f64::consts::TAU, 0.6, 0.75);
         for (i, lamp) in self.lamps.iter().enumerate() {
             let power = (phase + i as f64 * std::f64::consts::TAU / 3.0)
                 .cos()
