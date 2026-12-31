@@ -22,6 +22,7 @@
 //! nested render into a target of another size — cannot redirect an earlier
 //! copy into a texture the earlier draws do not read.
 
+use super::gpu::Allocate;
 use super::{PassTarget, RenderTarget, Renderer};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -344,7 +345,7 @@ impl Renderer {
         if let Some(gpu) = self.screen_read_textures.get(&key, shape) {
             return gpu;
         }
-        let gpu = Rc::new(self.device.create_texture(&wgpu::TextureDescriptor {
+        let gpu = Rc::new(self.device.allocate_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size: wgpu::Extent3d {
                 width: shape.width,

@@ -31,6 +31,11 @@ use three_rs::textures::Texture;
 
 fn program(material: &MeshBasicNodeMaterial) -> NodeProgram {
     let program = NodeBuilder::new().build(&setup(material, &SetupContext::default(), None));
+    validate(&program);
+    program
+}
+
+fn validate(program: &NodeProgram) {
     for wgsl in [&program.vertex_wgsl, &program.fragment_wgsl] {
         let module = wgpu::naga::front::wgsl::parse_str(wgsl)
             .unwrap_or_else(|e| panic!("{}\n{wgsl}", e.emit_to_string(wgsl)));
@@ -41,7 +46,92 @@ fn program(material: &MeshBasicNodeMaterial) -> NodeProgram {
         .validate(&module)
         .unwrap_or_else(|e| panic!("{e:?}\n{wgsl}"));
     }
-    program
+}
+
+#[test]
+fn fog_and_linear_depth_share_sprite_position() {
+    use three_rs::{Color, Fog, SceneFog};
+    let mut material = MeshBasicNodeMaterial::sprite();
+    material.opacity_node = Some(linear_depth());
+    let fog = SceneFog::from(Fog::new(Color::default(), 1.0, 10.0)).node();
+    let ctx = SetupContext {
+        sprite: true,
+        ..Default::default()
+    };
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, Some(&fog)));
+    validate(&program);
+    assert_eq!(program.vertex_wgsl.matches("v_positionView :").count(), 1);
+}
+
+#[test]
+fn distinct_varyings_with_the_same_name_have_distinct_slots() {
+    let a = to_varying(Some("sharedName"), uv());
+    let b = to_varying(Some("sharedName"), uv().flip_x());
+    let shader = program(&material_for(vec4_join(vec![a, b]))).vertex_wgsl;
+    assert!(shader.contains("varyings.sharedName ="), "{shader}");
+    assert!(shader.contains("varyings.sharedName_1 ="), "{shader}");
+}
+
+fn directional_light_context() -> SetupContext {
+    use three_rs::{lights::LightKind, materials::phong::LightDesc};
+    SetupContext {
+        lights: vec![LightDesc {
+            index: 0,
+            kind: LightKind::Directional,
+            spot: Default::default(),
+            shadow_map: None,
+        }],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn smooth_normals_ignore_position_overrides() {
+    use three_rs::Color;
+    let ctx = directional_light_context();
+    let mut material = MeshBasicNodeMaterial::standard(Color::default(), 0.5, 0.0);
+    material.color_node = Some(normal_view_geometry().add(normal_world_geometry()));
+    let mut overrides = OverrideNodes::default();
+    overrides.position_view = Some(vec3(0.0, 0.0, -1.0));
+    material.context_overrides = Some(overrides);
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    validate(&program);
+    let shader = &program.vertex_wgsl;
+    assert_eq!(
+        shader
+            .lines()
+            .filter(|line| line.contains("@location") && line.contains(" v_normalViewGeometry"))
+            .count(),
+        1,
+        "{shader}"
+    );
+}
+
+#[test]
+fn car_paint_and_parallax_share_normal_view() {
+    use three_rs::Color;
+    let ctx = directional_light_context();
+    let map = Texture::new(1, 1, Some(vec![128, 128, 255, 255]));
+    let mut paint = MeshBasicNodeMaterial::physical(Color::default(), 0.5, 0.5);
+    paint.clearcoat = 1.0;
+    paint.normal_map = Some(map.clone());
+    let mut ice = MeshBasicNodeMaterial::standard(Color::default(), 0.5, 0.0);
+    let normal = normal_map(texture(&map));
+    ice.color_node = Some(
+        texture_uv(
+            &map,
+            parallax_uv_with_normal(uv(), float(0.1), normal.clone()).xy(),
+        )
+        .rgb(),
+    );
+    ice.normal_node = Some(normal);
+    for material in [paint, ice] {
+        let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+        validate(&program);
+        let shader = &program.fragment_wgsl;
+        assert_eq!(shader.matches(" normalView :").count(), 1, "{shader}");
+        assert!(!shader.contains("var<private> normalView_"), "{shader}");
+    }
 }
 
 fn material_for(node: NodeRef) -> MeshBasicNodeMaterial {

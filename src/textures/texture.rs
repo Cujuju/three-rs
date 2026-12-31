@@ -231,7 +231,12 @@ pub struct TextureInner {
 ///   [`Renderer::copy_texture_to_texture`](crate::Renderer::copy_texture_to_texture)
 ///   for GPU-to-GPU sub-region copies between renderer-owned textures.
 #[derive(Clone)]
-pub struct Texture(Rc<RefCell<TextureInner>>, TextureId);
+pub struct Texture(
+    Rc<RefCell<TextureInner>>,
+    TextureId,
+    // Only graph handles carry the reflector. Its own placeholder has no back edge.
+    Option<crate::nodes::reflector_node::Reflector>,
+);
 
 /// The id is identity, not content: leaving it out keeps the `Debug` of a
 /// binding description — what `examples/dump_wgsl.rs` prints beside the WGSL —
@@ -243,6 +248,18 @@ impl std::fmt::Debug for Texture {
 }
 
 impl Texture {
+    pub(crate) fn with_reflector(
+        mut self,
+        reflector: crate::nodes::reflector_node::Reflector,
+    ) -> Self {
+        self.2 = Some(reflector);
+        self
+    }
+
+    pub(crate) fn reflector(&self) -> Option<&crate::nodes::reflector_node::Reflector> {
+        self.2.as_ref()
+    }
+
     /// Invalidate derived PMREMs in every renderer. The underlying upload
     /// follows the usual last-handle lifetime.
     pub fn dispose(self) {
@@ -298,6 +315,7 @@ impl Texture {
                 external_image: None,
             })),
             TextureId::next(),
+            None,
         )
     }
 
@@ -677,12 +695,6 @@ impl Texture {
         self.1.get()
     }
 
-    /// How many handles share this texture — how the reflector registry
-    /// tells a reflector some graph still samples from one nothing does.
-    pub(crate) fn handle_count(&self) -> usize {
-        Rc::strong_count(&self.0)
-    }
-
     /// The handle's liveness, without the handle; see [`TextureOwner`].
     ///
     /// [`TextureOwner`]: super::TextureOwner
@@ -757,6 +769,7 @@ impl Texture {
                 external_image: inner.external_image.clone(),
             })),
             TextureId::next(),
+            None,
         )
     }
 
@@ -1072,8 +1085,9 @@ impl Texture {
     pub(crate) fn rebind_upload(&self, gpu: &Rc<wgpu::Texture>) {
         let current = match &self.0.borrow().gpu {
             GpuTexture::Cached(weak) => weak.as_ptr() == Rc::as_ptr(gpu),
-            GpuTexture::Owned(owned) => owned == gpu.as_ref(),
-            GpuTexture::Empty => false,
+            // Native wgpu ids are local to an instance.
+            GpuTexture::Pinned(owned) => Rc::ptr_eq(owned, gpu),
+            GpuTexture::Empty | GpuTexture::Owned(_) => false,
         };
         if !current {
             self.bind_upload(gpu);
@@ -1085,7 +1099,7 @@ impl Texture {
         inner.gpu = if !inner.is_storage && (inner.data.is_some() || !inner.mipmaps.is_empty()) {
             GpuTexture::Cached(Rc::downgrade(gpu))
         } else {
-            GpuTexture::Owned(gpu.as_ref().clone())
+            GpuTexture::Pinned(gpu.clone())
         };
     }
 
@@ -1113,7 +1127,10 @@ impl Texture {
     /// been uploaded yet or its renderer-owned upload expired.
     ///
     /// Compatible clones from [`clone_texture`](Self::clone_texture) share the
-    /// same underlying `wgpu::Texture` handle.
+    /// same underlying `wgpu::Texture` handle. In a browser, keep a wgpu
+    /// clone alive while using its raw JavaScript texture or recording host
+    /// commands through submission. On renderer-owned browser textures,
+    /// `wgpu::Texture::destroy()` does nothing. The last wgpu owner releases GPU memory.
     pub fn with_gpu<R>(&self, f: impl FnOnce(&wgpu::Texture) -> R) -> R {
         let gpu = self
             .0

@@ -1,4 +1,5 @@
 use super::{Completion, PassTimestamp, Timestamp, TimestampContext, TimestampId};
+use crate::renderer::gpu::{self, Allocate};
 use crate::renderer::info::Latest;
 use std::{sync::Arc, time::Duration};
 
@@ -14,7 +15,7 @@ const QUERIES: u32 = 2048;
 const QUERIES_PER_PASS: u32 = 2;
 
 pub(in crate::renderer) struct Pair {
-    set: wgpu::QuerySet,
+    set: gpu::QuerySet,
     start: u32,
 }
 
@@ -37,9 +38,9 @@ impl Pair {
 }
 
 pub(super) struct Pool {
-    set: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    pub(super) read: Shared<wgpu::Buffer>,
+    set: gpu::QuerySet,
+    resolve: gpu::Buffer,
+    pub(super) read: Shared<gpu::Buffer>,
     ids: Vec<TimestampId>,
     skipped: u64,
     pub(super) pending: Option<Arc<Completion>>,
@@ -49,7 +50,7 @@ impl Pool {
     pub(super) fn new(device: &wgpu::Device) -> Self {
         use wgpu::BufferUsages as Usage;
         let buffer = |usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
+            device.allocate_buffer(&wgpu::BufferDescriptor {
                 label: Some("three-rs timestamps"),
                 size: u64::from(QUERIES * wgpu::QUERY_SIZE),
                 usage,
@@ -57,7 +58,7 @@ impl Pool {
             })
         };
         Self {
-            set: device.create_query_set(&wgpu::QuerySetDescriptor {
+            set: device.allocate_query_set(&wgpu::QuerySetDescriptor {
                 label: Some("three-rs timestamps"),
                 ty: wgpu::QueryType::Timestamp,
                 count: QUERIES,
