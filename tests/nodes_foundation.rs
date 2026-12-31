@@ -94,6 +94,7 @@ fn car_paint_and_parallax_share_normal_view() {
         validate(&program);
         let shader = &program.fragment_wgsl;
         assert_eq!(shader.matches(" normalView :").count(), 1, "{shader}");
+        assert!(!shader.contains("var<private> normalView_"), "{shader}");
     }
 }
 
