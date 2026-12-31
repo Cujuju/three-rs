@@ -2070,6 +2070,22 @@ pub fn adopt_device(adapter: wgpu::Adapter, device: wgpu::Device, queue: wgpu::Q
     ADOPTED_DEVICE.with(|slot| *slot.borrow_mut() = Some((adapter, device, queue)));
 }
 
+/// Temporarily supply synchronous constructors with a host device for one poll.
+#[cfg(target_arch = "wasm32")]
+pub fn with_adopted_device<T>(
+    adapter: &wgpu::Adapter,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    run: impl FnOnce() -> T,
+) -> T {
+    ADOPTED_DEVICE.with(|slot| {
+        let previous = slot.replace(Some((adapter.clone(), device.clone(), queue.clone())));
+        let result = run();
+        slot.replace(previous);
+        result
+    })
+}
+
 struct Compilation<'a> {
     root: Option<&'a ObjectRef>,
     on_progress: &'a mut dyn FnMut(usize, usize),
@@ -2146,6 +2162,14 @@ impl Renderer {
         parameters: RendererParameters,
         adapter: wgpu::Adapter,
     ) -> Result<Self, Error> {
+        let (device, queue) = Self::request_device(&adapter).await?;
+        Ok(Self::with_device(parameters, adapter, device, queue))
+    }
+
+    /// Request the same optional WebGPU features for host-owned devices.
+    pub async fn request_device(
+        adapter: &wgpu::Adapter,
+    ) -> Result<(wgpu::Device, wgpu::Queue), Error> {
         // Request linear filtering for float32 maps (including the SDF atlas).
         // Without it the node builder uses wrapped texel loads.
         //
@@ -2189,7 +2213,7 @@ impl Renderer {
             })
             .await?;
 
-        Ok(Self::with_device(parameters, adapter, device, queue))
+        Ok((device, queue))
     }
 
     /// `new()` against a device the caller already owns — the host adopts the
@@ -5545,7 +5569,10 @@ impl Renderer {
         let first_clear = clear
             .color
             .unwrap_or_else(|| discard.clear_color_value.get());
-        let load = load_for(0, first_clear);
+        // Background.update and WebGPUBackend.getClearColor premultiply the
+        // renderer clear. Per-attachment MRT overrides already contain raw values.
+        let [r, g, b, a] = first_clear;
+        let load = load_for(0, [r * a, g * a, b * a, a]);
         let mut color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
             view: &target.color,
             depth_slice: target.depth_slice,

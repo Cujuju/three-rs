@@ -28,6 +28,38 @@ Part of [issue #128](https://github.com/oneilltomhq/three-rs/issues/128).
 works under the `/three-rs/` sub-path as it does at a server's root; keep it
 that way.
 
+## Embedded views
+
+Depend on the `three-rs-web` library target from this workspace alongside
+`three-rs`. Only the binary includes the gallery. The browser test in
+[`tests/embedded_views.rs`](tests/embedded_views.rs) is a standalone example.
+
+Create one `Host::new(on_loss).await` per page and use `host.renderer(parameters)`
+for each app. Implement `App` for your scene. Give each canvas an independent CSS
+size and a positioned parent for labels. For a canvas that is a flex item,
+set `min-width: 0` so it can shrink below its backing width. Use `host.attach(canvas, app, true)?`
+for transparency, then `run(options, on_error)`. The browser backend maps
+transparent views directly to premultiplied alpha.
+
+Keep the returned `Running` for the life of the view. For cancellable startup,
+wrap the whole async operation in `View::mount` and keep the returned `View`.
+Dropping either handle disconnects input, observers and scheduled frames,
+removes labels, unconfigures the canvas and drops the renderer. On wasm,
+GPU buffers and textures may remain until browser garbage collection.
+Drop the last host and view to destroy the device. Recreate the host after device loss.
+
+The default is on demand. Call `invalidate()` after app changes, return true
+from `frame` while damping continues, or set `options.continuous`. Input and
+resize invalidate automatically. Set `options.keys` to enable arrow keys
+and `options.max_pixel_ratio` to cap the backing resolution. Override
+`App::with_controls` to supply any orbit camera, including orthographic.
+`capture()` returns the last canvas frame as a PNG data URL, excluding DOM labels.
+
+Run the Chromium test from the workspace root with the build prerequisites
+below and `THREE_JS_DIR` pointing to the pinned checkout with npm packages installed.
+
+    node tools/web_embedded_views.mjs
+
 ## Build
 
     web/build.sh
