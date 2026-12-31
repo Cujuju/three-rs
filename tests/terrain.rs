@@ -89,7 +89,8 @@ fn check_shadow(renderer: &mut Renderer, app: &mut App) {
     assert!(shadowed != lit, "decoded western summit cast no shadow");
     app.west.borrow_mut().cast_shadow = true;
     let west = app.west.borrow().geometry().unwrap().clone();
-    app.mesher.dispatch(renderer, &west, false, 0.0, false);
+    app.mesher
+        .dispatch(renderer, &west, false, terrain::SEABED, false);
     assert!(
         half(&draw(renderer, app, 0.0), true) == lit,
         "stale summit shadow"
@@ -103,18 +104,30 @@ fn warm_up_remesh_repaint_animate_and_release() {
     let mut renderer = Renderer::new(parameters).unwrap();
     let mut app = App::new(&mut renderer, WIDTH as f64, 240.0);
     let vertices = Rc::downgrade(&app.mesher.data);
-    let palette = app.ground.palette.owner();
+    let palette = three_rs::testing::array_texture_owner(&app.ground.palette);
     app.warm_up(&mut renderer);
     check_chunks(&mut renderer, &mut app);
     check_shadow(&mut renderer, &mut app);
     let before = draw(&mut renderer, &mut app, 0.0);
-    app.ground.expose_rock(&renderer);
+    app.ground.expose_rock(&renderer, 0.0);
     let rock = draw(&mut renderer, &mut app, 0.0);
     assert!(before != rock, "palette layer");
+    app.ground.expose_rock(&renderer, 1.0);
+    let unlit = draw(&mut renderer, &mut app, 0.0);
+    assert!(rock != unlit, "palette alpha did not change output shading");
     app.ground.snow_patch(&renderer);
     let snow = draw(&mut renderer, &mut app, 0.0);
-    assert!(rock != snow, "mask region");
-    assert!(snow != draw(&mut renderer, &mut app, 1.0), "water clock");
+    assert!(unlit != snow, "mask region");
+    app.water_specular.set(vec![0.0, 1.0, 1.0]);
+    let tinted = draw(&mut renderer, &mut app, 0.0);
+    assert!(
+        snow.iter()
+            .step_by(4)
+            .zip(tinted.iter().step_by(4))
+            .any(|(before, after)| before > after),
+        "removing red from the water specular colour left every highlight unchanged"
+    );
+    assert!(tinted != draw(&mut renderer, &mut app, 1.0), "water clock");
 
     drop(app);
     let empty = Scene::new();

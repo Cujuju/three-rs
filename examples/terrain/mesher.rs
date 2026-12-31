@@ -4,6 +4,7 @@ use three_rs::{BufferGeometry, Renderer, Vector3};
 
 pub const SPAN: f64 = 6.0;
 pub const SCALE: f64 = 4.0;
+pub const SEABED: f32 = -0.5;
 const MAX_CELLS: u32 = 64;
 const TILE: u32 = 8;
 const STRIDE: usize = 4;
@@ -47,7 +48,12 @@ impl Mesher {
             module: &shader,
             entry_point: Some("main"),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: &[("scale", SCALE), ("tile", TILE.into()), ("span", SPAN)],
+                constants: &[
+                    ("scale", SCALE),
+                    ("tile", TILE.into()),
+                    ("span", SPAN),
+                    ("seabed", SEABED.into()),
+                ],
                 ..Default::default()
             },
             cache: None,
@@ -102,7 +108,7 @@ impl Mesher {
         uplift: f32,
         fine: bool,
     ) {
-        assert!((0.0..=3.0).contains(&uplift));
+        assert!((SEABED..=3.0).contains(&uplift));
         let cells = if fine { MAX_CELLS } else { MAX_CELLS / 2 };
         let start = if east {
             self.data.count() as u32 - SLOT
@@ -143,7 +149,7 @@ impl Mesher {
         renderer.queue().submit([encoder.finish()]);
         geometry.set_draw_range(start as usize, (cells * cells * TRIANGLE_PAIR) as usize);
         // Enclose the entire footprint and the shader's seabed-to-peak interval.
-        let mut min = Vector3::new(center - SPAN / 4.0, -0.5, -SPAN / 2.0);
+        let mut min = Vector3::new(center - SPAN / 4.0, SEABED.into(), -SPAN / 2.0);
         let mut max = Vector3::new(center + SPAN / 4.0, uplift.into(), SPAN / 2.0);
         const PACKING_STEP: f64 = SCALE / i16::MAX as f64;
         min.add_scalar(-PACKING_STEP);

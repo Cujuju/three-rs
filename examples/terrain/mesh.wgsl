@@ -1,4 +1,5 @@
 override span: f32;
+override seabed: f32;
 override scale: f32;
 override tile: u32;
 
@@ -15,7 +16,7 @@ fn point(grid: vec2u) -> vec3f {
     let p = vec2f(grid) * (2.0 / f32(chunk.cells)) - 1.0;
     let ridge = 0.09 * sin(8.0 * p.x + 3.0 * p.y) * cos(6.0 * p.y);
     let dome = max(0.0, 1.0 - dot(p, p) + ridge);
-    let y = min(1.0, dome) * (chunk.uplift + 0.5) - 0.5;
+    let y = seabed + min(1.0, dome) * (chunk.uplift - seabed);
     return vec3f(chunk.center + p.x * span * 0.25, y, p.y * span * 0.5);
 }
 

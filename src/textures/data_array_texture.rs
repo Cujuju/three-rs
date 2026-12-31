@@ -293,8 +293,7 @@ impl DataArrayTexture {
     /// The handle's liveness, without the handle; see [`TextureOwner`].
     ///
     /// [`TextureOwner`]: super::TextureOwner
-    #[doc(hidden)]
-    pub fn owner(&self) -> std::rc::Weak<dyn std::any::Any> {
+    pub(crate) fn owner(&self) -> super::TextureOwner {
         Rc::downgrade(&self.0) as super::TextureOwner
     }
 

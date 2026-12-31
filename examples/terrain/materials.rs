@@ -16,7 +16,7 @@ const WHITE: Color = Color::new(1.0, 1.0, 1.0);
 const MASK_SIZE: u32 = 8;
 const SAND: [f32; 4] = [0.78, 0.55, 0.28, 0.0];
 const MEADOW: [f32; 4] = [0.18, 0.44, 0.12, 0.0];
-const ROCK: [f32; 4] = [0.34, 0.26, 0.22, 0.12];
+const ROCK: [f32; 3] = [0.34, 0.26, 0.22];
 const UPLAND_LAYER: u32 = 1;
 
 pub struct Ground {
@@ -93,7 +93,9 @@ impl Ground {
         });
     }
 
-    pub fn expose_rock(&self, renderer: &Renderer) {
+    pub fn expose_rock(&self, renderer: &Renderer, unlit_fraction: f32) {
+        let [r, g, b] = ROCK;
+        let layer = [r, g, b, unlit_fraction];
         self.palette.with_gpu(|gpu| {
             renderer.queue().write_texture(
                 wgpu::TexelCopyTextureInfo {
@@ -103,7 +105,7 @@ impl Ground {
                     },
                     ..gpu.as_image_copy()
                 },
-                bytemuck::bytes_of(&ROCK),
+                bytemuck::bytes_of(&layer),
                 Default::default(),
                 wgpu::Extent3d {
                     width: 1,
@@ -115,8 +117,9 @@ impl Ground {
     }
 }
 
-pub fn water() -> (ObjectRef, SettableValue) {
+pub fn water() -> (ObjectRef, SettableValue, SettableValue) {
     let (time, clock) = uniform_settable(Type::F32, vec![0.0]);
+    let (tint, specular) = uniform_settable(Type::Vec3, vec![1.0; 3]);
     let p = position_world().xz();
     let swell = p.dot(vec2(4.0, 9.0)).sub(time.mul(1.8)).sin();
     let ripple = p.dot(vec2(-7.0, 16.0)).add(time.mul(2.4)).sin();
@@ -125,11 +128,11 @@ pub fn water() -> (ObjectRef, SettableValue) {
     let mut material = three_rs::MeshPhysicalNodeMaterial::physical(WHITE, 0.3, 0.0);
     let depth = viewport_linear_depth().sub(linear_depth());
     let shallows = smoothstep(0.0, 0.025, depth);
-    material.physical_nodes.specular_color = Some(mix(
+    material.physical_nodes.specular_color = Some(tint.mul(mix(
         vec3(0.4, 0.7, 0.8),
         vec3(1.0, 1.0, 1.0),
         shallows.clone(),
-    ));
+    )));
     material.opacity_node = Some(shallows.mul(0.6).add(0.25));
     material.color_node = Some(mix(vec3(0.015, 0.24, 0.34), vec3(0.32, 0.78, 0.82), crest));
     material.transparent = true;
@@ -140,5 +143,5 @@ pub fn water() -> (ObjectRef, SettableValue) {
     surface.rotate_x(-std::f64::consts::FRAC_PI_2);
     let mesh = Mesh::new(Rc::new(surface), material);
     mesh.borrow_mut().receive_shadow = true;
-    (mesh, clock)
+    (mesh, clock, specular)
 }

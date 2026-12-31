@@ -1,6 +1,6 @@
 //! cargo run --example terrain [-- seconds]
 #[path = "mod.rs"]
-mod terrain;
+pub mod terrain;
 
 use three_rs::{testing, Renderer, RendererParameters};
 
@@ -21,7 +21,7 @@ fn main() {
     // The eastern material uploads its snow mask on its first draw.
     app.render(&mut renderer, 0.0);
     app.remesh(&renderer, 1.8);
-    app.ground.expose_rock(&renderer);
+    app.ground.expose_rock(&renderer, 0.12);
     app.ground.snow_patch(&renderer);
     app.render(&mut renderer, seconds);
     let (width, height, pixels) = renderer.read_canvas_pixels().unwrap();

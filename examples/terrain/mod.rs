@@ -1,5 +1,6 @@
 mod materials;
 mod mesher;
+pub use mesher::SEABED;
 
 use three_rs::nodes::node::SettableValue;
 use three_rs::{
@@ -13,6 +14,7 @@ pub struct App {
     pub west: three_rs::ObjectRef,
     pub east: three_rs::ObjectRef,
     clock: SettableValue,
+    pub water_specular: SettableValue,
     pub ground: materials::Ground,
 }
 
@@ -68,7 +70,7 @@ impl App {
         };
         let west = chunk(false);
         let east = chunk(true);
-        let (sea, clock) = materials::water();
+        let (sea, clock, water_specular) = materials::water();
         scene.add(&sea);
         Self {
             scene,
@@ -77,6 +79,7 @@ impl App {
             west,
             east,
             clock,
+            water_specular,
             ground,
         }
     }
