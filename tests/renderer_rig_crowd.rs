@@ -1,4 +1,4 @@
-//! Shared scene with the example. Requires THREE_JS_DIR at r187.
+//! Shared scene with the example.
 #[path = "../examples/rigs/mod.rs"]
 pub mod rigs;
 
@@ -13,8 +13,8 @@ use three_rs::{
 
 static GPU: Mutex<()> = Mutex::new(());
 
-const CELL_W: usize = 128;
-const CELL_H: usize = 96;
+const CELL_W: usize = 256;
+const CELL_H: usize = 192;
 const WIDTH: usize = CELL_W * rigs::SIDE;
 const HEIGHT: usize = CELL_H * rigs::SIDE;
 
@@ -23,6 +23,60 @@ fn frame(renderer: &mut Renderer, app: &mut rigs::App) -> Vec<u8> {
     let (w, h, pixels) = renderer.read_canvas_pixels().unwrap();
     assert_eq!((w as usize, h as usize), (WIDTH, HEIGHT));
     pixels
+}
+
+const RAISED: f64 = std::f64::consts::FRAC_PI_3;
+
+fn pixel(image: &[u8], cell: usize, x: f64, y: f64) -> [u8; 3] {
+    let col = cell % rigs::SIDE * CELL_W + ((0.5 + x / rigs::CELL_WIDTH) * CELL_W as f64) as usize;
+    let row = cell / rigs::SIDE * CELL_H + ((0.5 - y / rigs::CELL_HEIGHT) * CELL_H as f64) as usize;
+    let at = (row * WIDTH + col) * 4;
+    image[at..at + 3].try_into().unwrap()
+}
+
+// First instance: scale 0.8, yaw 30 degrees. Project a point on the hand around (30,20).
+fn hand(angle: f64) -> (f64, f64, f64) {
+    let unit = 0.8 / 127.0;
+    let radius = 87.0 - 30.0;
+    let reach = (30.0 + radius * angle.cos()) * unit;
+    let yaw = std::f64::consts::FRAC_PI_6;
+    (
+        reach * yaw.cos(),
+        (20.0 + radius * angle.sin()) * unit,
+        -reach * yaw.sin(),
+    )
+}
+
+fn assert_raised(flat: &[u8], raised: &[u8]) {
+    let (x, y, z) = hand(RAISED);
+    let white = pixel(raised, 0, x, y);
+    assert!(
+        white[0] == white[2] && white[0] > 0 && white != pixel(flat, 0, x, y),
+        "raised hand {white:?}"
+    );
+    // Wall z=-1. Light direction from (-7,4,10) towards the origin.
+    let shadow =
+        |image: &[u8], x, y, z| pixel(image, 0, x + 0.7 * (1.0 + z), y - 0.4 * (1.0 + z))[2];
+    assert!(shadow(raised, x, y, z) < shadow(flat, x, y, z));
+    let (x, y, z) = hand(0.0);
+    assert!(shadow(raised, x, y, z) > shadow(flat, x, y, z));
+    // Sleeve centre at x=61. The four rotations are 0, 60, 20 and 40 degrees.
+    // Neither the rigid hand nor the unrotated strip covers this halfway point.
+    let unit = 0.8 / 127.0;
+    let mut x = 30.0;
+    let mut y = 20.0;
+    for (degrees, weight) in [(0.0_f64, 63.0), (60.0, 64.0), (20.0, 64.0), (40.0, 64.0)] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        x += 31.0 * weight / 255.0 * cos;
+        y += 31.0 * weight / 255.0 * sin;
+    }
+    let sleeve = pixel(
+        raised,
+        0,
+        x * unit * std::f64::consts::FRAC_PI_6.cos(),
+        y * unit,
+    );
+    assert_eq!(sleeve, white, "four-joint sleeve");
 }
 
 #[test]
@@ -36,7 +90,11 @@ fn posing_one_instance_moves_its_arm_and_shadow_only() {
     let before = frame(&mut renderer, &mut app);
     for group in &app.groups {
         assert_eq!(
-            group.mesh.borrow().material().unwrap().emissive_intensity,
+            group.meshes[0]
+                .borrow()
+                .material()
+                .unwrap()
+                .emissive_intensity,
             2.0
         );
     }
@@ -56,16 +114,13 @@ fn posing_one_instance_moves_its_arm_and_shadow_only() {
     let (width, _, _) = palette.size();
     let layer_floats = width as usize * 4;
     palette.with_f32_mut(|data| data[layer_floats..].fill(0.0));
-    app.groups[0].pose(0, std::f64::consts::FRAC_PI_3);
+    app.groups[0].pose(0, RAISED, 0.0);
     assert_eq!(*palette.layer_updates(), [0].into_iter().collect());
     let after = frame(&mut renderer, &mut app);
     assert!(palette.layer_updates().is_empty());
     assert_eq!(renderer.info().build.textures_uploaded, 1);
 
-    // The arm ends at x=96/127. Only its shadow reaches x>0.85 on the wall.
-    let mut arm = 0;
-    let mut newly_shaded = false;
-    let mut newly_lit = false;
+    assert_raised(&before, &after);
     for (i, (a, b)) in before
         .as_chunks::<4>()
         .0
@@ -81,18 +136,41 @@ fn posing_one_instance_moves_its_arm_and_shadow_only() {
             x < CELL_W && y < CELL_H,
             "unchanged instance moved at {x},{y}"
         );
-        let local_x = (x as f64 / CELL_W as f64 - 0.5) * rigs::CELL_WIDTH;
-        if local_x > 0.85 {
-            newly_shaded |= a[2] > b[2];
-            newly_lit |= a[2] < b[2];
-        } else if y < CELL_H / 2 && local_x > 0.0 && local_x < 0.8 {
-            arm += 1;
-        }
     }
-    assert!(arm > 0, "the posed arm never moved");
+}
+
+#[test]
+fn sharing_then_reassigning_a_slot_moves_the_arm_and_shadow_without_uploading_poses() {
+    let _gpu = GPU.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    let mut app = rigs::App::new(&Ktx2Loader::new());
+    app.resize(&mut renderer, WIDTH as f64, HEIGHT as f64);
+    app.groups[0].pose(1, RAISED, 0.0);
+    let separate = frame(&mut renderer, &mut app);
+    app.groups[0].set_slot(1, 0);
+    let shared = frame(&mut renderer, &mut app);
+    assert_eq!(renderer.info().build.textures_uploaded, 0);
     assert!(
-        newly_shaded && newly_lit,
-        "the shadow did not move across the wall"
+        separate != shared,
+        "second figure did not take the first pose"
+    );
+    app.groups[0].set_slot(0, 1);
+    let swapped = frame(&mut renderer, &mut app);
+    assert_eq!(renderer.info().build.textures_uploaded, 0);
+    assert_raised(&shared, &swapped);
+    // Only the second figure now reads layer zero. Turning its hand towards the sun must brighten it.
+    app.groups[0].pose(0, 0.0, -RAISED);
+    let lit = frame(&mut renderer, &mut app);
+    let cell = 2;
+    let fraction = cell as f64 / (rigs::SIDE * rigs::SIDE - 1) as f64;
+    let yaw = std::f64::consts::FRAC_PI_6 * (1.0 - 2.0 * fraction);
+    let unit = (0.8 + 0.2 * fraction) / 127.0;
+    let centre = |twist: f64| (30.0 * yaw.cos() + 57.0 * (yaw + twist).cos()) * unit;
+    let dark = pixel(&swapped, cell, centre(0.0), 20.0 * unit);
+    let bright = pixel(&lit, cell, centre(-RAISED), 20.0 * unit);
+    assert!(
+        bright[0] > dark[0],
+        "normal did not turn toward sun: {dark:?} -> {bright:?}"
     );
 }
 
@@ -103,9 +181,39 @@ fn rgba_fallback_renders_and_samples_every_supplied_mip() {
     let mut app = rigs::App::new(&Ktx2Loader::new());
     app.resize(&mut renderer, WIDTH as f64, HEIGHT as f64);
     let before = frame(&mut renderer, &mut app);
+    let loader = Ktx2Loader::new().detect_support(&renderer);
+    let mut native = rigs::App::new(&loader);
+    let compressed = frame(&mut renderer, &mut native);
+    // A body sample inside the torso. Allow 5% of the display range for lossy block transcoding and filtering.
+    const BLOCK_ERROR: u8 = 13;
+    for cell in 0..2 {
+        let rgba = pixel(&before, cell, 0.0, 0.0);
+        let detected = pixel(&compressed, cell, 0.0, 0.0);
+        assert_ne!(rgba, [0; 3]);
+        assert!(
+            rgba.into_iter()
+                .zip(detected)
+                .all(|(a, b)| a.abs_diff(b) <= BLOCK_ERROR),
+            "body {cell}: {rgba:?} vs {detected:?}"
+        );
+    }
+    // The unused identity matrix puts an extra torso at the origin only once capacity is drawn.
+    let origin = (HEIGHT / 2 * WIDTH + WIDTH / 2) * 4;
+    for mesh in &app.groups[0].meshes {
+        let mut node = mesh.borrow_mut();
+        let batch = node.payload.instanced_mesh_mut().unwrap();
+        assert!(batch.count < batch.instance_matrix.count());
+        batch.count = batch.instance_matrix.count();
+    }
+    let full = frame(&mut renderer, &mut app);
+    assert_ne!(
+        &before[origin..origin + 3],
+        &full[origin..origin + 3],
+        "live count ignored"
+    );
     app.update(std::f64::consts::FRAC_PI_2);
     let after = frame(&mut renderer, &mut app);
-    assert!(before != after, "fallback crowd did not animate");
+    assert!(full != after, "fallback crowd did not animate");
     for group in &app.groups {
         check_mips(&mut renderer, &group.map);
     }
@@ -155,11 +263,16 @@ fn dropping_the_crowd_releases_geometry_maps_and_palette_views() {
     let mut app = rigs::App::new(&Ktx2Loader::new());
     app.resize(&mut renderer, WIDTH as f64, HEIGHT as f64);
     app.render(&mut renderer);
-    let mesh = app.groups[0].mesh.downgrade();
-    let geometry = Rc::downgrade(app.groups[0].mesh.borrow().geometry().unwrap());
+    let mesh = app.groups[0].meshes[0].downgrade();
+    let geometry = Rc::downgrade(app.groups[0].meshes[0].borrow().geometry().unwrap());
     let (_, views, groups) = renderer.binding_cache_lens();
     let maps = renderer.info().memory.textures;
     let app_maps = app.groups.len();
+    let owners = app
+        .groups
+        .each_ref()
+        .map(|group| three_rs::testing::array_texture_owner(&group.palette));
+    assert!(owners.iter().all(|owner| owner.strong_count() > 0));
     drop(app);
     let empty = Scene::new();
     let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
@@ -168,6 +281,7 @@ fn dropping_the_crowd_releases_geometry_maps_and_palette_views() {
     for _ in 0..=2 * (GRACE + 1) {
         renderer.render(&empty, &mut camera);
     }
+    assert!(owners.iter().all(|owner| owner.strong_count() == 0));
     assert!(mesh.upgrade().is_none());
     assert!(geometry.upgrade().is_none());
     assert!(renderer.info().memory.textures + app_maps <= maps);
