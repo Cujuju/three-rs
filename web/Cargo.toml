@@ -51,6 +51,7 @@ features = [
     "DomTokenList",
     "DomRect",
     "ResizeObserver",
+    "MediaQueryList",
     "Event",
     "EventTarget",
     "KeyboardEvent",

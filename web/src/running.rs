@@ -18,7 +18,7 @@ impl Overlay {
             .clone();
         element
             .style()
-            .set_css_text("position:absolute;inset:0;pointer-events:none;overflow:hidden");
+            .set_css_text("position:absolute;pointer-events:none;overflow:hidden");
         canvas
             .element
             .parent_element()
@@ -44,6 +44,7 @@ pub(crate) struct State {
     frame: Closure<dyn FnMut(f64)>,
     resize: Closure<dyn FnMut()>,
     observer: RefCell<Option<ResizeObserver>>,
+    resolution: RefCell<Option<(f64, web_sys::MediaQueryList)>>,
     input: RefCell<Option<Input>>,
     error: Box<dyn Fn(Error)>,
 }
@@ -65,6 +66,34 @@ impl State {
         }
     }
 
+    fn ratio(&self) -> Result<f64, Error> {
+        let ratio = if let Some(fixed) = self.options.pixel_ratio {
+            fixed
+        } else {
+            let ratio = self.window.device_pixel_ratio();
+            let mut watch = self.resolution.borrow_mut();
+            if watch.as_ref().is_none_or(|(old, _)| *old != ratio) {
+                let callback = self.resize.as_ref().unchecked_ref();
+                if let Some((_, query)) = watch.take() {
+                    query.remove_event_listener_with_callback("change", callback)?;
+                }
+                if let Some(query) = self
+                    .window
+                    .match_media(&format!("(resolution: {ratio}dppx)"))?
+                {
+                    query.add_event_listener_with_callback("change", callback)?;
+                    *watch = Some((ratio, query));
+                }
+            }
+            ratio
+        };
+        let cap = self.options.max_pixel_ratio.unwrap_or(f64::INFINITY);
+        if !ratio.is_finite() || ratio <= 0.0 || cap.is_nan() || cap <= 0.0 {
+            return Err(Error::Browser("invalid pixel ratio".into()));
+        }
+        Ok(ratio.min(cap))
+    }
+
     fn draw(&self, timestamp: f64) -> Result<(), Error> {
         let mut canvas = self.canvas.borrow_mut();
         if canvas.host.0.lost.get() {
@@ -72,13 +101,10 @@ impl State {
         }
         let width = f64::from(canvas.element.client_width());
         let height = f64::from(canvas.element.client_height());
-        if width == 0.0 || height == 0.0 {
+        let ratio = self.ratio()?;
+        if width.min(height) * ratio < 1.0 {
             return Ok(());
         }
-        let ratio = self
-            .options
-            .pixel_ratio
-            .unwrap_or_else(|| self.window.device_pixel_ratio());
         let size = Some((width, height, ratio));
         let mut overlay = self.overlay.borrow_mut();
         if self.size.get() != size {
@@ -87,6 +113,11 @@ impl State {
                 layer.renderer.set_size(width, height);
             }
             self.size.set(size);
+        }
+        if let Some(layer) = overlay.as_ref() {
+            let style = layer.element.style();
+            style.set_property("left", &format!("{}px", canvas.element.offset_left()))?;
+            style.set_property("top", &format!("{}px", canvas.element.offset_top()))?;
         }
         let again = canvas.app.frame(timestamp);
         canvas.present()?;
@@ -104,6 +135,12 @@ impl Drop for State {
     fn drop(&mut self) {
         if let Some(id) = self.pending.take() {
             let _ = self.window.cancel_animation_frame(id);
+        }
+        if let Some((_, query)) = self.resolution.take() {
+            let _ = query.remove_event_listener_with_callback(
+                "change",
+                self.resize.as_ref().unchecked_ref(),
+            );
         }
         if let Some(observer) = self.observer.take() {
             observer.disconnect();
@@ -127,7 +164,9 @@ impl Canvas {
     ) -> Result<Running, Error> {
         let window = window()?;
         let overlay = options.labels.then(|| Overlay::new(&self)).transpose()?;
-        let controls = self.app.controls().is_some();
+        let mut controls = false;
+        self.app.with_controls(&mut |_, _| controls = true);
+        let keys = options.keys;
         let element = self.element.clone();
         let state = Rc::new_cyclic(|weak: &Weak<State>| {
             let draw = weak.clone();
@@ -143,6 +182,10 @@ impl Canvas {
                     if let Some(state) = draw.upgrade() {
                         state.pending.set(None);
                         if let Err(e) = state.draw(timestamp) {
+                            if state.options.continuous && !state.canvas.borrow().host.0.lost.get()
+                            {
+                                state.invalidate();
+                            }
                             (state.error)(e);
                         }
                     }
@@ -153,6 +196,7 @@ impl Canvas {
                     }
                 }),
                 observer: RefCell::new(None),
+                resolution: RefCell::new(None),
                 input: RefCell::new(None),
                 error: Box::new(error),
             }
@@ -167,7 +211,7 @@ impl Canvas {
         if controls {
             state
                 .input
-                .replace(Some(Input::new(element, Rc::downgrade(&state))?));
+                .replace(Some(Input::new(element, Rc::downgrade(&state), keys)?));
         }
         state.schedule()?;
         Ok(Running(state))

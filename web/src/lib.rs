@@ -12,7 +12,7 @@ use std::future::{poll_fn, Future};
 use std::rc::Rc;
 use std::task::{Poll, Waker};
 
-use three_rs::addons::controls::OrbitControls;
+use three_rs::addons::controls::{OrbitCamera, OrbitControls};
 use three_rs::addons::renderers::Css2DRenderer;
 use three_rs::cameras::CameraMut;
 use three_rs::{Renderer, RendererParameters};
@@ -161,6 +161,12 @@ pub trait App: 'static {
     fn controls(&mut self) -> Option<(&mut OrbitControls, CameraMut<'_>)> {
         None
     }
+    /// Override for orthographic, shared or switchable cameras.
+    fn with_controls(&mut self, visit: &mut dyn FnMut(&mut OrbitControls, &mut dyn OrbitCamera)) {
+        if let Some((controls, mut camera)) = self.controls() {
+            visit(controls, &mut camera);
+        }
+    }
     /// Render labels here, after the scene. Supply a positioned canvas parent.
     fn labels(&mut self, _labels: &mut Css2DRenderer) {}
 }
@@ -168,8 +174,11 @@ pub trait App: 'static {
 #[derive(Default)]
 #[non_exhaustive]
 pub struct Options {
-    /// None follows devicePixelRatio on window resize.
+    /// None tracks devicePixelRatio.
     pub pixel_ratio: Option<f64>,
+    pub max_pixel_ratio: Option<f64>,
+    /// Enable arrow-key panning on the focused canvas.
+    pub keys: bool,
     pub continuous: bool,
     pub labels: bool,
 }

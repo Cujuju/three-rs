@@ -523,7 +523,7 @@ async fn run() -> Result<(), String> {
         fps_window_frames: 0,
     };
     let mut view = host
-        .attach(canvas.clone(), page, false)
+        .attach(canvas, page, false)
         .map_err(|e| e.to_string())?;
     view.present().map_err(|e| e.to_string())?;
     report(&format!(
@@ -539,9 +539,9 @@ async fn run() -> Result<(), String> {
         let mut options = Options::default();
         options.pixel_ratio = Some(which.dpr());
         options.continuous = true;
+        options.keys = true;
         let running = view.run(options, failure).map_err(|e| e.to_string())?;
         LIVE.with(|live| live.replace(Some(running)));
-        let _ = canvas.focus();
     }
     Ok(())
 }

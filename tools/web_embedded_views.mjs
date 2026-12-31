@@ -57,7 +57,7 @@ try {
 	await page.goto( 'http://localhost/' );
 	await page.evaluate( async () => {
 
-		const api = await import( '/embedded_views.js' );
+		window.api = await import( '/embedded_views.js' );
 		await api.default();
 		Object.defineProperty( navigator, 'gpu', { value: undefined, configurable: true } );
 		try {
@@ -86,7 +86,7 @@ try {
 			bindings.set( target, listeners );
 			target.addEventListener = ( name, fn, options ) => {
 
-				if ( target !== window || name === 'resize' ) {
+				if ( target !== window || [ 'resize', 'keydown', 'keyup', 'blur' ].includes( name ) ) {
 
 					if ( ! listeners.has( name ) ) listeners.set( name, new Set() );
 					listeners.get( name ).add( fn );
@@ -160,7 +160,7 @@ try {
 		assert.deepEqual( pixel( width + 5, 5 ), [ 0, 255, 0 ] );
 		assert.deepEqual( pixel( width / 2, 60 ), [ 255, 0, 0 ] );
 		const [ red, green, blue ] = pixel( width * 1.5, 60 );
-		assert.ok( red === 0 && blue === 0 && Math.abs( green - 128 ) <= 1, 'half-black over green' );
+		assert.ok( red === 0 && Math.abs( blue - 128 ) <= 1 && Math.abs( green - 128 ) <= 1, 'half-blue over green' );
 		await page.evaluate( async w => {
 
 			const [ a, b ] = panels;
@@ -172,10 +172,13 @@ try {
 			await tick();
 			await tick();
 			if ( a.frames() !== before[ 0 ] || b.frames() <= before[ 1 ] ) throw Error( 'frame scheduling' );
-			const z = a.camera_z();
+			window.mouseDown = false;
+			document.addEventListener( 'mousedown', () => { window.mouseDown = true; }, { once: true } );
+			if ( canvases.some( c => c.hasAttribute( 'tabindex' ) ) ) throw Error( 'keys enabled by default' );
+			const zoom = a.zoom();
 			canvases[ 0 ].dispatchEvent( new WheelEvent( 'wheel', { deltaY: 100, cancelable: true } ) );
 			await tick();
-			if ( a.camera_z() === z || b.camera_z() !== z ) throw Error( 'wheel isolation' );
+			if ( a.zoom() === zoom || b.zoom() !== zoom ) throw Error( 'wheel isolation' );
 
 		}, width );
 		const url = await page.evaluate( () => panels[ 0 ].capture() );
@@ -183,6 +186,19 @@ try {
 		assert.equal( capture.width, width * 2 );
 		assert.equal( capture.data[ 3 ], 0 );
 		assert.equal( capture.data[ ( 120 * capture.width + width ) * 4 ], 255 );
+		let edge = false;
+		for ( let i = 0; i < capture.data.length; i += 4 ) {
+
+			const alpha = capture.data[ i + 3 ];
+			if ( alpha > 0 && alpha < 255 ) {
+
+				edge = true;
+				assert.ok( capture.data[ i ] >= 250 && ! capture.data[ i + 1 ] && ! capture.data[ i + 2 ], 'red MSAA edge without white fringes' );
+
+			}
+
+		}
+		assert.ok( edge, 'fractional edge coverage' );
 		const beforeDrag = await page.evaluate( () => panels[ 0 ].camera_z() );
 		await page.mouse.move( width / 2, 60 );
 		await page.mouse.down();
@@ -190,6 +206,7 @@ try {
 		await page.mouse.up();
 		await page.evaluate( async previousZ => {
 
+			if ( ! mouseDown ) throw Error( 'page mousedown suppressed' );
 			if ( panels[ 0 ].camera_z() === previousZ ) throw Error( 'drag' );
 			if ( observers.size !== panels.length ) throw Error( 'missing observers' );
 			for ( const panel of panels ) panel.dispose();
@@ -226,6 +243,27 @@ try {
 	await page.evaluate( () => canvases[ 0 ].getContext( 'webgpu' ).getConfiguration().device.destroy() );
 	await page.waitForFunction( () => host.lost() );
 	await page.evaluate( () => { last.free(); host.free(); } );
+	await page.evaluate( async () => {
+
+		window.recovered = await api.open();
+		canvases[ 0 ].style.cssText = 'width:auto;height:auto;margin-left:7px;margin-top:9px';
+		window.replacement = recovered.mount( canvases[ 0 ], false, Promise.resolve() );
+
+	} );
+	await page.waitForFunction( () => replacement.frames() > 0 );
+	await page.evaluate( async () => {
+
+		const canvas = canvases[ 0 ];
+		const width = canvas.clientWidth;
+		await tick();
+		await tick();
+		if ( canvas.clientWidth !== width || canvas.width !== 2 * width ) throw Error( 'intrinsic resize feedback' );
+		const label = canvas.nextElementSibling;
+		if ( label.offsetLeft !== canvas.offsetLeft || label.offsetTop !== canvas.offsetTop ) throw Error( 'label offset' );
+		replacement.free();
+		recovered.free();
+
+	} );
 	assert.deepEqual( errors, [] );
 	console.log( 'Embedded views passed' );
 

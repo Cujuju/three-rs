@@ -5,11 +5,11 @@ fn main() {}
 mod browser {
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
+    use three_rs::addons::controls::OrbitCamera;
     use three_rs::addons::controls::OrbitControls;
     use three_rs::addons::renderers::{Css2DObject, Css2DRenderer};
-    use three_rs::cameras::CameraMut;
     use three_rs::{
-        plane_geometry, Color, Mesh, MeshBasicNodeMaterial, ObjectRef, PerspectiveCamera,
+        plane_geometry, Color, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
         Raycaster, Renderer, RendererParameters, Scene, Vector2,
     };
     use three_rs_web::{App, Error, Host, Options, View};
@@ -20,7 +20,7 @@ mod browser {
     struct Plot {
         renderer: Renderer,
         scene: Scene,
-        camera: Rc<RefCell<PerspectiveCamera>>,
+        camera: Rc<RefCell<OrthographicCamera>>,
         controls: OrbitControls,
         frames: Rc<Cell<u32>>,
     }
@@ -29,12 +29,16 @@ mod browser {
         fn renderer(&mut self) -> &mut Renderer {
             &mut self.renderer
         }
-        fn controls(&mut self) -> Option<(&mut OrbitControls, CameraMut<'_>)> {
-            Some((&mut self.controls, self.camera.borrow_mut().into()))
+        fn with_controls(
+            &mut self,
+            visit: &mut dyn FnMut(&mut OrbitControls, &mut dyn OrbitCamera),
+        ) {
+            visit(&mut self.controls, &mut *self.camera.borrow_mut());
         }
         fn resize(&mut self, width: f64, height: f64) {
             let mut camera = self.camera.borrow_mut();
-            camera.aspect = width / height;
+            camera.right = width / height;
+            camera.left = -camera.right;
             camera.update_projection_matrix();
         }
         fn frame(&mut self, _: f64) -> bool {
@@ -67,6 +71,10 @@ mod browser {
         let host = Host::new(move |e| notify.set(matches!(e, Error::DeviceLost(_))))
             .await
             .map_err(|e| e.to_string())?;
+        host.device()
+            .on_uncaptured_error(std::sync::Arc::new(|error| {
+                web_sys::console::error_1(&error.to_string().into());
+            }));
         Ok(Page { host, lost })
     }
 
@@ -74,7 +82,7 @@ mod browser {
     pub struct Panel {
         view: Option<View>,
         frames: Rc<Cell<u32>>,
-        camera: Rc<RefCell<PerspectiveCamera>>,
+        camera: Rc<RefCell<OrthographicCamera>>,
         mesh: ObjectRef,
         canvas: HtmlCanvasElement,
     }
@@ -93,15 +101,17 @@ mod browser {
         ) -> Panel {
             let mut parameters = RendererParameters::default();
             parameters.antialias = true;
-            let renderer = self.host.renderer(parameters);
+            let mut renderer = self.host.renderer(parameters);
+            renderer.set_clear_color(Color::from_hex(0xffffff), 0.0);
             let scene = Scene::new();
             let mut material = MeshBasicNodeMaterial::new();
-            material.color = Color::from_hex(if continuous { 0 } else { 0xff0000 });
+            material.color = Color::from_hex(if continuous { 0x0000ff } else { 0xff0000 });
             if continuous {
                 material.transparent = true;
                 material.opacity = 0.5;
             }
             let mesh = Mesh::new(Rc::new(plane_geometry(1.0, 1.0, 1, 1)), Some(material));
+            mesh.borrow_mut().rotate_z(std::f64::consts::FRAC_PI_6);
             scene.add(&mesh);
             let label = Css2DObject::with_html_element(None);
             Css2DObject::html_element(&label)
@@ -109,7 +119,7 @@ mod browser {
                 .set_text_content(Some("label"));
             label.borrow_mut().position.y = 0.8;
             scene.add(&label);
-            let mut camera = PerspectiveCamera::new(50.0, 1.0, 0.1, 100.0);
+            let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 100.0);
             camera.node.borrow_mut().position.z = 3.0;
             let controls = OrbitControls::new(&mut camera);
             let camera = Rc::new(RefCell::new(camera));
@@ -129,7 +139,8 @@ mod browser {
                     let mut options = Options::default();
                     options.labels = true;
                     options.continuous = continuous;
-                    options.pixel_ratio = Some(2.0);
+                    options.pixel_ratio = Some(3.0);
+                    options.max_pixel_ratio = Some(2.0);
                     host.attach(element, plot, true)?.run(options, fail)
                 },
                 fail,
@@ -148,6 +159,9 @@ mod browser {
     impl Panel {
         pub fn frames(&self) -> u32 {
             self.frames.get()
+        }
+        pub fn zoom(&self) -> f64 {
+            self.camera.borrow().zoom
         }
         pub fn camera_z(&self) -> f64 {
             self.camera.borrow().node.borrow().position.z
