@@ -3,9 +3,7 @@
 //! `morphReference()`, the vertex-stage blend loop `NodeMaterial.setupPosition()`
 //! runs before everything else.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 
 use crate::core::BufferGeometry;
 use crate::nodes::node::Type;
@@ -44,20 +42,6 @@ impl std::hash::Hash for MorphEntry {
     }
 }
 
-thread_local! {
-    /// `const _morphTextures = new WeakMap()` — keyed on the geometry, so the
-    /// same geometry rendered twice reuses one texture.
-    ///
-    /// The key is `BufferGeometry.id`, not the geometry's address: an address
-    /// is reused as soon as the geometry is dropped, and the next geometry at
-    /// it would be handed this one's morph texture (issue #58). Three's
-    /// `WeakMap` also *releases* the entry when the geometry goes, which the
-    /// `Weak` beside each entry reproduces — swept on the next `get_entry()`,
-    /// since a thread-local has no frame to hang a sweep off.
-    static MORPH_TEXTURES: RefCell<HashMap<usize, (Weak<BufferGeometry>, MorphEntry)>> =
-        RefCell::new(HashMap::new());
-}
-
 /// `getEntry( geometry )`. `None` when the geometry has no morph attributes.
 #[doc(hidden)]
 pub fn get_entry(geometry: &Rc<BufferGeometry>) -> Option<MorphEntry> {
@@ -73,17 +57,9 @@ pub fn get_entry(geometry: &Rc<BufferGeometry>) -> Option<MorphEntry> {
         );
     }
 
-    let key = geometry.id();
-    if let Some(entry) = MORPH_TEXTURES.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        cache.retain(|_, (owner, _)| owner.strong_count() > 0);
-        cache
-            .get(&key)
-            .map(|(_, entry)| entry)
-            .filter(|entry| entry.count == morph_targets_count)
-            .cloned()
-    }) {
-        return Some(entry);
+    // Geometry ownership gives the packed data the lifetime of three's WeakMap entry.
+    if let Some(entry) = geometry.morph_entry.get() {
+        return Some(entry.clone());
     }
 
     // Only `morphAttributes.position` is on the ladder, so `vertexDataCount` is
@@ -133,12 +109,10 @@ pub fn get_entry(geometry: &Rc<BufferGeometry>) -> Option<MorphEntry> {
         count: morph_targets_count,
     };
 
-    MORPH_TEXTURES.with(|cache| {
-        cache
-            .borrow_mut()
-            .insert(key, (Rc::downgrade(geometry), entry.clone()))
-    });
-
+    geometry
+        .morph_entry
+        .set(entry.clone())
+        .expect("three-rs: first morph packing");
     Some(entry)
 }
 

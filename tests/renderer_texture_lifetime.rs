@@ -31,8 +31,90 @@ fn quad(scene: &Scene, material: MeshBasicNodeMaterial, z: f64) {
     scene.add(&mesh);
 }
 
+fn external_normal(mut renderer: Renderer) {
+    use three_rs::nodes::tsl::{normal_map, texture};
+    use three_rs::{DirectionalLight, MeshPhongNodeMaterial};
+
+    let pixels = Texture::new(1, 1, Some(vec![128, 128, 255, 255]));
+    let upload = Texture::storage(1, 1);
+    renderer.copy_texture_to_texture(&pixels, &upload, None, None);
+    let host = Texture::external(upload.with_gpu(Clone::clone), ColorSpace::NoColorSpace);
+    let normal = normal_map(texture(&host));
+    let weak = Rc::downgrade(normal.as_rc());
+    let scene = Scene::new();
+    let light = DirectionalLight::new(Color::from_hex(0xffffff), 1.0);
+    light.borrow_mut().position.z = 3.0;
+    scene.add(&light);
+    let mut material = MeshPhongNodeMaterial::phong(Color::from_hex(0xffffff));
+    material.normal_node = Some(normal);
+    quad(&scene, material, 0.0);
+    assert!(draw(&mut renderer, &scene)[0] > 0);
+    drop((renderer, scene));
+    assert!(
+        weak.upgrade().is_none(),
+        "normal retained after graph teardown"
+    );
+}
+
+fn shared_scene(case: &str, mut first: Renderer) {
+    use three_rs::nodes::reflector_node::{reflector, ReflectorParameters};
+    let mut scene = Scene::new();
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+    camera.node.borrow_mut().position.z = 3.0;
+    let target = if case == "mirror" {
+        scene.set_background(Color::from_hex(0xff0000));
+        let mirror = reflector(ReflectorParameters::default());
+        let mut material = MeshBasicNodeMaterial::new();
+        material.color_node = Some(mirror.node().rgb());
+        quad(&scene, material, 0.0);
+        Some(mirror.target().downgrade())
+    } else {
+        let mut geometry = plane_geometry(2.0, 2.0, 1, 1);
+        let positions = geometry.get_attribute("position").unwrap().clone();
+        geometry.set_morph_attribute("position", vec![positions]);
+        let shared = Rc::new(geometry);
+        for _ in 0..2 {
+            let mut material = MeshBasicNodeMaterial::new();
+            material.color = Color::from_hex(0xff0000);
+            scene.add(&Mesh::new(shared.clone(), material));
+        }
+        None
+    };
+    if let Some(target) = &target {
+        assert!(target.upgrade().is_some(), "graph must own its reflector");
+    }
+    let mut render = |renderer: &mut Renderer| {
+        renderer.render(&scene, &mut camera);
+        assert_eq!(&renderer.read_canvas_pixels().unwrap().2[..4], &RED);
+    };
+    render(&mut first);
+    if case == "morph" {
+        assert_eq!(first.info().build.textures_uploaded, 1);
+    }
+    let mut second = renderer();
+    render(&mut second);
+    render(&mut first);
+    assert_eq!(first.info().build.textures_uploaded, 0);
+    drop(second);
+    render(&mut first);
+    drop(first);
+    render(&mut renderer());
+    drop(scene);
+    if let Some(target) = target {
+        assert!(
+            target.upgrade().is_none(),
+            "reflector retained after graph teardown"
+        );
+    }
+}
+
 fn probe(case: &str) {
     let mut first = renderer();
+    match case {
+        "mirror" | "morph" => return shared_scene(case, first),
+        "external" => return external_normal(first),
+        _ => {}
+    }
     let scene = Scene::new();
     if case == "rewrite" {
         thread_local! {
@@ -208,7 +290,9 @@ fn main() {
         return probe(&case);
     }
     let mut failed = Vec::new();
-    for case in ["physical", "area", "color", "depth", "rewrite"] {
+    for case in [
+        "physical", "area", "color", "depth", "rewrite", "mirror", "morph", "external",
+    ] {
         let status = Command::new(std::env::current_exe().unwrap())
             .env(CHILD, case)
             .status()

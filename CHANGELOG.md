@@ -518,6 +518,7 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- Release morph, mirror and material graph resources before Windows thread teardown (#193).
 - Rebind GPU-only texture handles across independent wgpu instances (#194).
 
 - **Windows shutdown** (#192). Renderer-owned sampled 2D uploads and viewport

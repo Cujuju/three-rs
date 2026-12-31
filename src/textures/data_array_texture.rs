@@ -63,11 +63,11 @@ pub struct DataArrayTextureInner {
     /// `texture.version`, bumped by `needsUpdate = true`. The renderer
     /// re-uploads when this runs ahead of `uploaded`.
     pub version: u32,
-    uploaded: u32,
+    pub(crate) uploaded: Option<u32>,
     /// `texture.layerUpdates` — layer indices to upload on the next update.
     /// Empty means upload every layer.
     pub layer_updates: BTreeSet<u32>,
-    pub(crate) gpu: Option<wgpu::Texture>,
+    gpu: std::rc::Weak<wgpu::Texture>,
 }
 
 /// Cloning is a handle copy, as in JS.
@@ -171,9 +171,9 @@ impl DataArrayTexture {
                 generate_mipmaps: false,
                 flip_y: false,
                 version: 1,
-                uploaded: 0,
+                uploaded: None,
                 layer_updates: BTreeSet::new(),
-                gpu: None,
+                gpu: Default::default(),
             })),
             TextureId::next(),
         )
@@ -245,7 +245,7 @@ impl DataArrayTexture {
     pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
         let mut inner = self.0.borrow_mut();
         assert!(
-            inner.gpu.is_none(),
+            inner.uploaded.is_none(),
             "three-rs: the mip chain of a DataArrayTexture is fixed once it is on the GPU"
         );
         inner.generate_mipmaps = generate_mipmaps;
@@ -383,34 +383,27 @@ impl DataArrayTexture {
         self.0.borrow_mut().layer_updates.clear();
     }
 
-    pub(crate) fn set_gpu(&self, gpu: wgpu::Texture) {
-        self.0.borrow_mut().gpu = Some(gpu);
-    }
-
-    pub(crate) fn has_gpu(&self) -> bool {
-        self.0.borrow().gpu.is_some()
-    }
-
-    /// True when the GPU texture is missing or the CPU-side payload has moved
-    /// on since the last upload.
-    pub(crate) fn needs_upload(&self) -> bool {
-        let inner = self.0.borrow();
-        inner.gpu.is_none() || inner.uploaded != inner.version
-    }
-
-    pub(crate) fn mark_uploaded(&self) {
+    pub(crate) fn bind_upload(&self, gpu: &Rc<wgpu::Texture>) {
+        {
+            let inner = self.borrow();
+            if inner.gpu.as_ptr() == Rc::as_ptr(gpu) && inner.uploaded == Some(inner.version) {
+                return;
+            }
+        }
         let mut inner = self.0.borrow_mut();
-        inner.uploaded = inner.version;
+        inner.gpu = Rc::downgrade(gpu);
+        inner.uploaded = Some(inner.version);
     }
 
-    /// Runs `f` with the uploaded GPU texture. Panics if the texture has not
-    /// been uploaded yet.
+    /// Runs `f` with the last bound upload. Its renderer must still be alive.
     pub fn with_gpu<R>(&self, f: impl FnOnce(&wgpu::Texture) -> R) -> R {
-        let inner = self.0.borrow();
-        f(inner
+        let gpu = self
+            .0
+            .borrow()
             .gpu
-            .as_ref()
-            .expect("three-rs: data array texture not uploaded"))
+            .upgrade()
+            .expect("three-rs: data array texture not uploaded");
+        f(&gpu)
     }
 }
 
@@ -444,7 +437,7 @@ mod tests {
         let tex = DataArrayTexture::new(vec![0.0; 2 * 2 * 4 * 3], 2, 2, 3);
         assert_eq!(tex.size(), (2, 2, 3));
         assert_eq!(tex.version(), 1);
-        assert!(tex.needs_upload());
+        assert_eq!(tex.borrow().uploaded, None);
         assert!(tex.layer_updates().is_empty());
     }
 

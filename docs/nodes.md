@@ -5417,13 +5417,10 @@ resolves that item's bind groups. The renders happen in the same order and
 are submitted before the outer pass, and each draw sees the texture three's
 would.
 
-Because the graph only holds bindings, three's single module-level
-`_defaultRT` becomes one default target per reflector. That texture's id is
-how the renderer tells a reflector binding from any other texture. A
-thread-local registry maps the id to the reflector. The registry holds the
-reflector strongly, since in the port the material graph holds only the
-texture node. It drops a reflector once nothing but the reflector itself
-holds that default texture any more.
+Each reflector has a placeholder texture. Graph and program handles to it
+own the reflector, while the reflector's own handle has no back reference.
+Each renderer owns its default target, virtual cameras and reflection targets.
+The reflector exposes the last bound value through a weak reference.
 
 A render nested inside another neither resets `renderer.info` nor starts a
 new frame (`Renderer::call_depth`). It is part of the frame around it.

@@ -231,7 +231,12 @@ pub struct TextureInner {
 ///   [`Renderer::copy_texture_to_texture`](crate::Renderer::copy_texture_to_texture)
 ///   for GPU-to-GPU sub-region copies between renderer-owned textures.
 #[derive(Clone)]
-pub struct Texture(Rc<RefCell<TextureInner>>, TextureId);
+pub struct Texture(
+    Rc<RefCell<TextureInner>>,
+    TextureId,
+    // Only graph handles carry the reflector. Its own placeholder has no back edge.
+    Option<crate::nodes::reflector_node::Reflector>,
+);
 
 /// The id is identity, not content: leaving it out keeps the `Debug` of a
 /// binding description — what `examples/dump_wgsl.rs` prints beside the WGSL —
@@ -243,6 +248,18 @@ impl std::fmt::Debug for Texture {
 }
 
 impl Texture {
+    pub(crate) fn with_reflector(
+        mut self,
+        reflector: crate::nodes::reflector_node::Reflector,
+    ) -> Self {
+        self.2 = Some(reflector);
+        self
+    }
+
+    pub(crate) fn reflector(&self) -> Option<&crate::nodes::reflector_node::Reflector> {
+        self.2.as_ref()
+    }
+
     /// Invalidate derived PMREMs in every renderer. The underlying upload
     /// follows the usual last-handle lifetime.
     pub fn dispose(self) {
@@ -298,6 +315,7 @@ impl Texture {
                 external_image: None,
             })),
             TextureId::next(),
+            None,
         )
     }
 
@@ -677,12 +695,6 @@ impl Texture {
         self.1.get()
     }
 
-    /// How many handles share this texture — how the reflector registry
-    /// tells a reflector some graph still samples from one nothing does.
-    pub(crate) fn handle_count(&self) -> usize {
-        Rc::strong_count(&self.0)
-    }
-
     /// The handle's liveness, without the handle; see [`TextureOwner`].
     ///
     /// [`TextureOwner`]: super::TextureOwner
@@ -757,6 +769,7 @@ impl Texture {
                 external_image: inner.external_image.clone(),
             })),
             TextureId::next(),
+            None,
         )
     }
 

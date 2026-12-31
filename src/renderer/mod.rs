@@ -1239,6 +1239,12 @@ struct Texture2DEntry {
     owner: TextureOwner,
 }
 
+struct ArrayUpload {
+    owner: TextureOwner,
+    gpu: Rc<wgpu::Texture>,
+    version: u32,
+}
+
 impl Texture2DEntry {
     /// Keeps showing the last upload when a browser image source cannot be
     /// copied at `version`, with `texture`'s size matching what is on the GPU.
@@ -1807,6 +1813,7 @@ pub struct Renderer {
     texture_overrides: Vec<(usize, Texture)>,
     /// `ReflectorNode.js`' module-level `_inReflector`.
     in_reflector: bool,
+    reflections: HashMap<usize, reflector::Reflection>,
     /// `new Mesh( geometry )`'s implicit `MeshBasicMaterial`, and the shadow
     /// pass's source for a mesh with no material of its own. One instance so
     /// it has one `material.id` for the program cache.
@@ -1830,6 +1837,7 @@ pub struct Renderer {
     /// `Textures`' GPU side, keyed by `Texture::id`. Compatible clones share an
     /// `Rc<Texture2DUpload>` via [`texture_2d_uploads`](Self::texture_2d_uploads).
     textures_2d: HashMap<usize, Texture2DEntry>,
+    array_uploads: HashMap<usize, ArrayUpload>,
     /// Live shareable 2D uploads keyed by `(content_id, upload settings)`.
     texture_2d_uploads: HashMap<Texture2DKey, Weak<Texture2DUpload>>,
     /// Distinct live `Texture2DUpload` allocations held by `textures_2d`.
@@ -2283,6 +2291,7 @@ impl Renderer {
             occlusion_context: None,
             texture_overrides: Vec::new(),
             in_reflector: false,
+            reflections: HashMap::new(),
             default_material: MeshBasicNodeMaterial::new(),
             output_hook: None,
             background_material: {
@@ -2302,6 +2311,7 @@ impl Renderer {
             pipelines: HashMap::new(),
             geometries: HashMap::new(),
             textures_2d: HashMap::new(),
+            array_uploads: HashMap::new(),
             texture_2d_uploads: HashMap::new(),
             live_textures_2d: 0,
             cube_textures: HashMap::new(),
@@ -7938,8 +7948,10 @@ impl Renderer {
     /// mip chain follows when `generateMipmaps` is set.
     fn ensure_data_array_texture(&mut self, texture: &DataArrayTexture) -> wgpu::Texture {
         let (width, height, depth) = texture.size();
-        let created = !texture.has_gpu();
-        if created {
+        let version = texture.version();
+        let (gpu, previous) = if let Some(entry) = self.array_uploads.get(&texture.id()) {
+            (entry.gpu.clone(), Some(entry.version))
+        } else {
             let format = texture.format();
             self.assert_format_supported(format);
             let mip_level_count = texture.mip_level_count();
@@ -7962,14 +7974,17 @@ impl Renderer {
                 usage,
                 view_formats: &[],
             });
-            texture.set_gpu(gpu);
-        }
+            (Rc::new(gpu), None)
+        };
 
-        if created || texture.needs_upload() {
-            let gpu = texture.with_gpu(|gpu| gpu.clone());
+        if previous != Some(version) {
             {
                 let inner = texture.borrow();
-                if !created && !inner.layer_updates.is_empty() {
+                // A lagging renderer missed layers already consumed by another renderer.
+                if previous.is_some()
+                    && previous == inner.uploaded
+                    && !inner.layer_updates.is_empty()
+                {
                     for &layer in &inner.layer_updates {
                         self.write_array_layer(&gpu, inner.data.bytes(), layer, inner.flip_y);
                     }
@@ -7981,11 +7996,19 @@ impl Renderer {
             }
             self.generate_mipmaps(&gpu);
             texture.clear_layer_updates();
-            texture.mark_uploaded();
+            self.array_uploads.insert(
+                texture.id(),
+                ArrayUpload {
+                    owner: texture.owner(),
+                    gpu: gpu.clone(),
+                    version,
+                },
+            );
             self.info.build.textures_uploaded += 1;
         }
 
-        texture.with_gpu(|gpu| gpu.clone())
+        texture.bind_upload(&gpu);
+        (*gpu).clone()
     }
 
     /// Writes one layer of level 0 from `data`, which holds every layer.
@@ -9839,6 +9862,10 @@ impl Renderer {
         // groups made from it are swept below, so nothing of the renderer's
         // keeps it; a handle the consumer took with `Texture::with_gpu` is
         // theirs, and wgpu frees the memory when the last one goes.
+        self.reflections
+            .retain(|_, state| state.owner.strong_count() > 0);
+        self.array_uploads
+            .retain(|_, entry| entry.owner.strong_count() > 0);
         let before_2d = self.textures_2d.len();
         self.textures_2d
             .retain(|_, entry| entry.owner.strong_count() > 0);
