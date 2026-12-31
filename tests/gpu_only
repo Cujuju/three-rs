@@ -43,6 +43,7 @@ three-rs/renderer_external_buffer
 three-rs/renderer_external_device
 three-rs/renderer_framebuffer_copy
 three-rs/renderer_gltf_primitives
+three-rs/renderer_grove
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced

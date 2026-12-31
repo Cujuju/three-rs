@@ -679,7 +679,8 @@ impl Texture {
 
     /// How many handles share this texture — how the reflector registry
     /// tells a reflector some graph still samples from one nothing does.
-    pub(crate) fn handle_count(&self) -> usize {
+    #[doc(hidden)]
+    pub fn handle_count(&self) -> usize {
         Rc::strong_count(&self.0)
     }
 

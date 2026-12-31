@@ -8,6 +8,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Grove example** (#191). Instanced foliage casts wind-blown cutout shadows.
+  Gated point lights, sprite fireflies and compute-driven rain share the scene.
+  Add `Renderer::write_storage_buffer` and `Renderer::dispose_storage_buffer`
+  to update and release simulation state.
+
 - **3D chart examples** (#172). Render a dynamic wave surface or instanced
   bars with orbit controls, picking and CSS2D axis labels.
 - Add instanced city and planet examples with picking and CSS2D labels (#173).
