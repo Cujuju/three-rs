@@ -32,6 +32,8 @@ mod shadow_targets;
 mod ssaa_pass;
 #[cfg(not(target_arch = "wasm32"))]
 mod subgroups;
+mod timestamp;
+pub use timestamp::{PassTimestamp, Timestamp, TimestampContext, TimestampId, TimestampQuery};
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -1795,6 +1797,7 @@ pub struct Renderer {
     /// How many `render()` / `render_quad()` calls are running: more than
     /// one while a pass renders from inside a draw. Three's `_callDepth`.
     call_depth: u32,
+    timestamps: timestamp::Timestamps,
     /// Every render context's occlusion queries and results — see
     /// `occlusion.rs`.
     occlusion: occlusion::Occlusion,
@@ -1991,6 +1994,9 @@ pub struct Renderer {
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct RendererParameters {
+    /// Request and record GPU pass timings when the device supports timestamp queries.
+    /// Without [Renderer::begin_timestamp_frame], a resolve totals all frames since the previous resolve.
+    pub track_timestamp: bool,
     /// Require a native backend. Defaults to [`BACKENDS`]. Enable the matching
     /// wgpu feature and include it in any caller-supplied instance.
     /// An externally supplied device already determines the adapter.
@@ -2194,12 +2200,15 @@ impl Renderer {
         //
         // `TEXTURE_FORMAT_16BIT_NORM` gates `r16unorm` and its relatives, part of
         // WebGPU's `texture-formats-tier1`, which three requests the same way.
-        let wanted = wgpu::Features::FLOAT32_FILTERABLE
+        let mut wanted = wgpu::Features::FLOAT32_FILTERABLE
             | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
             | COMPRESSION_FEATURES
             | SUBGROUP_FEATURES;
+        if parameters.track_timestamp {
+            wanted |= wgpu::Features::TIMESTAMP_QUERY;
+        }
         let required_features = adapter.features() & wanted;
 
         let (device, queue) = adapter
@@ -2261,6 +2270,7 @@ impl Renderer {
         let clip_distances = device.features().contains(wgpu::Features::CLIP_DISTANCES);
 
         Self {
+            timestamps: timestamp::Timestamps::new(parameters.track_timestamp, &device),
             device,
             queue,
             adapter_info,
@@ -2538,6 +2548,7 @@ impl Renderer {
     pub fn rebuilt_on(&self, instance: wgpu::Instance) -> Result<Self, Error> {
         let mut renderer = Self::with_instance(
             RendererParameters {
+                track_timestamp: self.timestamps.requested,
                 backend: Some(self.adapter_info.backend),
                 power_preference: self.power_preference,
                 antialias: self.samples > 0,
@@ -2730,6 +2741,7 @@ impl Renderer {
             depth,
             stencil,
         };
+        let timing = self.begin_timed_render(TimestampContext::Clear);
         self.draw(&[], UniformContext::default(), &pass_target, clear, None);
 
         if use_frame_buffer_target {
@@ -2740,6 +2752,7 @@ impl Renderer {
                 None,
             );
         }
+        self.timestamps.restore(timing);
     }
 
     /// `renderer.clearDepth()` — `clear( false, true )`. The call a second view
@@ -2782,6 +2795,8 @@ impl Renderer {
 
         // Before anything of this frame is looked up: return what the last
         // frame's scene no longer uses. See `sweep_caches`.
+        let timing = self
+            .begin_timed_render(|target| TimestampContext::Scene(scene.node.borrow().id, target));
         let render = self.begin_frame();
         // `renderContext.fullscreenPass = scene.isQuadMesh === true`: a scene
         // render nested in a quad's draw is not a fullscreen pass.
@@ -2803,6 +2818,7 @@ impl Renderer {
             );
         });
         self.end_frame(render);
+        self.timestamps.restore(timing);
     }
 
     /// `renderer.compileAsync( scene, camera )` (and its `compile` alias in
@@ -4032,6 +4048,8 @@ impl Renderer {
 
                 let pass_target = self.render_target_pass(&target);
                 let light_owner = node.downgrade();
+                let timing =
+                    self.begin_timed_render(|_| TimestampContext::Shadow(node.borrow().id, None));
                 self.draw(
                     &items,
                     uniforms,
@@ -4039,6 +4057,7 @@ impl Renderer {
                     ClearOps::all([0.0, 0.0, 0.0, 0.0]),
                     Some(&light_owner),
                 );
+                self.timestamps.restore(timing);
             }
             PassMode::Compile => {
                 let format = self.render_target_pass_format(&target);
@@ -4263,7 +4282,10 @@ impl Renderer {
 
         // `QuadMesh.render()`: each blur is a fullscreen pass.
         self.with_fullscreen_pass(true, |renderer| {
-            for (target, key, material) in steps {
+            for ((target, key, material), context) in steps.into_iter().zip([
+                TimestampContext::VsmVertical,
+                TimestampContext::VsmHorizontal,
+            ]) {
                 let mut material = material;
                 material.vertex_node = Some(materials::quad_vertex_node());
                 // A live light can outlast its maps. Each pair of VSM targets
@@ -4306,6 +4328,7 @@ impl Renderer {
                         // `resetRendererAndSceneState()` left `setClearColor( 0x000000, 0
                         // )` in place; the full-screen triangle overwrites every texel.
                         let light_owner = light.downgrade();
+                        let timing = renderer.begin_timed_render(|_| context(light.borrow().id));
                         renderer.draw(
                             &items,
                             uniforms,
@@ -4318,6 +4341,7 @@ impl Renderer {
                             },
                             Some(&light_owner),
                         );
+                        renderer.timestamps.restore(timing);
                     }
                     PassMode::Compile => {
                         let format = renderer.render_target_pass_format(&target);
@@ -4546,6 +4570,9 @@ impl Renderer {
                     };
 
                     let light_owner = node.downgrade();
+                    let timing = self.begin_timed_render(|_| {
+                        TimestampContext::Shadow(node.borrow().id, Some(face))
+                    });
                     self.draw(
                         &items,
                         uniforms,
@@ -4553,6 +4580,7 @@ impl Renderer {
                         ClearOps::all([1.0, 1.0, 1.0, 1.0]),
                         Some(&light_owner),
                     );
+                    self.timestamps.restore(timing);
                 }
                 PassMode::Compile => {
                     let light_owner = node.downgrade();
@@ -4630,8 +4658,11 @@ impl Renderer {
         // one that reads its material, so the frame clock has to count it —
         // see [`Renderer::node_frame`].
         let render = self.begin_frame();
+        let timing = self
+            .begin_timed_render(|target| TimestampContext::Quad(quad.material.id.get(), target));
         self.render_quad_mesh(quad);
         self.end_frame(render);
+        self.timestamps.restore(timing);
     }
 
     /// The body of [`render_quad`](Self::render_quad).
@@ -5529,7 +5560,7 @@ impl Renderer {
 
     /// One render pass over already-resolved draws.
     fn record_pass(
-        &self,
+        &mut self,
         encoder: &mut wgpu::CommandEncoder,
         draws: &[Draw],
         target: &PassTarget,
@@ -5594,6 +5625,7 @@ impl Renderer {
             }));
         }
 
+        let timing = self.timestamp_pair(None);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("three-rs pass"),
             color_attachments: &color_attachments,
@@ -5625,7 +5657,7 @@ impl Renderer {
                 }
             }),
             occlusion_query_set,
-            timestamp_writes: None,
+            timestamp_writes: timing.as_ref().map(timestamp::Pair::render),
             multiview_mask: None,
         });
 
@@ -5840,6 +5872,7 @@ impl Renderer {
         let items = [self.output_renderable(render_target)];
         let camera_uniforms = self.quad_camera_uniforms();
         let pass_target = self.canvas_pass(true);
+        let timing = self.begin_timed_render(|_| TimestampContext::Output);
         self.draw(
             &items,
             camera_uniforms,
@@ -5847,6 +5880,7 @@ impl Renderer {
             ClearOps::default(),
             fallback_owner,
         );
+        self.timestamps.restore(timing);
     }
 
     /// Reads the canvas colour texture back as top-down RGBA8, which is what
@@ -5969,6 +6003,7 @@ impl Renderer {
             return Err(invalid_dispatch());
         }
         let key = compute_flow_key(flow);
+        let compute_id = self.reserve_compute(key);
         let program = match self.compute_programs.get(&key) {
             Some(entry) if entry.is_for(flow, self.float32_filterable) => entry.program.clone(),
             _ => {
@@ -6045,10 +6080,11 @@ impl Renderer {
                 label: Some("three-rs compute"),
             });
         {
+            let timing = self.timestamp_pair(compute_id);
             let gpu = &self.compute_pipelines[&program.cache_key].gpu;
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("three-rs compute pass"),
-                timestamp_writes: None,
+                timestamp_writes: timing.as_ref().map(timestamp::Pair::compute),
             });
             pass.set_pipeline(&gpu.pipeline);
             for (index, group) in bind_groups.iter().enumerate() {

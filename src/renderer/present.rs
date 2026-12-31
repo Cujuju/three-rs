@@ -66,6 +66,8 @@ impl Renderer {
     }
 
     /// Copies the finished canvas texture into `target`.
+    /// The viewer blit appears in render pass timings as [super::TimestampContext::Present],
+    /// outside the canvas render total.
     ///
     /// The output pass already encoded the canvas in the output colour space,
     /// so its values must be written through verbatim: pass a view whose format
@@ -183,6 +185,9 @@ impl Renderer {
             });
         }
 
+        let previous = self.begin_timed_render(|_| super::TimestampContext::Present);
+        let timing = self.timestamp_pair(None);
+        self.timestamps.restore(previous);
         let present = self
             .present
             .as_ref()
@@ -232,7 +237,7 @@ impl Renderer {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
-                timestamp_writes: None,
+                timestamp_writes: timing.as_ref().map(super::timestamp::Pair::render),
                 multiview_mask: None,
             });
 
