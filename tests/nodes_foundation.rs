@@ -64,6 +64,38 @@ fn fog_and_linear_depth_share_sprite_position() {
 }
 
 #[test]
+fn sprite_position_constant_has_a_distinct_name_in_view_setup() {
+    let mut material = MeshBasicNodeMaterial::sprite();
+    material.position_node = Some(to_const(Some("p"), position_world().mul(0.5)));
+    let shader = program(&material).vertex_wgsl;
+    assert!(shader.contains("let p ="), "{shader}");
+    assert!(shader.contains("let p_1 ="), "{shader}");
+}
+
+#[test]
+fn mesh_position_constant_is_recomputed_for_the_color_varying() {
+    let mut material = MeshBasicNodeMaterial::new();
+    let p = to_const(Some("p"), position_world().mul(0.5));
+    material.position_node = Some(p.clone());
+    material.color_node = Some(to_varying(Some("finalColor"), p));
+    let shader = program(&material).vertex_wgsl;
+    assert!(shader.contains("positionLocal = p;"), "{shader}");
+    assert!(shader.contains("varyings.finalColor = p_1;"), "{shader}");
+}
+
+#[test]
+fn sprite_position_varying_has_distinct_private_variables_per_layer() {
+    let mut material = MeshBasicNodeMaterial::sprite();
+    material.position_node = Some(to_varying(Some("pose"), position_world()));
+    let shader = program(&material).vertex_wgsl;
+    assert!(
+        shader.contains("pose = POSITION_v_positionWorld;"),
+        "{shader}"
+    );
+    assert!(shader.contains("pose_1 = v_positionWorld;"), "{shader}");
+}
+
+#[test]
 fn distinct_varyings_with_the_same_name_have_distinct_slots() {
     let a = to_varying(Some("sharedName"), uv());
     let b = to_varying(Some("sharedName"), uv().flip_x());

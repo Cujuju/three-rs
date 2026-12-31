@@ -1970,18 +1970,31 @@ impl NodeBuilder {
 
     /// `NodeBuilder.getVarFromNode()`'s `readOnly` half — the `nodeConstN`
     /// counter, which three.js keeps separate from `nodeVarN`.
-    fn declare_const(&mut self, name: Option<&str>) -> String {
-        if let Some(n) = name {
-            return n.to_string();
+    fn declare_const(&mut self, node: &NodeRef, name: Option<&str>) -> String {
+        if let Some(name) = name {
+            let unique = self.unique_var_name(node, name);
+            if self.fn_scopes.is_empty() {
+                self.stages[self.stage.index()]
+                    .declared
+                    .insert(unique.clone());
+            }
+            return unique;
         }
         if let Some(scope) = self.fn_scopes.last_mut() {
             let n = format!("nodeConst{}", scope.const_counter);
             scope.const_counter += 1;
             return n;
         }
-        let n = format!("nodeConst{}", self.const_counter);
-        self.const_counter += 1;
-        n
+        loop {
+            let name = format!("nodeConst{}", self.const_counter);
+            self.const_counter += 1;
+            if self.stages[self.stage.index()]
+                .declared
+                .insert(name.clone())
+            {
+                return name;
+            }
+        }
     }
 
     fn add_code(&mut self, name: &str, src: &str) {
@@ -3514,7 +3527,7 @@ impl NodeBuilder {
             self.emit(format!("{call};"));
             return String::new();
         }
-        let name = self.declare_const(None);
+        let name = self.declare_const(node, None);
         // `generateLetStatement()` is `let ${ name }` in WGSL — no type.
         self.emit(format!("let {name} = {call};"));
         self.cache_put(self.cache_key(node), name.clone());
@@ -3877,7 +3890,7 @@ impl NodeBuilder {
             Node::Let(v) => {
                 let v = v.clone();
                 let snippet = self.generate(&v.value);
-                let name = self.declare_const(v.name.as_deref());
+                let name = self.declare_const(node, v.name.as_deref());
                 self.emit(format!("let {name} = {snippet};"));
                 self.cache_put(self.cache_key(node), name.clone());
                 name
