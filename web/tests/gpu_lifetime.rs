@@ -3,11 +3,46 @@
 
 use std::rc::Rc;
 use three_rs::core::{ArrayKind, BufferAttribute, StorageBufferAttribute};
+use three_rs::nodes::tsl::{instanced_array, on_after_object_update, texture, uint};
+use three_rs::nodes::{ComputeFlow, Type};
 use three_rs::{
     plane_geometry, ColorSpace, Mesh, MeshBasicNodeMaterial, OrthographicCamera, ReadbackBuffer,
     RenderTarget, Renderer, RendererParameters, Scene, Texture,
 };
 use wasm_bindgen::prelude::*;
+
+fn nested_resize(renderer: &mut Renderer, camera: &mut OrthographicCamera) {
+    let sampled = RenderTarget::new(7, 7);
+    renderer.init_render_target(&sampled);
+    let mut material = MeshBasicNodeMaterial::new();
+    let target = sampled.clone();
+    // The outer draw has bound the old view but has not yet submitted it.
+    material.fragment_node = Some(texture(&sampled.texture()).bypass(on_after_object_update(
+        move |renderer| {
+            if target.texture().with_gpu(wgpu::Texture::width) == 9 {
+                return;
+            }
+            let previous = renderer.render_target();
+            target.set_size(9, 9);
+            renderer.set_render_target(Some(target.clone()));
+            let mut inner = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+            renderer.render(&Scene::new(), &mut inner);
+            renderer.set_render_target(previous);
+        },
+    )));
+    let outer = Scene::new();
+    outer.add(&Mesh::new(
+        Rc::new(plane_geometry(2.0, 2.0, 1, 1)),
+        material,
+    ));
+    renderer.render(&outer, &mut *camera);
+    assert_eq!(sampled.texture().with_gpu(wgpu::Texture::width), 9);
+    // Keep sampling the replacement until the old view ages out.
+    const VIEW_GRACE_FRAMES: usize = 4; // renderer::CACHE_GRACE_FRAMES
+    for _ in 0..=VIEW_GRACE_FRAMES {
+        renderer.render(&outer, &mut *camera);
+    }
+}
 
 #[wasm_bindgen]
 pub async fn exercise(checkpoint: js_sys::Function) {
@@ -40,13 +75,16 @@ pub async fn exercise(checkpoint: js_sys::Function) {
             .call1(&JsValue::NULL, &JsValue::from_str(phase))
             .unwrap();
     };
-    for _ in 0..3 {
-        let mut renderer = Renderer::with_device(
+    let make_renderer = || {
+        Renderer::with_device(
             RendererParameters::default(),
             adapter.clone(),
             device.clone(),
             queue.clone(),
-        );
+        )
+    };
+    for _ in 0..3 {
+        let mut renderer = make_renderer();
         let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
         camera.node.borrow_mut().position.z = 3.0;
         let scene = Scene::new();
@@ -66,9 +104,22 @@ pub async fn exercise(checkpoint: js_sys::Function) {
             renderer.read_canvas_pixels_async().await.unwrap();
             check("frame");
         }
+        let mut peer = make_renderer();
+        peer.set_size(12.0, 12.0);
+        peer.render(&scene, &mut camera);
+        nested_resize(&mut peer, &mut camera);
+        check("nested");
+        let output = instanced_array(1, Type::U32);
+        let kernel = ComputeFlow::new(vec![output.element(uint(0)).assign(uint(42))], 1);
+        peer.compute(&kernel).unwrap();
+        drop(peer);
+        renderer.render(&scene, &mut camera);
+        renderer.read_canvas_pixels_async().await.unwrap();
+        check("frame-after-peer");
         let target = RenderTarget::new(8, 8);
         renderer.init_render_target(&target);
         let held = target.texture().with_gpu(Clone::clone);
+        held.destroy();
         let mut read = ReadbackBuffer::new(16);
         read.name = "held".into();
         let source = StorageBufferAttribute::new(4, 1, ArrayKind::U32);
