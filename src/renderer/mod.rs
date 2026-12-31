@@ -5564,7 +5564,10 @@ impl Renderer {
         let first_clear = clear
             .color
             .unwrap_or_else(|| discard.clear_color_value.get());
-        let load = load_for(0, first_clear);
+        // Background.update and WebGPUBackend.getClearColor premultiply the
+        // renderer clear. Per-attachment MRT overrides already contain raw values.
+        let [r, g, b, a] = first_clear;
+        let load = load_for(0, [r * a, g * a, b * a, a]);
         let mut color_attachments = vec![Some(wgpu::RenderPassColorAttachment {
             view: &target.color,
             depth_slice: target.depth_slice,
