@@ -1496,7 +1496,7 @@ fn setup_shadow_flow(
         fragment.push(shadow_mask.clone());
 
         for light in &lights {
-            match light.kind {
+            light.setup(fragment, |fragment| match light.kind {
                 // Non-direct lights still run their `setup()` inside `LightsNode`
                 // and add to `irradiance`, though `ShadowMaskModel` ignores it.
                 LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe => {
@@ -1536,7 +1536,7 @@ fn setup_shadow_flow(
                         fragment.push(shadow_mask.clone().assign(shadow_mask.clone().mul(factor)));
                     }
                 }
-            }
+            });
         }
 
         if has_material_lightings {
@@ -1640,12 +1640,6 @@ fn setup_phong(
         // `materialSpecularStrength`: one node, read by every direct lobe and
         // by the environment blend.
         let specular_strength = material_specular_strength(material);
-        let ambient: Vec<usize> = lights
-            .iter()
-            .filter(|light| light.kind == LightKind::Ambient)
-            .map(|light| light.index)
-            .collect();
-
         // No accumulator is zeroed explicitly. Each is a var with a `vec3( 0
         // )` initialiser (`LightingContextNode.getContext()`'s `vec3().toVar(
         // name )`), and an assign generates its target first, so the zero
@@ -1659,31 +1653,42 @@ fn setup_phong(
         // lands in the first direct light, `directSpecular` after that
         // light's diffuse term, and Lambert's `directSpecular` /
         // `indirectSpecular` in `totalSpecular`'s line.
-        if !ambient.is_empty() {
-            phong::ambient_lights(&ambient, fragment);
+        for light in lights
+            .iter()
+            .filter(|light| light.kind == LightKind::Ambient)
+        {
+            light.setup(fragment, |fragment| {
+                phong::setup_light(
+                    light,
+                    material.received_shadow_position_node.as_ref(),
+                    fragment,
+                );
+            });
         }
 
-        for light in &lights {
-            if light.kind == LightKind::Ambient {
-                continue;
-            }
-            // `ToonLightingModel` is Lambert with its own `direct()`; the
-            // rest of the flow — `indirect()` included — is shared.
-            if material.kind == MaterialKind::Toon {
-                toon::direct_light(
-                    light,
-                    material.received_shadow_position_node.as_ref(),
-                    material.gradient_map.as_ref(),
-                    fragment,
-                );
-            } else {
-                phong::direct_light(
-                    light,
-                    material.received_shadow_position_node.as_ref(),
-                    specular.then_some(&specular_strength),
-                    fragment,
-                );
-            }
+        for light in lights
+            .iter()
+            .filter(|light| light.kind != LightKind::Ambient)
+        {
+            light.setup(fragment, |fragment| {
+                // `ToonLightingModel` is Lambert with its own `direct()`; the
+                // rest of the flow — `indirect()` included — is shared.
+                if material.kind == MaterialKind::Toon {
+                    toon::direct_light(
+                        light,
+                        material.received_shadow_position_node.as_ref(),
+                        material.gradient_map.as_ref(),
+                        fragment,
+                    );
+                } else {
+                    phong::direct_light(
+                        light,
+                        material.received_shadow_position_node.as_ref(),
+                        specular.then_some(&specular_strength),
+                        fragment,
+                    );
+                }
+            });
         }
 
         // `materialLightings`, after the scene's lights and before
@@ -2238,13 +2243,15 @@ fn setup_standard(
         fragment.push(indirect_specular());
 
         for light in &lights {
-            physical::direct_light(
-                &model,
-                light,
-                material.received_shadow_position_node.as_ref(),
-                ctx.float32_filterable,
-                fragment,
-            );
+            light.setup(fragment, |fragment| {
+                physical::direct_light(
+                    &model,
+                    light,
+                    material.received_shadow_position_node.as_ref(),
+                    ctx.float32_filterable,
+                    fragment,
+                )
+            });
         }
 
         // `IrradianceNode( materialLightMap )`, ahead of `indirectDiffuse()`,

@@ -391,6 +391,8 @@ pub enum UniformSource {
     /// `light.color * light.intensity` (linear), the cutoff distance, the decay
     /// exponent, and the light's position through the camera view matrix.
     LightColorIntensity(usize),
+    /// Raw intensity for a registered light node.
+    LightIntensity(usize),
     /// The cutoff distance — see [`UniformSource::LightColorIntensity`].
     LightCutoffDistance(usize),
     /// The decay exponent — see [`UniformSource::LightColorIntensity`].
@@ -2835,6 +2837,7 @@ impl std::hash::Hash for UniformSource {
         std::mem::discriminant(self).hash(state);
         match self {
             UniformSource::LightColorIntensity(i)
+            | UniformSource::LightIntensity(i)
             | UniformSource::LightCutoffDistance(i)
             | UniformSource::LightDecay(i)
             | UniformSource::LightViewPosition(i)

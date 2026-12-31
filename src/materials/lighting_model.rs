@@ -141,29 +141,31 @@ impl LightingBuilder<'_> {
     /// follow the lights.
     pub fn setup_lights<M: LightingModel + ?Sized>(&mut self, model: &M) {
         for light in self.lights {
-            if light.kind == LightKind::RectArea {
-                let data = RectAreaLightNode::setup_direct_rect_area(
-                    light.index,
-                    self.float32_filterable,
-                    self.reflected_light.clone(),
-                );
-                model.direct_rect_area(&data, self);
-                continue;
-            }
-            let Some((light_direction, light_color)) = phong::setup_light_into(
-                light,
-                self.received_shadow_position,
-                &self.irradiance,
-                &mut self.stack,
-            ) else {
-                continue;
-            };
-            let data = DirectLightData {
-                light_direction,
-                light_color,
-                reflected_light: self.reflected_light.clone(),
-            };
-            model.direct(&data, self);
+            light.setup(self, |builder| {
+                if light.kind == LightKind::RectArea {
+                    let data = RectAreaLightNode::setup_direct_rect_area(
+                        light.index,
+                        builder.float32_filterable,
+                        builder.reflected_light.clone(),
+                    );
+                    model.direct_rect_area(&data, builder);
+                    return;
+                }
+                let Some((light_direction, light_color)) = phong::setup_light_into(
+                    light,
+                    builder.received_shadow_position,
+                    &builder.irradiance,
+                    &mut builder.stack,
+                ) else {
+                    return;
+                };
+                let data = DirectLightData {
+                    light_direction,
+                    light_color,
+                    reflected_light: builder.reflected_light.clone(),
+                };
+                model.direct(&data, builder);
+            });
         }
         for lighting in self.material_lightings {
             lighting.setup(self);
