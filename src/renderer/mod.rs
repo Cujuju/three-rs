@@ -3197,12 +3197,12 @@ impl Renderer {
         });
 
         let mut lighting = self.lighting_inputs(false);
-        lighting.scene_node_key = LightDesc::node_key(&light_descs);
         lighting.scene_lights = render_list
             .lights
             .iter()
             .map(|light| light.borrow().id)
             .collect();
+        lighting.scene_node_key = LightDesc::node_key(&light_descs, &lighting.scene_lights);
         lighting.context_shadow = self
             .context_shadow
             .as_ref()

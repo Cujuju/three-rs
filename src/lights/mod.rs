@@ -9,7 +9,7 @@ pub(crate) mod point_shadow;
 mod shadow_filter;
 
 pub use light::Light;
-pub use light_node::{LightNode, LightNodeSetup};
+pub use light_node::{LightNodeRegistration, LightNodeSetup};
 pub use light_object::{
     AmbientLight, DirectionalLight, HemisphereLight, IESSpotLight, LightKind, LightObject,
     LightProbe, PointLight, ProjectorLight, RectAreaLight, SpotLight, SpotLightColorNode,

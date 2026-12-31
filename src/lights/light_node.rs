@@ -1,30 +1,38 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::rc::{Rc, Weak};
 
 use super::{
     AmbientLight, DirectionalLight, HemisphereLight, IESSpotLight, LightKind, LightProbe,
     PointLight, ProjectorLight, RectAreaLight, SpotLight,
 };
+use crate::core::ObjectRef;
 use crate::materials::lighting_model::{LightingBuilder, ReflectedLight};
 use crate::materials::phong::LightDesc;
 use crate::nodes::tsl::{irradiance, light_color_intensity, uniform};
 use crate::nodes::{NodeRef, Type, UniformGroup, UniformSource};
 
-/// A light class's `setup()`. Return the statements to emit for this light.
+/// Owns a light class's setup callback. Dropping the current handle restores
+/// built-in setup. Dropping a superseded handle leaves its replacement intact.
 /// Registration is shared by renderers on the current thread, like the
 /// single-threaded scene graph. The last registration for the exact type wins.
 /// Register between renders. Use uniforms for values that change between draws.
 ///
 /// ```
 /// use three_rs::PointLight;
+/// use three_rs::lights::LightNodeRegistration;
 /// use three_rs::nodes::tsl::if_then;
 ///
-/// PointLight::register_node(|light| {
+/// // Keep one handle in app state across renderer creation and teardown.
+/// struct App { _point_lights: LightNodeRegistration }
+/// let app = App { _point_lights: PointLight::register_node(|light| {
 ///     let lit = light.intensity().greater_than(0.0);
 ///     vec![if_then(lit, light.setup_builtin())]
-/// });
+/// }) };
 /// ```
-pub type LightNode = fn(LightNodeSetup<'_>) -> Vec<NodeRef>;
+#[must_use = "keep this handle alive while the light override is needed"]
+pub struct LightNodeRegistration(Rc<Registration>);
 
 /// One light in the active lighting model. Use the accumulators directly
 /// to replace setup, or wrap [`Self::setup_builtin`] to keep the model's BRDF.
@@ -37,10 +45,16 @@ pub struct LightNodeSetup<'a> {
     pub reflected_light: ReflectedLight,
     /// The lighting context's diffuse irradiance.
     pub irradiance: NodeRef,
+    light: ObjectRef,
     builtin: &'a mut dyn FnMut() -> Vec<NodeRef>,
 }
 
 impl LightNodeSetup<'_> {
+    /// The source light. Use its object ID to select per-light uniforms.
+    pub fn light(&self) -> &ObjectRef {
+        &self.light
+    }
+
     /// Raw `light.intensity`, updated with the render group's light uniforms.
     pub fn intensity(&self) -> NodeRef {
         uniform(
@@ -63,50 +77,42 @@ impl LightNodeSetup<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
 struct Registration {
-    setup: LightNode,
+    kind: LightKind,
+    setup: Box<dyn Fn(LightNodeSetup<'_>) -> Vec<NodeRef>>,
     id: u64,
 }
 
-// Skip the scene scan when no class has an override.
-thread_local! { static ACTIVE: Cell<usize> = const { Cell::new(0) }; }
+thread_local! {
+    static NODES: RefCell<HashMap<LightKind, Weak<Registration>>> = RefCell::default();
+}
 
-// A function pointer cannot retain a scene, graph or GPU resource.
+impl Drop for LightNodeRegistration {
+    fn drop(&mut self) {
+        let _ = NODES.try_with(|nodes| {
+            let mut nodes = nodes.borrow_mut();
+            if nodes
+                .get(&self.0.kind)
+                .is_some_and(|node| node.as_ptr() == Rc::as_ptr(&self.0))
+            {
+                nodes.remove(&self.0.kind);
+            }
+        });
+    }
+}
+
 macro_rules! light_nodes {
     ($($class:ident => $kind:ident),+ $(,)?) => {
         $(
             impl $class {
-                fn registration() -> &'static std::thread::LocalKey<Cell<Option<Registration>>> {
-                    thread_local! {
-                        static NODE: Cell<Option<Registration>> = const { Cell::new(None) };
-                    }
-                    &NODE
-                }
-
-                /// Replace this light type's [`LightNode`] on the current thread.
-                pub fn register_node(setup: LightNode) {
-                    if Self::registration().replace(Some(Registration::new(setup))).is_none() {
-                        ACTIVE.set(ACTIVE.get() + 1);
-                    }
-                }
-
-                /// Restore this light type's built-in setup on the current thread.
-                pub fn unregister_node() {
-                    if Self::registration().take().is_some() {
-                        ACTIVE.set(ACTIVE.get() - 1);
-                    }
+                /// Replace setup for this type. Keep the [`LightNodeRegistration`] in app state.
+                pub fn register_node(
+                    setup: impl Fn(LightNodeSetup<'_>) -> Vec<NodeRef> + 'static,
+                ) -> LightNodeRegistration {
+                    LightNodeRegistration::new(LightKind::$kind, setup)
                 }
             }
         )+
-
-        impl LightKind {
-            fn registration(self) -> Option<Registration> {
-                match self {
-                    $(Self::$kind => $class::registration().get(),)+
-                }
-            }
-        }
     };
 }
 
@@ -122,15 +128,25 @@ light_nodes! {
     RectAreaLight => RectArea,
 }
 
-impl Registration {
-    fn new(setup: LightNode) -> Self {
+impl LightNodeRegistration {
+    fn new(kind: LightKind, setup: impl Fn(LightNodeSetup<'_>) -> Vec<NodeRef> + 'static) -> Self {
         thread_local! { static NEXT: Cell<u64> = const { Cell::new(1) }; }
         let id = NEXT.with(|next| next.replace(next.get() + 1));
-        Self { setup, id }
+        let node = Rc::new(Registration {
+            kind,
+            setup: Box::new(setup),
+            id,
+        });
+        NODES.with_borrow_mut(|nodes| nodes.insert(kind, Rc::downgrade(&node)));
+        Self(node)
     }
 }
 
 impl LightKind {
+    fn registration(self) -> Option<Rc<Registration>> {
+        NODES.with_borrow(|nodes| nodes.get(&self).and_then(Weak::upgrade))
+    }
+
     pub(crate) fn node_id(self) -> Option<u64> {
         self.registration().map(|node| node.id)
     }
@@ -163,24 +179,27 @@ impl LightStack for LightingBuilder<'_> {
 
 impl LightDesc {
     /// Resolve once per pass. With no overrides the draw key stays unchanged.
-    pub(crate) fn node_key(lights: &[Self]) -> Option<u64> {
-        if ACTIVE.get() == 0 {
-            return None;
-        }
-        let mut ids = lights
-            .iter()
-            .filter_map(|light| light.kind.node_id())
-            .peekable();
-        ids.peek()?;
-        let mut state = DefaultHasher::new();
-        for id in ids {
-            id.hash(&mut state);
-        }
-        Some(state.finish())
+    pub(crate) fn node_key(lights: &[Self], ids: &[u32]) -> Option<u64> {
+        NODES.with_borrow(|nodes| {
+            if nodes.is_empty() {
+                return None;
+            }
+            let mut state = None;
+            for (light, id) in lights.iter().zip(ids) {
+                if let Some(node) = nodes.get(&light.kind).and_then(Weak::upgrade) {
+                    (node.id, id).hash(state.get_or_insert_with(DefaultHasher::new));
+                }
+            }
+            state.map(|hash| hash.finish())
+        })
     }
 
     pub(crate) fn setup<S: LightStack>(&self, stack: &mut S, mut builtin: impl FnMut(&mut S)) {
         let Some(node) = self.kind.registration() else {
+            return builtin(stack);
+        };
+        // Standalone shader descriptions can lack a scene object.
+        let Some(light) = self.spot.light.upgrade() else {
             return builtin(stack);
         };
         let (reflected_light, irradiance) = stack.accumulators();
@@ -193,6 +212,7 @@ impl LightDesc {
             irradiance.clone(),
         ]);
         let statements = (node.setup)(LightNodeSetup {
+            light,
             index: self.index,
             kind: self.kind,
             reflected_light,

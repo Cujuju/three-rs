@@ -77,7 +77,7 @@ impl LightingInputs {
             let light = object.light()?;
             light.kind.hash(state);
             if let Some(id) = light.kind.node_id() {
-                id.hash(state);
+                (id, object.id).hash(state);
             }
             if light.kind.is_spot() {
                 light.spot_maps(&slot.light).hash(state);
