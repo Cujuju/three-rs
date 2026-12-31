@@ -36,7 +36,8 @@ Depend on the `three-rs-web` library target from this workspace alongside
 
 Create one `Host::new(on_loss).await` per page and use `host.renderer(parameters)`
 for each app. Implement `App` for your scene. Give each canvas an independent CSS
-size and a positioned parent for labels. Use `host.attach(canvas, app, true)?`
+size and a positioned parent for labels. For a canvas that is a flex item,
+set `min-width: 0` so it can shrink below its backing width. Use `host.attach(canvas, app, true)?`
 for transparency, then `run(options, on_error)`. The browser backend maps
 transparent views directly to premultiplied alpha.
 

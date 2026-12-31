@@ -1,6 +1,7 @@
 // Run from the repository root with THREE_JS_DIR pointing to the pinned checkout.
 // node tools/web_embedded_views.mjs
 import assert from 'node:assert/strict';
+import { checkViewOptions } from './web_view_options.mjs';
 import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -122,7 +123,7 @@ try {
 		};
 		window.tick = () => new Promise( resolve => requestAnimationFrame( resolve ) );
 		let release;
-		const pending = host.mount( canvases[ 0 ], false, new Promise( resolve => { release = resolve; } ) );
+		const pending = host.mount( canvases[ 0 ], false, new Promise( resolve => { release = resolve; } ), false );
 		await tick();
 		pending.dispose();
 		release();
@@ -136,7 +137,7 @@ try {
 
 		await page.evaluate( () => {
 
-			window.panels = canvases.map( ( canvas, index ) => host.mount( canvas, index === 1, Promise.resolve() ) );
+			window.panels = canvases.map( ( canvas, index ) => host.mount( canvas, index === 1, Promise.resolve(), false ) );
 
 		} );
 		await page.waitForFunction( () => panels.every( panel => panel.frames() > 0 ) );
@@ -238,7 +239,8 @@ try {
 
 	}
 
-	await page.evaluate( () => { window.last = host.mount( canvases[ 0 ], false, Promise.resolve() ); } );
+	await checkViewOptions( page );
+	await page.evaluate( () => { window.last = host.mount( canvases[ 0 ], false, Promise.resolve(), false ); } );
 	await page.waitForFunction( () => last.frames() > 0 );
 	await page.evaluate( () => canvases[ 0 ].getContext( 'webgpu' ).getConfiguration().device.destroy() );
 	await page.waitForFunction( () => host.lost() );
@@ -247,7 +249,7 @@ try {
 
 		window.recovered = await api.open();
 		canvases[ 0 ].style.cssText = 'width:auto;height:auto;margin-left:7px;margin-top:9px';
-		window.replacement = recovered.mount( canvases[ 0 ], false, Promise.resolve() );
+		window.replacement = recovered.mount( canvases[ 0 ], false, Promise.resolve(), false );
 
 	} );
 	await page.waitForFunction( () => replacement.frames() > 0 );

@@ -46,6 +46,7 @@ pub(crate) struct State {
     observer: RefCell<Option<ResizeObserver>>,
     resolution: RefCell<Option<(f64, web_sys::MediaQueryList)>>,
     input: RefCell<Option<Input>>,
+    last_error: RefCell<Option<Error>>,
     error: Box<dyn Fn(Error)>,
 }
 
@@ -60,9 +61,16 @@ impl State {
         Ok(())
     }
 
+    fn report(&self, error: Error) {
+        if self.last_error.borrow().as_ref() != Some(&error) {
+            self.last_error.replace(Some(error.clone()));
+            (self.error)(error);
+        }
+    }
+
     pub fn invalidate(&self) {
         if let Err(e) = self.schedule() {
-            (self.error)(e);
+            self.report(e);
         }
     }
 
@@ -127,6 +135,7 @@ impl State {
         if self.options.continuous || again {
             self.schedule()?;
         }
+        self.last_error.take();
         Ok(())
     }
 }
@@ -186,7 +195,7 @@ impl Canvas {
                             {
                                 state.invalidate();
                             }
-                            (state.error)(e);
+                            state.report(e);
                         }
                     }
                 }),
@@ -198,6 +207,7 @@ impl Canvas {
                 observer: RefCell::new(None),
                 resolution: RefCell::new(None),
                 input: RefCell::new(None),
+                last_error: RefCell::new(None),
                 error: Box::new(error),
             }
         });

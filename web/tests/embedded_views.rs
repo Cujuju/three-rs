@@ -98,6 +98,8 @@ mod browser {
             canvas: HtmlCanvasElement,
             continuous: bool,
             ready: js_sys::Promise,
+            adaptive: bool,
+            reports: Option<js_sys::Array>,
         ) -> Panel {
             let mut parameters = RendererParameters::default();
             parameters.antialias = true;
@@ -139,9 +141,19 @@ mod browser {
                     let mut options = Options::default();
                     options.labels = true;
                     options.continuous = continuous;
-                    options.pixel_ratio = Some(3.0);
-                    options.max_pixel_ratio = Some(2.0);
-                    host.attach(element, plot, true)?.run(options, fail)
+                    options.keys = adaptive;
+                    if !adaptive {
+                        options.pixel_ratio = Some(3.0);
+                        options.max_pixel_ratio = Some(2.0);
+                    }
+                    host.attach(element, plot, true)?
+                        .run(options, move |error| {
+                            if let Some(reports) = &reports {
+                                reports.push(&error.to_string().into());
+                            } else {
+                                fail(error);
+                            }
+                        })
                 },
                 fail,
             );
@@ -162,6 +174,9 @@ mod browser {
         }
         pub fn zoom(&self) -> f64 {
             self.camera.borrow().zoom
+        }
+        pub fn camera_x(&self) -> f64 {
+            self.camera.borrow().node.borrow().position.x
         }
         pub fn camera_z(&self) -> f64 {
             self.camera.borrow().node.borrow().position.z

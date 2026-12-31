@@ -23,7 +23,7 @@ use web_sys::HtmlCanvasElement;
 pub use canvas::Canvas;
 pub use running::Running;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
     NoAdapter(String),
