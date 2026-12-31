@@ -3703,13 +3703,18 @@ fn view_direction(name: &'static str, orthographic: bool) -> NodeRef {
 /// Position.js caches derived accessors separately while positionLocal is being assigned.
 pub(crate) fn position_sub_build(node: &NodeRef) -> Option<fn() -> NodeRef> {
     match node.node() {
-        Node::Varying(_) if node.key() == position_world().key() => {
+        Node::Varying(v)
+            if v.name == Some("v_positionWorld") && node.key() == position_world().key() =>
+        {
             Some(|| transformed_position("POSITION_v_positionWorld", model_world_matrix()))
         }
         Node::Varying(_) if shared_accessor(node) == Some("positionView") => {
             Some(|| transformed_position("POSITION_v_positionView", model_view_matrix()))
         }
-        Node::Var(_) if node.key() == position_world_direction().key() => {
+        Node::Var(v)
+            if v.name.as_deref() == Some("positionWorldDirection")
+                && node.key() == position_world_direction().key() =>
+        {
             Some(|| world_direction("POSITION_v_positionWorldDirection"))
         }
         Node::Var(_) if shared_accessor(node) == Some("positionViewDirection") => Some(|| {
@@ -3790,22 +3795,24 @@ pub fn normal_flat() -> NodeRef {
 pub fn normal_view_geometry() -> NodeRef {
     let flat = current_context(|cx| cx.flat_shading);
     cached_accessor("normalViewGeometry", AccessorKey::Geometry(flat), || {
-        let value = if flat {
-            normal_flat()
-        } else {
-            to_varying(
-                Some("v_normalViewGeometry"),
-                camera_view_matrix()
-                    .mul(vec4_join(vec![
-                        model_normal_matrix().mul(normal_local()),
-                        float(0.0),
-                    ]))
-                    .xyz()
-                    .normalize(),
-            )
-            .normalize()
-        };
-        to_var(Some("normalViewGeometry"), value)
+        outside_sub_build(|| {
+            let value = if flat {
+                normal_flat()
+            } else {
+                to_varying(
+                    Some("v_normalViewGeometry"),
+                    camera_view_matrix()
+                        .mul(vec4_join(vec![
+                            model_normal_matrix().mul(normal_local()),
+                            float(0.0),
+                        ]))
+                        .xyz()
+                        .normalize(),
+                )
+                .normalize()
+            };
+            to_var(Some("normalViewGeometry"), value)
+        })
     })
 }
 /// `normalView` — `Normal.js`' `Fn( … ).once( [ 'NORMAL', 'VERTEX' ] )`.
@@ -3819,12 +3826,8 @@ pub fn normal_view_geometry() -> NodeRef {
 /// The cache key every node that reads `normalView` shares: the open sub-build
 /// layer plus the material's own normal node.
 fn normal_key() -> NormalViewKey {
-    let layer = current_context(|cx| cx.sub_build);
-    let value = if layer.is_some() {
-        None
-    } else {
-        current_context(|cx| cx.setup_normal.clone())
-    };
+    let layer = normal_layer();
+    let value = normal_value();
     (
         layer,
         value.as_ref().map(|v| v.key()),
@@ -3838,15 +3841,15 @@ fn normal_key() -> NormalViewKey {
     )
 }
 
-/// The material's normal node for the current build, or `None` inside a
-/// sub-build layer, which runs on the geometric normal.
+fn normal_layer() -> Option<&'static str> {
+    current_context(|cx| cx.sub_build).filter(|layer| matches!(*layer, "NORMAL" | "VERTEX"))
+}
+
 fn normal_value() -> Option<NodeRef> {
-    let layer = current_context(|cx| cx.sub_build);
-    if layer.is_some() {
-        None
-    } else {
-        current_context(|cx| cx.setup_normal.clone())
-    }
+    normal_layer()
+        .is_none()
+        .then(|| current_context(|cx| cx.setup_normal.clone()))
+        .flatten()
 }
 
 /// `normalView` — the surface normal in view space, honouring any override
@@ -4052,7 +4055,10 @@ accessor!(
 /// does not inherit the first one's node.
 fn keyed_by_normal(name: &'static str, build: impl FnOnce() -> NodeRef) -> NodeRef {
     let key = normal_key();
-    cached_accessor(name, AccessorKey::Normal(key), build)
+    cached_accessor(name, AccessorKey::Normal(key), || {
+        let _layer = push_context(|cx| cx.sub_build = key.0);
+        build()
+    })
 }
 
 /// The normal, and the `positionViewDirection` in force: the camera's kind and

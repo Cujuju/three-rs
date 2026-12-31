@@ -1044,6 +1044,10 @@ pub struct NodeBuilder {
     fn_counter: usize,
     /// `usageCount`, keyed on `(data cache, node)`.
     usage: HashMap<(usize, usize), u32>,
+    /// First layer and alternate identity for each node that reaches a POSITION accessor.
+    position_keys: HashMap<usize, (bool, usize)>,
+    /// Propagates accessor dependencies back through the current analysis chain.
+    reads_position: bool,
     /// `NodeBuilder.getOutputType()` — the fragment entry point's
     /// `@location( 0 )` type. Three reads it off the render target's colour
     /// texture: `vec2` for an `RGFormat` target (the VSM blur passes'
@@ -1210,6 +1214,8 @@ impl NodeBuilder {
             fn_names: HashMap::new(),
             fn_counter: 0,
             usage: HashMap::new(),
+            position_keys: HashMap::new(),
+            reads_position: false,
             output_type: Type::Vec4,
             array_cameras: None,
             geometry_has_tangent: true,
@@ -1323,6 +1329,33 @@ impl NodeBuilder {
     /// `Node.analyze()`: count reaches, recursing only the first time a node is
     /// seen. The `usageCount > 1` test is what promotes a `TempNode` to a var.
     pub(crate) fn analyze(&mut self, node: &NodeRef) {
+        let outer = std::mem::take(&mut self.reads_position);
+        self.analyze_node(node);
+        // The first walk already counted uses and memoized setup under the original identity.
+        // Keep those entries there and split only the opposite layer.
+        if self.reads_position
+            && !matches!(node.node(), Node::Context { value, .. } if value.sub_build == Some("POSITION"))
+        {
+            self.position_keys.entry(node.key()).or_insert_with(|| {
+                (
+                    current_context(|cx| cx.sub_build == Some("POSITION")),
+                    super::node::next_node_id(),
+                )
+            });
+        }
+        self.reads_position = outer || self.position_keys.contains_key(&node.key());
+    }
+
+    fn data_key(&self, node: &NodeRef) -> usize {
+        if let Some(&(first, alternate)) = self.position_keys.get(&node.key()) {
+            if first != current_context(|cx| cx.sub_build == Some("POSITION")) {
+                return alternate;
+            }
+        }
+        node.key()
+    }
+
+    fn analyze_node(&mut self, node: &NodeRef) {
         if let Node::VarIntent(v) = node.node() {
             let intents = &self.stages[self.stage.index()].intents;
             if intents.active_intents[..intents.loop_boundary].contains(&node.key())
@@ -1459,7 +1492,7 @@ impl NodeBuilder {
     /// for a global node; else in the first data cache up the chain that has
     /// one for `node`, or the current one.
     fn increase_usage(&mut self, node: &NodeRef) -> u32 {
-        let key = node.key();
+        let key = self.data_key(node);
         let cache = self
             .usage_owner(node)
             .unwrap_or(if node.node().is_global() {
@@ -1683,14 +1716,13 @@ impl NodeBuilder {
         if let Some(value) = current_context(|cx| cx.node_overrides.as_ref()?.get(node)) {
             return Some(self.override_output(node, &value));
         }
-        match node.node() {
-            // Eager graphs already hold the ordinary accessor. Give POSITION its
-            // own derived values without isolating the mutable positionLocal/normalLocal.
-            Node::Varying(_) | Node::Var(_)
-                if current_context(|cx| cx.sub_build) == Some("POSITION") =>
-            {
-                super::tsl::position_sub_build(node).map(|build| self.output_of(node, |_| build()))
+        if let Some(build) = super::tsl::position_sub_build(node) {
+            self.reads_position = true;
+            if current_context(|cx| cx.sub_build) == Some("POSITION") {
+                return Some(self.output_of(node, |_| build()));
             }
+        }
+        match node.node() {
             Node::VarIntent(v) if self.transparent_intent(node) => Some(v.value.clone()),
             Node::DefaultUv { texture, uv } => {
                 let (callback, replacement) =
@@ -1710,7 +1742,7 @@ impl NodeBuilder {
     /// inner context replaces the whole map, so the callback may read the node
     /// it replaces.
     fn override_output(&mut self, node: &NodeRef, value: &super::node::NodeOverride) -> NodeRef {
-        let (key, stage) = (node.key(), self.stage);
+        let (key, stage) = (self.data_key(node), self.stage);
         if let Some(cache) =
             self.data_owner(|b, id| b.override_outputs.contains_key(&(id, key, stage)))
         {
@@ -1770,7 +1802,7 @@ impl NodeBuilder {
     /// `nodeProperties.outputNode`: the one found up the data-cache chain,
     /// else `setup`'s, stored in the current cache.
     fn output_of(&mut self, node: &NodeRef, setup: impl FnOnce(&Self) -> NodeRef) -> NodeRef {
-        let key = node.key();
+        let key = self.data_key(node);
         if let Some(cache) = self.data_owner(|b, id| b.outputs.contains_key(&(id, key))) {
             return self.outputs[&(cache, key)].1.clone();
         }
@@ -1849,11 +1881,11 @@ impl NodeBuilder {
     /// can supply a replacement, even on re-entry through another isolate.
     fn cache_key(&self, node: &NodeRef) -> CacheKey {
         if node.node().is_global() {
-            CacheKey::Global(node.key())
+            CacheKey::Global(self.data_key(node))
         } else {
             CacheKey::Node(
                 self.usage_owner(node).unwrap_or(self.data_cache),
-                node.key(),
+                self.data_key(node),
             )
         }
     }
@@ -1904,8 +1936,9 @@ impl NodeBuilder {
         if !self.fn_scopes.is_empty() {
             return name.to_string();
         }
+        let key = self.data_key(node);
         let stage = &mut self.stages[self.stage.index()];
-        if let Some(known) = stage.var_names.get(&node.key()) {
+        if let Some(known) = stage.var_names.get(&key) {
             return known.clone();
         }
         let mut unique = name.to_string();
@@ -1914,7 +1947,7 @@ impl NodeBuilder {
             unique = format!("{name}_{index}");
             index += 1;
         }
-        stage.var_names.insert(node.key(), unique.clone());
+        stage.var_names.insert(key, unique.clone());
         unique
     }
 
@@ -2425,14 +2458,14 @@ impl NodeBuilder {
     }
 
     fn usage_of(&self, node: &NodeRef) -> u32 {
-        let key = node.key();
+        let key = self.data_key(node);
         self.usage_owner(node)
             .map_or(1, |cache| self.usage[&(cache, key)])
     }
 
     /// The data cache holding `node`'s usage count, if it has one yet.
     fn usage_owner(&self, node: &NodeRef) -> Option<usize> {
-        let key = node.key();
+        let key = self.data_key(node);
         if node.node().is_global() {
             return self
                 .usage
@@ -3004,7 +3037,8 @@ impl NodeBuilder {
             Node::InterpolatedVarying(v, mode) => (v, *mode),
             _ => unreachable!(),
         };
-        if let Some(name) = self.varying_slots.get(&node.key()).cloned() {
+        let key = self.data_key(node);
+        if let Some(name) = self.varying_slots.get(&key).cloned() {
             // A varying is read through the `varyings` struct in the
             // vertex stage and as a `main` parameter in the fragment
             // stage — `NodeBuilder.getPropertyName()`'s two cases.
@@ -3038,7 +3072,7 @@ impl NodeBuilder {
                 };
                 self.varyings
                     .push((name.clone(), v.ty, interpolation_attribute(mode, v.flat)));
-                self.varying_slots.insert(node.key(), name.clone());
+                self.varying_slots.insert(key, name.clone());
                 // The vertex-side chain is flowed into the vertex stage
                 // at the point the fragment stage asks for it.
                 //
@@ -3058,7 +3092,7 @@ impl NodeBuilder {
                 // assigned (`webgpu_particles`' `positionLocal`, moved
                 // by its `positionNode`). The port's vertex stage
                 // holds that value in the private var until now.
-                let reassigned = self.reassigned_varyings.contains(&node.key());
+                let reassigned = self.reassigned_varyings.contains(&key);
                 let snippet = match self.cache_get(self.cache_key(node)) {
                     Some(var) if reassigned => var,
                     _ => self.generate(&v.value),
@@ -3497,7 +3531,7 @@ impl NodeBuilder {
                 Node::Varying(_) | Node::InterpolatedVarying(..)
             )
         {
-            self.reassigned_varyings.insert(target.key());
+            self.reassigned_varyings.insert(self.data_key(&target));
         }
         let snippet = self.format(&value, want);
         // `AssignNode.needsSplitAssign()`: WGSL has no swizzle assign
