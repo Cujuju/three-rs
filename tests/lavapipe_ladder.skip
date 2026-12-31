@@ -1,0 +1,12 @@
+# The e2e pages that miss three's reference on lavapipe, one per line:
+# `<test>  <reason>`. All of them pass on an Intel Iris Xe.
+#
+# tools/lavapipe_ladder.mjs still runs and reports them. It fails if one of
+# them passes, so that its line is removed, or fails before the comparison.
+# The counts are of 100000 pixels, on Mesa 25.2.8 and 25.3.6 alike; the limit
+# is 100. Pages that three itself misses are `#[ignore]`d in tests/e2e/main.rs
+# instead, with their scores in docs/parity.md.
+
+webgpu_loader_gltf_transmission  197 pixels, mostly at the left edge of the glass dish
+webgpu_tsl_vfx_flames            248 pixels, on the edges of the right flame and one speck by the left
+webgpu_volume_perlin             290 pixels, on the edges of the ray-marched surface
