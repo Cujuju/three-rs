@@ -64,9 +64,17 @@ fn fog_and_linear_depth_share_sprite_position() {
 }
 
 #[test]
-fn car_paint_and_parallax_share_normal_view() {
-    use three_rs::{lights::LightKind, materials::phong::LightDesc, Color};
-    let ctx = SetupContext {
+fn distinct_varyings_with_the_same_name_have_distinct_slots() {
+    let a = to_varying(Some("sharedName"), uv());
+    let b = to_varying(Some("sharedName"), uv().flip_x());
+    let shader = program(&material_for(vec4_join(vec![a, b]))).vertex_wgsl;
+    assert!(shader.contains("varyings.sharedName ="), "{shader}");
+    assert!(shader.contains("varyings.sharedName_1 ="), "{shader}");
+}
+
+fn directional_light_context() -> SetupContext {
+    use three_rs::{lights::LightKind, materials::phong::LightDesc};
+    SetupContext {
         lights: vec![LightDesc {
             index: 0,
             kind: LightKind::Directional,
@@ -74,7 +82,35 @@ fn car_paint_and_parallax_share_normal_view() {
             shadow_map: None,
         }],
         ..Default::default()
-    };
+    }
+}
+
+#[test]
+fn smooth_normals_ignore_position_overrides() {
+    use three_rs::Color;
+    let ctx = directional_light_context();
+    let mut material = MeshBasicNodeMaterial::standard(Color::default(), 0.5, 0.0);
+    material.color_node = Some(normal_view_geometry().add(normal_world_geometry()));
+    let mut overrides = OverrideNodes::default();
+    overrides.position_view = Some(vec3(0.0, 0.0, -1.0));
+    material.context_overrides = Some(overrides);
+    let program = NodeBuilder::new().build(&setup(&material, &ctx, None));
+    validate(&program);
+    let shader = &program.vertex_wgsl;
+    assert_eq!(
+        shader
+            .lines()
+            .filter(|line| line.contains("@location") && line.contains(" v_normalViewGeometry"))
+            .count(),
+        1,
+        "{shader}"
+    );
+}
+
+#[test]
+fn car_paint_and_parallax_share_normal_view() {
+    use three_rs::Color;
+    let ctx = directional_light_context();
     let map = Texture::new(1, 1, Some(vec![128, 128, 255, 255]));
     let mut paint = MeshBasicNodeMaterial::physical(Color::default(), 0.5, 0.5);
     paint.clearcoat = 1.0;

@@ -3016,7 +3016,8 @@ impl NodeBuilder {
                 // three.js emits for `v_normalViewGeometry` on the
                 // background material.
                 let snippet = self.generate(&v.value);
-                let name = self.declare_var(v.name, v.ty);
+                let requested = v.name.map(|name| self.unique_var_name(node, name));
+                let name = self.declare_var(requested.as_deref(), v.ty);
                 self.emit(format!("{name} = {snippet};"));
                 self.cache_put(self.cache_key(node), name.clone());
                 name
@@ -3030,6 +3031,13 @@ impl NodeBuilder {
                         n
                     }
                 };
+                let base = name;
+                let mut name = base.clone();
+                let mut index = 1;
+                while self.varyings.iter().any(|(used, _, _)| used == &name) {
+                    name = format!("{base}_{index}");
+                    index += 1;
+                }
                 self.varyings
                     .push((name.clone(), v.ty, interpolation_attribute(mode, v.flat)));
                 self.varying_slots.insert(node.key(), name.clone());
@@ -5302,12 +5310,7 @@ impl NodeBuilder {
 
         if stage == Stage::Vertex {
             out.push_str("// varyings\n\nstruct VaryingsStruct {\n");
-            for (name, ty, interp) in &self.varyings {
-                let loc = self
-                    .varyings
-                    .iter()
-                    .position(|(n, _, _)| n == name)
-                    .expect("three-rs: the varying was read out of this same list");
+            for (loc, (name, ty, interp)) in self.varyings.iter().enumerate() {
                 out.push_str(&format!(
                     "\t@location( {loc} ) {interp}{name} : {},\n",
                     wgsl::type_name(*ty)

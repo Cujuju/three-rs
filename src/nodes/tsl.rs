@@ -192,7 +192,12 @@ fn cached_accessor(
     key: AccessorKey,
     build: impl FnOnce() -> NodeRef,
 ) -> NodeRef {
-    let key = (name, position_key(), key);
+    // Only flat geometry normals take derivatives of positionView.
+    let position = match key {
+        AccessorKey::Geometry(false) => None,
+        _ => position_key(),
+    };
+    let key = (name, position, key);
     if let Some(node) = SINGLES.with_borrow(|map| map.get(&key).and_then(WeakNode::upgrade)) {
         return node;
     }
