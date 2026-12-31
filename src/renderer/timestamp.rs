@@ -1,10 +1,15 @@
-//! Pass timestamps, following WebGPUTimestampQueryPool. Only the last frame
-//! contributes to a resolve. Queue order permits reusing its indices immediately.
+//! WebGPUTimestampQueryPool. The host supplies display ticks independently of
+//! NodeFrame's render clock. Queue order permits reuse immediately after submit.
 
-use super::{info::Latest, Renderer};
-use std::future::{poll_fn, Future};
-use std::sync::{Arc, Mutex};
-use std::task::{Poll, Waker};
+mod completion;
+mod pool;
+
+use super::Renderer;
+use completion::{Completion, Driver};
+pub(super) use pool::Pair;
+use pool::Pool;
+use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The two independent pass pools in three.js.
@@ -16,32 +21,92 @@ pub enum TimestampQuery {
     Compute,
 }
 
-/// The most recently resolved GPU time for one kind of pass.
+/// Identity of a timed call. Render contexts use the scene or quad material
+/// and destination texture (None for screen). Compute uses the flow key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TimestampContext {
+    /// Scene object ID and destination texture ID.
+    Scene(u32, Option<usize>),
+    /// Quad material ID and destination texture ID.
+    Quad(usize, Option<usize>),
+    /// Compute flow cache key.
+    Compute(u64),
+    /// Clear destination texture ID.
+    Clear(Option<usize>),
+}
+
+/// Typed counterpart of the backend timestamp UID. A call may encode several passes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TimestampId {
+    /// Display tick assigned by [Renderer::begin_timestamp_frame].
+    pub frame: u64,
+    /// One-based call number within this display tick and query kind.
+    pub call: u64,
+    /// Source and destination for pass labeling.
+    pub context: TimestampContext,
+    /// Zero-based physical pass within the call.
+    pub pass: u64,
+}
+
+/// GPU duration of one physical pass.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PassTimestamp {
+    /// Unique within a renderer and query kind.
+    pub id: TimestampId,
+    /// Time between the beginning and end of the pass.
+    pub duration: Duration,
+}
+
+/// The last frame's total and individual timings across the resolved batch.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Timestamp {
-    /// Renderer node frame recorded by the passes.
+    /// Display tick assigned by [Renderer::begin_timestamp_frame].
     pub frame: u64,
     /// Increases on each successful resolve, even within the same frame.
     pub sequence: u64,
-    /// Sum of the pass durations.
+    /// Last frame's scene/quad or compute time. Excludes presentation and mip generation.
     pub duration: Duration,
-    /// Passes beyond the query limit, excluded from the duration.
+    /// Number of oldest passes evicted from this batch when the pool filled.
     pub skipped_passes: u64,
+    /// All retained passes, in submission order.
+    pub passes: Arc<[PassTimestamp]>,
 }
 
 impl Timestamp {
-    /// The units of three.js' `info.render.timestamp` and `info.compute.timestamp`.
-    pub fn milliseconds(self) -> f64 {
+    /// Last measured frame total in three.js timestamp units.
+    pub fn milliseconds(&self) -> f64 {
         self.duration.as_secs_f64() * 1_000.0
     }
+
+    /// Distinct measured frames in order, as in getTimestampFrames().
+    pub fn frames(&self) -> impl Iterator<Item = u64> + '_ {
+        self.passes
+            .chunk_by(|a, b| a.id.frame == b.id.frame)
+            .map(|group| group[0].id.frame)
+    }
+
+    /// getTimestamp(uid) for one pass in this batch.
+    pub fn get_timestamp(&self, id: TimestampId) -> Option<Duration> {
+        self.passes
+            .iter()
+            .find(|pass| pass.id == id)
+            .map(|pass| pass.duration)
+    }
+}
+
+#[derive(Default)]
+struct Tracking {
+    pools: [Option<Pool>; 2],
+    driver: Driver,
+    frame: u64,
+    calls: [u64; 2],
+    render: Option<TimestampId>,
 }
 
 pub(super) struct Timestamps {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) requested: bool,
-    pools: Option<Box<[Option<Pool>; 2]>>,
-    #[cfg(not(target_arch = "wasm32"))]
-    poller: Option<std::sync::mpsc::Sender<wgpu::SubmissionIndex>>,
+    active: Option<Box<Tracking>>,
 }
 
 impl Timestamps {
@@ -50,9 +115,13 @@ impl Timestamps {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
             requested,
-            pools: enabled.then(|| Box::new([None, None])),
-            #[cfg(not(target_arch = "wasm32"))]
-            poller: None,
+            active: enabled.then(Box::default),
+        }
+    }
+
+    pub(super) fn restore(&mut self, previous: Option<TimestampId>) {
+        if let Some(active) = &mut self.active {
+            active.render = previous;
         }
     }
 }
@@ -66,226 +135,117 @@ impl Renderer {
 
     /// True when tracking was requested and the device supports it.
     pub fn track_timestamp(&self) -> bool {
-        self.timestamps.pools.is_some()
+        self.timestamps
+            .active
+            .as_ref()
+            .is_some_and(|t| !t.driver.failed())
     }
 
-    pub(super) fn timestamp_pair(&mut self, kind: TimestampQuery) -> Option<Pair> {
-        let pool = self.timestamps.pools.as_mut()?[kind as usize]
-            .get_or_insert_with(|| Pool::new(&self.device));
-        let frame = self.node_frame.frame_id;
-        if pool.frame != frame {
-            pool.frame = frame;
-            pool.count = 0;
-            pool.skipped = 0;
-        }
-        if pool.count == pool.set.count() {
-            pool.skipped += 1;
-            return None;
-        }
-        let start = pool.count;
-        pool.count += QUERIES_PER_PASS;
-        Some(Pair {
-            set: pool.set.clone(),
-            start,
+    /// Call once before the first compute or render of each display tick.
+    /// Returns the new timing frame. Without markers all passes belong to frame
+    /// zero and each resolve totals the work since the preceding resolve.
+    pub fn begin_timestamp_frame(&mut self) -> u64 {
+        let Some(t) = &mut self.timestamps.active else {
+            return 0;
+        };
+        t.driver.poll(&self.device);
+        t.frame += 1;
+        t.calls = [0; 2];
+        t.frame
+    }
+
+    /// Number of calls begun in the current timing frame, for labeling passes.
+    pub fn timestamp_frame_calls(&self, kind: TimestampQuery) -> u64 {
+        self.timestamps
+            .active
+            .as_ref()
+            .map_or(0, |t| t.calls[kind as usize])
+    }
+
+    pub(super) fn begin_timed_render(
+        &mut self,
+        context: impl FnOnce(Option<usize>) -> TimestampContext,
+    ) -> Option<TimestampId> {
+        let t = self.timestamps.active.as_mut()?;
+        t.driver.poll(&self.device);
+        let target = self.render_target.as_ref().map(|r| r.texture().id());
+        let calls = &mut t.calls[TimestampQuery::Render as usize];
+        *calls += 1;
+        t.render.replace(TimestampId {
+            frame: t.frame,
+            call: *calls,
+            context: context(target),
+            pass: 0,
         })
     }
 
-    /// Start a readback immediately, without borrowing the renderer across await.
-    /// Overlapping callers share a result. Empty or failed reads retain the last
-    /// sample (compare [Timestamp::sequence]). Disabled tracking returns None.
+    pub(super) fn timestamp_pair(
+        &mut self,
+        kind: TimestampQuery,
+        compute_key: Option<u64>,
+    ) -> Option<Pair> {
+        let t = self.timestamps.active.as_mut()?;
+        if t.driver.failed() {
+            return None;
+        }
+        let id = if let Some(key) = compute_key {
+            let calls = &mut t.calls[kind as usize];
+            *calls += 1;
+            TimestampId {
+                frame: t.frame,
+                call: *calls,
+                context: TimestampContext::Compute(key),
+                pass: 0,
+            }
+        } else {
+            let current = t.render.as_mut()?;
+            let id = *current;
+            current.pass += 1;
+            id
+        };
+        Some(
+            t.pools[kind as usize]
+                .get_or_insert_with(|| Pool::new(&self.device))
+                .allocate(id),
+        )
+    }
+
+    /// Start a detached readback. Overlapping callers share a result. Empty
+    /// batches retain the last sample (compare sequence). Disabled tracking,
+    /// device loss or readback failure returns None.
     pub fn resolve_timestamps_async(
         &mut self,
         kind: TimestampQuery,
     ) -> impl Future<Output = Option<Timestamp>> + 'static {
         let latest = &mut self.info.timestamps[kind as usize];
-        let mut pending = None;
-        if let Some(pool) = self
-            .timestamps
-            .pools
-            .as_mut()
-            .and_then(|p| p[kind as usize].as_mut())
-        {
-            if let Some(active) = &pool.pending {
-                if active.lock().unwrap().result.is_none() {
-                    pending = Some(active.clone());
-                }
+        let pending = self.timestamps.active.as_mut().and_then(|t| {
+            if t.driver.failed() {
+                return None;
             }
-            if pending.is_none() && pool.count != 0 {
-                let state = Arc::new(Mutex::new(Completion::default()));
-                let _submission = pool.resolve(&self.device, &self.queue, latest, state.clone());
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let sender = self
-                        .timestamps
-                        .poller
-                        .get_or_insert_with(|| poll_submissions(self.device.clone()));
-                    let _ = sender.send(_submission);
-                }
-                pool.pending = Some(state.clone());
-                pending = Some(state);
+            let pool = t.pools[kind as usize].as_mut()?;
+            if let Some(active) = pool.pending.as_ref().filter(|p| !p.done()) {
+                return Some((active.clone(), t.driver.clone(), pool.read.clone()));
             }
-        }
-        let previous = latest.get();
-        poll_fn(move |cx| {
-            let Some(state) = &pending else {
-                return Poll::Ready(previous);
-            };
-            let mut completion = state.lock().unwrap();
-            if let Some(result) = completion.result {
-                return Poll::Ready(result);
+            if pool.empty() {
+                return None;
             }
-            if !completion.waiters.iter().any(|w| w.will_wake(cx.waker())) {
-                completion.waiters.push(cx.waker().clone());
-            }
-            Poll::Pending
-        })
-    }
-}
-
-// Browser WebGPU runs map callbacks itself. Native polls run off the render
-// thread and drain already submitted work when the renderer drops its sender.
-#[cfg(not(target_arch = "wasm32"))]
-fn poll_submissions(device: wgpu::Device) -> std::sync::mpsc::Sender<wgpu::SubmissionIndex> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        for index in receiver {
-            let _ = device.poll(wgpu::PollType::Wait {
-                submission_index: Some(index),
-                timeout: None,
+            let state = Arc::new(Completion::default());
+            t.driver.start(kind, &state, || {
+                pool.resolve(&self.device, &self.queue, latest, state.clone())
             });
+            pool.pending = Some(state.clone());
+            Some((state, t.driver.clone(), pool.read.clone()))
+        });
+        let previous = self
+            .track_timestamp()
+            .then(|| self.info.timestamp(kind))
+            .flatten();
+        let device = pending.as_ref().map(|_| self.device.clone());
+        async move {
+            match (pending, device) {
+                (Some((state, driver, _read)), Some(device)) => state.wait(driver, device).await,
+                _ => previous,
+            }
         }
-    });
-    sender
-}
-
-#[derive(Default)]
-struct Completion {
-    result: Option<Option<Timestamp>>,
-    waiters: Vec<Waker>,
-}
-
-// WebGPUBackend.initTimestampQuery allocates 2048 slots per kind.
-const QUERIES: u32 = 2048;
-const QUERIES_PER_PASS: u32 = 2;
-
-pub(super) struct Pair {
-    set: wgpu::QuerySet,
-    start: u32,
-}
-
-impl Pair {
-    pub(super) fn render(&self) -> wgpu::RenderPassTimestampWrites<'_> {
-        wgpu::RenderPassTimestampWrites {
-            query_set: &self.set,
-            beginning_of_pass_write_index: Some(self.start),
-            end_of_pass_write_index: Some(self.start + 1),
-        }
-    }
-
-    pub(super) fn compute(&self) -> wgpu::ComputePassTimestampWrites<'_> {
-        wgpu::ComputePassTimestampWrites {
-            query_set: &self.set,
-            beginning_of_pass_write_index: Some(self.start),
-            end_of_pass_write_index: Some(self.start + 1),
-        }
-    }
-}
-
-struct Pool {
-    set: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    read: wgpu::Buffer,
-    frame: u64,
-    count: u32,
-    skipped: u64,
-    pending: Option<Arc<Mutex<Completion>>>,
-}
-
-impl Pool {
-    fn new(device: &wgpu::Device) -> Self {
-        use wgpu::BufferUsages as Usage;
-        let buffer = |usage| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("three-rs timestamps"),
-                size: u64::from(QUERIES * wgpu::QUERY_SIZE),
-                usage,
-                mapped_at_creation: false,
-            })
-        };
-        Self {
-            set: device.create_query_set(&wgpu::QuerySetDescriptor {
-                label: Some("three-rs timestamps"),
-                ty: wgpu::QueryType::Timestamp,
-                count: QUERIES,
-            }),
-            resolve: buffer(Usage::QUERY_RESOLVE | Usage::COPY_SRC),
-            read: buffer(Usage::COPY_DST | Usage::MAP_READ),
-            frame: 0,
-            count: 0,
-            skipped: 0,
-            pending: None,
-        }
-    }
-
-    fn resolve(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        latest: &mut Latest,
-        state: Arc<Mutex<Completion>>,
-    ) -> wgpu::SubmissionIndex {
-        let frame = self.frame;
-        let skipped_passes = std::mem::take(&mut self.skipped);
-        let count = std::mem::take(&mut self.count);
-        let size = u64::from(count * wgpu::QUERY_SIZE);
-        let mut encoder = device.create_command_encoder(&Default::default());
-        encoder.resolve_query_set(&self.set, 0..count, &self.resolve, 0);
-        encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.read, 0, size);
-        let submission = queue.submit([encoder.finish()]);
-        let period = f64::from(queue.get_timestamp_period());
-        let read = self.read.clone();
-        let latest = latest.0.get_or_insert_default().clone();
-        self.read
-            .slice(..size)
-            .map_async(wgpu::MapMode::Read, move |mapped| {
-                let duration = mapped.ok().and_then(|()| {
-                    let ticks = read
-                        .slice(..size)
-                        .get_mapped_range()
-                        .ok()
-                        .and_then(|bytes| {
-                            let times: Vec<[u64; QUERIES_PER_PASS as usize]> =
-                                bytemuck::pod_collect_to_vec(&bytes);
-                            times.iter().try_fold(0u64, |total, pair| {
-                                total.checked_add(pair[1].checked_sub(pair[0])?)
-                            })
-                        });
-                    read.unmap();
-                    let nanoseconds = ticks? as f64 * period;
-                    Duration::try_from_secs_f64(nanoseconds / 1e9).ok()
-                });
-                let result = {
-                    let mut last = latest.lock().unwrap();
-                    if let Some(duration) = duration {
-                        let sequence = last.map_or(1, |sample| sample.sequence + 1);
-                        *last = Some(Timestamp {
-                            frame,
-                            sequence,
-                            duration,
-                            skipped_passes,
-                        });
-                    }
-                    *last
-                };
-                let waiters = {
-                    let mut completion = state.lock().unwrap();
-                    completion.result = Some(result);
-                    std::mem::take(&mut completion.waiters)
-                };
-                for waker in waiters {
-                    waker.wake();
-                }
-            });
-        submission
     }
 }

@@ -3,6 +3,14 @@
 
 use pollster::block_on;
 use three_rs::{
+    materials::MeshBasicNodeMaterial,
+    nodes::{
+        tsl::{compute_node, vec4},
+        ComputeFlow,
+    },
+    QuadMesh, RenderTarget,
+};
+use three_rs::{
     Renderer, RendererParameters,
     TimestampQuery::{Compute, Render},
 };
@@ -66,27 +74,30 @@ fn detached_resolves_share_a_batch_and_keep_new_passes_for_the_next() {
         block_on(app.renderer.resolve_timestamps_async(Render)),
         None
     );
+    app.renderer.begin_timestamp_frame();
     example::animate(&mut app);
+    let frame = app.renderer.begin_timestamp_frame();
     example::animate(&mut app);
-    let frame = app.renderer.node_frame().frame_id;
     let render = app.renderer.resolve_timestamps_async(Render);
     let overlap = app.renderer.resolve_timestamps_async(Render);
     let compute = app.renderer.resolve_timestamps_async(Compute);
+    app.renderer.begin_timestamp_frame();
     example::animate(&mut app);
 
     let first = block_on(render).unwrap();
     assert_eq!(first.frame, frame);
-    assert_eq!(block_on(overlap), Some(first));
+    assert_eq!(block_on(overlap), Some(first.clone()));
     for (kind, sample) in [(Render, first), (Compute, block_on(compute).unwrap())] {
+        assert_eq!(sample.frame, frame);
         assert!(sample.milliseconds() > 0.0);
         assert_eq!(sample.skipped_passes, 0);
-        assert_eq!(app.renderer.info().timestamp(kind), Some(sample));
+        assert_eq!(app.renderer.info().timestamp(kind), Some(sample.clone()));
         let next = block_on(app.renderer.resolve_timestamps_async(kind)).unwrap();
         assert_eq!(next.sequence, sample.sequence + 1);
         assert_eq!(next.frame, sample.frame + 1);
         assert_eq!(
             block_on(app.renderer.resolve_timestamps_async(kind)),
-            Some(next)
+            Some(next.clone())
         );
         app.renderer.info_mut().reset();
         assert_eq!(app.renderer.info().timestamp(kind), Some(next));
@@ -124,4 +135,81 @@ fn full_pool_counts_skips_and_recovers_after_resolve() {
     let next = block_on(pending).unwrap();
     assert_eq!(next.skipped_passes, 0);
     assert_eq!(next.sequence, full.sequence + 1);
+}
+
+#[test]
+fn screen_calls_and_nested_compute_share_one_display_tick() {
+    let mut renderer = Renderer::new(tracked()).unwrap();
+    if !renderer.track_timestamp() {
+        return;
+    }
+    let frame = renderer.begin_timestamp_frame();
+    let kernel = ComputeFlow::new(Vec::new(), 1);
+    renderer.compute(&kernel).unwrap();
+    let mut material = MeshBasicNodeMaterial::new();
+    material.fragment_node = Some(compute_node(kernel, vec4(1.0, 0.0, 0.0, 1.0)));
+    let quad = QuadMesh::new(material);
+    renderer.render_quad(&quad);
+    renderer.render_quad(&QuadMesh::new(MeshBasicNodeMaterial::new()));
+    for kind in [Render, Compute] {
+        assert_eq!(renderer.timestamp_frame_calls(kind), 2);
+        let sample = block_on(renderer.resolve_timestamps_async(kind)).unwrap();
+        assert_eq!(sample.frames().collect::<Vec<_>>(), [frame]);
+        assert_eq!(
+            sample.duration,
+            sample
+                .passes
+                .iter()
+                .map(|p| p.duration)
+                .sum::<std::time::Duration>()
+        );
+        for call in 1..=2 {
+            let pass = sample.passes.iter().find(|p| p.id.call == call).unwrap();
+            assert_eq!(sample.get_timestamp(pass.id), Some(pass.duration));
+        }
+    }
+}
+
+#[test]
+fn target_only_ticks_preserve_passes_and_total_only_the_last_tick() {
+    let mut renderer = Renderer::new(tracked()).unwrap();
+    if !renderer.track_timestamp() {
+        return;
+    }
+    renderer.set_render_target(Some(RenderTarget::new(16, 16)));
+    let quad = QuadMesh::new(MeshBasicNodeMaterial::new());
+    const TICKS: u64 = 3;
+    for _ in 0..TICKS {
+        renderer.begin_timestamp_frame();
+        renderer.render_quad(&quad);
+    }
+    let sample = block_on(renderer.resolve_timestamps_async(Render)).unwrap();
+    assert!(sample.frames().eq(1..=TICKS));
+    assert_eq!(sample.passes.len(), TICKS as usize);
+    assert_eq!(sample.duration, sample.passes.last().unwrap().duration);
+    for pass in sample.passes.iter() {
+        assert_eq!(pass.id.call, 1);
+        assert_eq!(pass.id.context, sample.passes[0].id.context);
+    }
+}
+
+#[test]
+fn resolve_without_more_frames_exits_cleanly() {
+    const CHILD: &str = "THREE_RS_TIMESTAMP_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let mut renderer = Renderer::new(tracked()).unwrap();
+        if !renderer.track_timestamp() {
+            return;
+        }
+        renderer.compute(&ComputeFlow::new(Vec::new(), 1)).unwrap();
+        let sample = block_on(renderer.resolve_timestamps_async(Compute)).unwrap();
+        assert_eq!(sample.frame, 0);
+        return;
+    }
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "resolve_without_more_frames_exits_cleanly"])
+        .env(CHILD, "1")
+        .status()
+        .unwrap();
+    assert!(status.success(), "child exited with {status}");
 }

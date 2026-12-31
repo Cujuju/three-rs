@@ -197,8 +197,9 @@ pub use objects::{
 pub use renderer::{
     depth_pass, pass, pass_texture, BuildCounts, CameraRef, CanvasTarget, ComputeCounts,
     CubeRenderTarget, DirectRenderPipeline, FramebufferRectangle, Info, MemoryCounts, PassNode,
-    ReadbackBuffer, RenderCounts, RenderPipeline, RenderTarget, Renderer, RendererParameters,
-    SceneRef, SsaaPassNode, Timestamp, TimestampQuery, BACKENDS,
+    PassTimestamp, ReadbackBuffer, RenderCounts, RenderPipeline, RenderTarget, Renderer,
+    RendererParameters, SceneRef, SsaaPassNode, Timestamp, TimestampContext, TimestampId,
+    TimestampQuery, BACKENDS,
 };
 pub use textures::{
     CubeTexture, Data3DTexture, DepthTexture, Mapping, MinFilter, Texture, TextureFilter,

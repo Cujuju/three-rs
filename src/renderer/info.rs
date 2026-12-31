@@ -17,7 +17,7 @@ pub(super) struct Latest(pub(super) Option<Arc<Mutex<Option<Timestamp>>>>);
 
 impl Latest {
     pub(super) fn get(&self) -> Option<Timestamp> {
-        *self.0.as_ref()?.lock().unwrap()
+        self.0.as_ref()?.lock().unwrap().clone()
     }
 }
 

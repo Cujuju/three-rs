@@ -33,7 +33,7 @@ mod ssaa_pass;
 #[cfg(not(target_arch = "wasm32"))]
 mod subgroups;
 mod timestamp;
-pub use timestamp::{Timestamp, TimestampQuery};
+pub use timestamp::{PassTimestamp, Timestamp, TimestampContext, TimestampId, TimestampQuery};
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -2712,6 +2712,7 @@ impl Renderer {
             depth,
             stencil,
         };
+        let timing = self.begin_timed_render(TimestampContext::Clear);
         self.draw(&[], UniformContext::default(), &pass_target, clear, None);
 
         if use_frame_buffer_target {
@@ -2722,6 +2723,7 @@ impl Renderer {
                 None,
             );
         }
+        self.timestamps.restore(timing);
     }
 
     /// `renderer.clearDepth()` — `clear( false, true )`. The call a second view
@@ -2764,6 +2766,8 @@ impl Renderer {
 
         // Before anything of this frame is looked up: return what the last
         // frame's scene no longer uses. See `sweep_caches`.
+        let timing = self
+            .begin_timed_render(|target| TimestampContext::Scene(scene.node.borrow().id, target));
         let render = self.begin_frame();
         // `renderContext.fullscreenPass = scene.isQuadMesh === true`: a scene
         // render nested in a quad's draw is not a fullscreen pass.
@@ -2785,6 +2789,7 @@ impl Renderer {
             );
         });
         self.end_frame(render);
+        self.timestamps.restore(timing);
     }
 
     /// `renderer.compileAsync( scene, camera )` (and its `compile` alias in
@@ -4611,8 +4616,11 @@ impl Renderer {
         // one that reads its material, so the frame clock has to count it —
         // see [`Renderer::node_frame`].
         let render = self.begin_frame();
+        let timing = self
+            .begin_timed_render(|target| TimestampContext::Quad(quad.material.id.get(), target));
         self.render_quad_mesh(quad);
         self.end_frame(render);
+        self.timestamps.restore(timing);
     }
 
     /// The body of [`render_quad`](Self::render_quad).
@@ -5572,7 +5580,7 @@ impl Renderer {
             }));
         }
 
-        let timing = self.timestamp_pair(TimestampQuery::Render);
+        let timing = self.timestamp_pair(TimestampQuery::Render, None);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("three-rs pass"),
             color_attachments: &color_attachments,
@@ -6024,7 +6032,7 @@ impl Renderer {
                 label: Some("three-rs compute"),
             });
         {
-            let timing = self.timestamp_pair(TimestampQuery::Compute);
+            let timing = self.timestamp_pair(TimestampQuery::Compute, Some(key));
             let gpu = &self.compute_pipelines[&program.cache_key].gpu;
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("three-rs compute pass"),

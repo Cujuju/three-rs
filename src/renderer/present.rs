@@ -66,6 +66,8 @@ impl Renderer {
     }
 
     /// Copies the finished canvas texture into `target`.
+    /// This viewer-only surface copy follows canvas rendering and is excluded
+    /// from render timestamps, matching three.js canvas timing.
     ///
     /// The output pass already encoded the canvas in the output colour space,
     /// so its values must be written through verbatim: pass a view whose format
