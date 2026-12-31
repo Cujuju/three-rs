@@ -171,14 +171,18 @@ not held is freed.
   call `add_update_range(start, count)` in unpadded components, then
   `set_needs_update()`. Each renderer uploads on next use, following
   [r187 Attributes.update](https://github.com/mrdoob/three.js/blob/5f610f5/src/renderers/common/Attributes.js#L150).
-  Uploads respect the actual allocation size. A renderer missing multiple
-  revisions refreshes the whole array. Compute writes stay on that renderer
+  Uploads respect the actual allocation size. Multiple version bumps before
+  upload share one range batch. A renderer that missed an earlier consumed
+  batch refreshes the whole array. The first upload fixes the allocation’s
+  packed or widened layout until disposal. Compute writes stay on that renderer
   until overwritten. Dynamic geometry attributes still upload each frame.
   Storage survives cache aging. Unlike a geometry, a simulation allocation
   can outlive every draw. The port exposes
   `Renderer::dispose_storage_buffer(&StorageArray) -> bool` to release that
   renderer's allocation for all views, returning whether it existed. The
   next use restores current CPU data or the original fill for a fixed array.
+  Unlike r187, `IndirectStorageBufferAttribute` still uploads its CPU
+  contents only when the renderer creates the allocation.
 - **`Scene` and the cameras own a `node` field** and are not `ObjectRef`s
   themselves. `Scene` adds `background`, `fog_node` and `override_material`;
   a camera adds its projection state. Both forward `add()`, `children()` and

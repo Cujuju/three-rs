@@ -1591,7 +1591,14 @@ struct StorageUpdates {
     version: Cell<u32>,
     pending: RefCell<Vec<UpdateRange>>,
     // Retain the last consumed ranges for another renderer at the same version.
-    uploaded: RefCell<Option<(u32, Vec<UpdateRange>)>>,
+    uploaded: RefCell<StorageRangeBatch>,
+}
+
+#[derive(Debug, Default)]
+struct StorageRangeBatch {
+    start_version: u32,
+    end_version: u32,
+    ranges: Vec<UpdateRange>,
 }
 
 impl PartialEq for StorageBufferAttribute {
@@ -1691,11 +1698,12 @@ impl StorageBufferAttribute {
 
     pub(crate) fn consume_ranges(&self) {
         let mut uploaded = self.updates.uploaded.borrow_mut();
-        if uploaded
-            .as_ref()
-            .is_none_or(|(version, _)| *version != self.version())
-        {
-            *uploaded = Some((self.version(), self.updates.pending.take()));
+        if uploaded.end_version != self.version() {
+            uploaded.start_version = uploaded.end_version;
+            uploaded.end_version = self.version();
+            uploaded.ranges = self.updates.pending.take();
+        } else if self.version() == 0 {
+            self.clear_update_ranges();
         }
     }
 
@@ -1706,9 +1714,9 @@ impl StorageBufferAttribute {
         }
         self.consume_ranges();
         let uploaded = self.updates.uploaded.borrow();
-        // A renderer that skipped revisions cannot reconstruct earlier dirty ranges.
-        let ranges = if previous.checked_add(1) == Some(self.version()) {
-            uploaded.as_ref().unwrap().1.as_slice()
+        // A renderer that missed a consumed batch cannot reconstruct its ranges.
+        let ranges = if previous >= uploaded.start_version {
+            uploaded.ranges.as_slice()
         } else {
             &[]
         };

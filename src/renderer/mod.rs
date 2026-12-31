@@ -272,6 +272,7 @@ struct IndexGpu {
 }
 
 struct StorageAllocation {
+    normalized: bool,
     buffer: Serial<gpu::Buffer>,
     cpu_version: u32,
 }
@@ -6201,7 +6202,8 @@ impl Renderer {
     pub fn dispose_storage_buffer(&mut self, array: &StorageArray) -> bool {
         if let Some(allocation) = self.storage_buffers.remove(&array.id().get()) {
             let retired = HashSet::from([allocation.buffer.serial]);
-            self.bind_group_cache.retain(|key, _| !key.binds_any(&retired));
+            self.bind_group_cache
+                .retain(|key, _| !key.binds_any(&retired));
             true
         } else {
             false
@@ -7348,6 +7350,7 @@ impl Renderer {
         self.storage_buffers.insert(
             id,
             StorageAllocation {
+                normalized: false,
                 buffer: buffer.clone(),
                 cpu_version: 0,
             },
@@ -7369,7 +7372,7 @@ impl Renderer {
             if allocation.cpu_version == version && !dynamic {
                 return allocation.buffer.clone();
             }
-            let plan = attribute.upload_plan(normalized, allocation.cpu_version);
+            let plan = attribute.upload_plan(allocation.normalized, allocation.cpu_version);
             if self.write_upload_plan_clamped(&allocation.buffer.gpu, plan) {
                 self.info.build.buffers_written += 1;
             }
@@ -7377,7 +7380,9 @@ impl Renderer {
         } else {
             let init = attribute.init_words(normalized);
             attribute.consume_ranges();
-            self.storage_buffer(id, (init.len() * 4) as u64, Some(&init))
+            let buffer = self.storage_buffer(id, (init.len() * 4) as u64, Some(&init));
+            self.storage_buffers.get_mut(&id).unwrap().normalized = normalized;
+            buffer
         };
         self.storage_buffers.get_mut(&id).unwrap().cpu_version = version;
         buffer

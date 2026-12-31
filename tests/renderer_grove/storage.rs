@@ -26,8 +26,11 @@ fn cpu_ranges_reach_each_renderer_and_preserve_compute_writes() {
         renderer.compute(&tail).unwrap();
     }
     // A CPU write after compute must leave the computed tail intact.
-    attribute.array_mut()[..3].copy_from_slice(&[7.0, 8.0, 9.0]);
-    attribute.add_update_range(0, 3);
+    attribute.array_mut()[0] = 7.0;
+    attribute.add_update_range(0, 1);
+    attribute.set_needs_update();
+    attribute.array_mut()[1..3].copy_from_slice(&[8.0, 9.0]);
+    attribute.add_update_range(1, 2);
     attribute.set_needs_update();
     let head = increment(0);
     for renderer in [&mut first, &mut second] {
@@ -139,4 +142,31 @@ fn storage_uploads_stop_at_the_resident_allocation_size() {
         renderer.read_storage_buffer(&oversized).unwrap(),
         *attribute.array()
     );
+}
+
+#[test]
+fn readback_preserves_the_packed_layout_of_a_normalized_storage_view() {
+    let _guard = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut renderer, mut app) = setup();
+    let mut geometry = plane_geometry(2.0, 2.0, 1, 1);
+    let vertices = geometry.position().unwrap().count();
+    let colors = StorageBufferAttribute::new(
+        TypedArray::U8([255, 0, 0, 255].repeat(vertices)),
+        4,
+        ArrayKind::U8,
+    );
+    let mut view: three_rs::core::BufferAttribute = colors.clone().into();
+    view.normalized = true;
+    geometry.set_attribute("color", view);
+    let mut material = MeshBasicNodeMaterial::new();
+    material.vertex_colors = true;
+    let quad = Mesh::new(Rc::new(geometry), material);
+    quad.borrow_mut().position.z = 1.0;
+    app.scene.add(&quad);
+    assert_eq!(draw(&mut renderer, &mut app).rgb(0.0, 0.0), [255, 0, 0]);
+    let green = [0, 255, 0, 255].repeat(vertices);
+    *colors.data_mut() = TypedArray::U8(green.clone());
+    colors.set_needs_update();
+    assert_eq!(renderer.read_buffer(&colors, 0, None).unwrap(), green);
+    assert_eq!(draw(&mut renderer, &mut app).rgb(0.0, 0.0), [0, 255, 0]);
 }

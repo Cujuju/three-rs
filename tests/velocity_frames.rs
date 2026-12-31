@@ -129,6 +129,7 @@ fn velocity_follows_the_motion() {
     let renderer = an_instance_that_moves(renderer);
     let renderer = a_batch_that_moves(renderer);
     let renderer = partial_instance_upload(renderer);
+    let renderer = instances_placed_by_storage(renderer);
     let renderer = instances_placed_by_a_node(renderer);
     a_projection_override_hides_the_jitter(renderer);
 }
@@ -374,4 +375,38 @@ fn a_projection_override_hides_the_jitter(renderer: Renderer) {
     // projection is the override, this frame's the jittered one.
     rig.renderer.set_velocity_projection_matrix(None);
     assert_ne!(rig.frame(), [0.0, 0.0], "the jitter, seen");
+}
+
+fn instances_placed_by_storage(renderer: Renderer) -> Renderer {
+    use three_rs::core::{ArrayKind, StorageBufferAttribute, TypedArray};
+    let identity = Matrix4::identity().elements.map(|e| e as f32);
+    let matrices = StorageBufferAttribute::new_instanced(
+        TypedArray::F32(identity.to_vec()),
+        identity.len(),
+        ArrayKind::F32,
+    );
+    let mut material = MeshBasicNodeMaterial::new();
+    material.position_node = Some(block(
+        vec![instance(matrices.clone(), None)],
+        position_local(),
+    ));
+    let mesh = Mesh::new(plane(), material);
+    mesh.borrow_mut().mesh_mut().unwrap().count = Some(1);
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    assert_near(rig.frame(), [0.0, 0.0], "storage first frame");
+    // The draw still declares one instance after the CPU backing grows.
+    matrices.array_mut().extend_from_slice(&identity);
+    for (x, direction) in [(1.0, 1.0), (0.0, -1.0)] {
+        matrices.array_mut()[12] = x;
+        matrices.set_needs_update();
+        assert_near(
+            rig.frame(),
+            [direction * ONE_UNIT_NDC, 0.0],
+            "storage motion",
+        );
+        assert_near(rig.frame(), [0.0, 0.0], "storage at rest");
+    }
+    rig.renderer
 }
