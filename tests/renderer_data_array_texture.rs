@@ -173,4 +173,19 @@ fn data_array_texture_uploads_only_flagged_layers() {
     let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
     assert_eq!(strip_rgb(&pixels, 0), [255, 0, 0]);
     assert_eq!(strip_rgb(&pixels, 2), [0, 255, 0]);
+
+    // A second renderer misses one consumed layer and sees a different queued layer.
+    let mut lagging = Renderer::new(RendererParameters::default()).unwrap();
+    lagging.set_size(CANVAS_W as f64, CANVAS_H as f64);
+    lagging.render(&scene, &mut camera);
+    tex.with_f32_mut(|data| set_layer_sample(data, 0, BLUE));
+    tex.add_layer_update(0);
+    renderer.render(&scene, &mut camera);
+    assert!(tex.layer_updates().is_empty());
+    tex.with_f32_mut(|data| set_layer_sample(data, 2, RED));
+    tex.add_layer_update(2);
+    lagging.render(&scene, &mut camera);
+    let (_, _, pixels) = lagging.read_canvas_pixels().unwrap();
+    assert_eq!(strip_rgb(&pixels, 0), [0, 0, 255]);
+    assert_eq!(strip_rgb(&pixels, 2), [255, 0, 0]);
 }

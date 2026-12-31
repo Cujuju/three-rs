@@ -255,9 +255,9 @@ fn independent_instances() {
         assert_eq!(draw(renderer, &scene), pixel);
         handles.push(storage.with_gpu(Clone::clone));
     }
-    println!(
-        "independent wgpu handles compare equal: {}",
-        handles[0] == handles[1]
+    assert_eq!(
+        handles[0], handles[1],
+        "expected matching instance-local ids"
     );
     drop(handles);
     for (renderer, width, pixel) in [(&mut first, 1, RED), (&mut second, 2, GREEN)] {
