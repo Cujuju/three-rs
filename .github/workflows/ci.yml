@@ -1,7 +1,8 @@
 # fmt, clippy, build and the tests on every push to main and every PR. The
-# tests that create a `Renderer` run on lavapipe (software Vulkan); the e2e
-# grader (tests/e2e) needs real hardware and stays a manual pre-merge gate
-# (see CONTRIBUTING.md), as there is no self-hosted GPU runner yet.
+# tests that create a `Renderer` run on lavapipe (software Vulkan), and so does
+# the e2e grader (tests/e2e), less the pages lavapipe is known to miss. A run on
+# real hardware stays a manual pre-merge gate (see CONTRIBUTING.md), as there is
+# no self-hosted GPU runner yet.
 name: ci
 
 on:
@@ -183,8 +184,8 @@ jobs:
         run: tools/ci_tests.sh no-gpu
 
   # The integration tests that need a Vulkan adapter (`tests/gpu_only`), on
-  # lavapipe, Mesa's software Vulkan driver. It is a correctness gate, not the
-  # pixel ladder: the e2e grader stays on real hardware (#18).
+  # lavapipe, Mesa's software Vulkan driver. It is a correctness gate; the
+  # pixel ladder is the `lavapipe-ladder` job.
   lavapipe:
     runs-on: ubuntu-latest
     steps:
@@ -203,6 +204,63 @@ jobs:
           git -C "$THREE_JS_DIR" checkout -q FETCH_HEAD
       - name: Integration tests (lavapipe)
         run: tools/ci_tests.sh gpu
+
+  # The e2e ladder on lavapipe, graded by three's own comparator at its
+  # unmodified limit (#18). `pages` runs every test but one in a process of its
+  # own; `steady` is that one, which draws every page three times and takes as
+  # long as the rest together. tests/lavapipe_ladder.skip lists the pages that
+  # miss on lavapipe. Those verdicts hold for one Mesa, so the runner image and
+  # the package version are both fixed here; move them together and measure the
+  # ladder again.
+  lavapipe-ladder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [pages, steady]
+    env:
+      # Without this the debug test binaries are tens of gigabytes.
+      CARGO_PROFILE_DEV_DEBUG: 0
+      MESA_VERSION: 25.2.8-0ubuntu0.24.04.5
+      # The day of Ubuntu's archive that has it, so it stays installable.
+      UBUNTU_SNAPSHOT: 20261231T000000Z
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install lavapipe at MESA_VERSION
+        run: |
+          list="$RUNNER_TEMP/snapshot.list"
+          for suite in noble noble-updates; do
+            echo "deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://snapshot.ubuntu.com/ubuntu/$UBUNTU_SNAPSHOT $suite main"
+          done > "$list"
+          apt=(sudo apt-get -q -o "Dir::Etc::sourcelist=$list" -o Dir::Etc::sourceparts=- -o Acquire::Retries=5)
+          "${apt[@]}" update
+          "${apt[@]}" install -y --no-install-recommends --allow-downgrades "mesa-vulkan-drivers=$MESA_VERSION"
+      - name: Checkout three.js at THREE_JS_REV
+        run: |
+          git init -q "$THREE_JS_DIR"
+          git -C "$THREE_JS_DIR" fetch -q --depth 1 https://github.com/mrdoob/three.js "$THREE_JS_REV"
+          git -C "$THREE_JS_DIR" checkout -q FETCH_HEAD
+      # What three's test/e2e/image.js, the comparator, imports.
+      - name: npm ci (three.js)
+        working-directory: vendor/three.js
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: 1
+        run: npm ci --no-audit --no-fund
+      - run: node tools/lavapipe_ladder.mjs ${{ matrix.part }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lavapipe-ladder-${{ matrix.part }}
+          path: |
+            target/lavapipe-ladder/
+            target/e2e/
+          if-no-files-found: ignore
 
   # RustSec advisories, dependency licences and sources; the rules are in
   # deny.toml (#28).
