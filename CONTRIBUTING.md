@@ -66,8 +66,10 @@ Run what applies. CI (`.github/workflows/ci.yml`) now enforces `cargo fmt
 --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, the
 build and the tests on every push to `main` and every PR, the ones in
 `tests/gpu_only` on lavapipe (software Vulkan), so these are no longer just
-courtesy checks; the e2e grader remains the manual pre-merge gate described
-below. Use a physical GPU and report which backend you ran.
+courtesy checks. It also runs the e2e grader on lavapipe
+(`docs/grader.md`, *On lavapipe*), which does not replace the manual
+pre-merge run on a real GPU described below. Use a physical GPU and report
+which backend you ran.
 
 - `cargo fmt` on your new code. Do not reformat lines you did not otherwise
   change; it buries the diff.

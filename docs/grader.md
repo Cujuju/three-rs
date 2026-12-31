@@ -37,6 +37,32 @@ fails its own screenshot on this hardware, such as `webgpu_camera` (0.9% of
 pixels on point and line coverage), are not graded: no port could pass them
 honestly.
 
+## On lavapipe
+
+CI's `lavapipe-ladder` job runs the ladder on every PR on lavapipe, Mesa's
+software Vulkan driver, with the same comparator and limit. To run it locally:
+
+```sh
+node tools/lavapipe_ladder.mjs pages                # every page
+node tools/lavapipe_ladder.mjs pages webgpu_camera  # one page
+node tools/lavapipe_ladder.mjs steady               # a steady frame builds nothing
+```
+
+- `tests/lavapipe_ladder.skip` lists the pages that pass on the Iris Xe and
+  miss on lavapipe. They still run, and the gate fails if one passes, so the
+  list cannot go stale. Add a page only after checking that it passes on a
+  real GPU.
+- The `#[ignore]`d pages run too, and their pixel counts are reported without
+  failing the gate. `docs/parity.md` says why each is ignored.
+- The steady-frame time ceiling does not apply on a software adapter. The
+  `steady` part, which counts what a frame rebuilds, does.
+- The verdicts hold for one Mesa. CI fixes its version (`MESA_VERSION` in
+  `.github/workflows/ci.yml`); after moving it, measure the ladder again and
+  update the list.
+
+A pass here does not replace the run on a real GPU that `CONTRIBUTING.md`
+asks for.
+
 ## What keeps a pass honest
 
 The rules are in `CONTRIBUTING.md` under *Things the grader assumes*: the
