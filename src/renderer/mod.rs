@@ -1245,7 +1245,8 @@ impl Texture2DEntry {
     fn keep_upload(&mut self, texture: &Texture, version: u32) -> wgpu::Texture {
         self.version = version;
         // The unready source cannot recreate the last good frame.
-        texture.set_gpu(self.upload.gpu.as_ref().clone());
+        texture.borrow_mut_inner().gpu =
+            crate::textures::GpuTexture::Pinned(self.upload.gpu.clone());
         let mut inner = texture.borrow_mut_inner();
         inner.width = self.upload.key.width;
         inner.height = self.upload.key.height;
@@ -8666,7 +8667,10 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
 
         // The copy can make the CPU image stale. Keep its result alive.
-        dst_texture.set_gpu(destination.clone());
+        if let Some(entry) = self.textures_2d.get(&dst_texture.id()) {
+            dst_texture.borrow_mut_inner().gpu =
+                crate::textures::GpuTexture::Pinned(entry.upload.gpu.clone());
+        }
 
         // `generate_mipmaps` checks the uploaded GPU texture's mip count and
         // `RENDER_ATTACHMENT` usage, so manual mipmaps and 1-mip uploads are

@@ -142,6 +142,46 @@ fn storage_rebind() {
     assert_eq!(texture.with_gpu(Clone::clone), original);
 }
 
+fn independent_instances() {
+    let independent = || {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: three_rs::renderer::BACKENDS,
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let mut renderer =
+            Renderer::with_instance(RendererParameters::default(), instance).unwrap();
+        renderer.set_size(16.0, 16.0);
+        renderer
+    };
+    let mut first = independent();
+    let mut second = independent();
+    let storage = Texture::storage(1, 1);
+    let scene = Scene::new();
+    let mut material = MeshBasicNodeMaterial::new();
+    material.map = Some(storage.clone());
+    quad(&scene, material, 0.0);
+
+    // Allocate in identical order. A draw alone only checks the renderer's local cache.
+    for (renderer, pixel) in [(&mut first, RED), (&mut second, GREEN)] {
+        let source = Texture::new(1, 1, Some(pixel.to_vec()));
+        renderer.copy_texture_to_texture(&source, &storage, None, None);
+        assert_eq!(draw(renderer, &scene), pixel);
+    }
+    for (renderer, pixel) in [(&mut first, RED), (&mut second, GREEN)] {
+        assert_eq!(draw(renderer, &scene), pixel);
+        let sampled = Scene::new();
+        let mut material = MeshBasicNodeMaterial::new();
+        material.map = Some(Texture::external(
+            storage.with_gpu(Clone::clone),
+            ColorSpace::NoColorSpace,
+        ));
+        quad(&sampled, material, 0.0);
+        assert_eq!(draw(renderer, &sampled), pixel);
+    }
+    drop((first, second));
+    storage.with_gpu(|gpu| assert_eq!(gpu.width(), 1));
+}
+
 fn owned_pixels() {
     let mut renderer = renderer();
     let target = RenderTarget::new(8, 8);
@@ -175,5 +215,6 @@ fn main() {
     assert!(failed.is_empty(), "failed child processes: {failed:?}");
     sharing();
     storage_rebind();
+    independent_instances();
     owned_pixels();
 }

@@ -1072,8 +1072,9 @@ impl Texture {
     pub(crate) fn rebind_upload(&self, gpu: &Rc<wgpu::Texture>) {
         let current = match &self.0.borrow().gpu {
             GpuTexture::Cached(weak) => weak.as_ptr() == Rc::as_ptr(gpu),
-            GpuTexture::Owned(owned) => owned == gpu.as_ref(),
-            GpuTexture::Empty => false,
+            // Native wgpu ids are local to an instance.
+            GpuTexture::Pinned(owned) => Rc::ptr_eq(owned, gpu),
+            GpuTexture::Empty | GpuTexture::Owned(_) => false,
         };
         if !current {
             self.bind_upload(gpu);
@@ -1085,7 +1086,7 @@ impl Texture {
         inner.gpu = if !inner.is_storage && (inner.data.is_some() || !inner.mipmaps.is_empty()) {
             GpuTexture::Cached(Rc::downgrade(gpu))
         } else {
-            GpuTexture::Owned(gpu.as_ref().clone())
+            GpuTexture::Pinned(gpu.clone())
         };
     }
 

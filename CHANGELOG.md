@@ -518,6 +518,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
+- Rebind GPU-only texture handles across independent wgpu instances (#194).
+
 - **Windows shutdown** (#192). Renderer-owned sampled 2D uploads and viewport
   copies no longer keep the GPU device alive through thread-local cleanup.
   Call `Texture::with_gpu` while the renderer that uploaded the image is live.
