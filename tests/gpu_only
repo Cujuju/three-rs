@@ -11,6 +11,7 @@
 three-rs/addons_webgpu_texture_utils
 three-rs/chart_scenes
 three-rs/landscapes
+three-rs/terrain
 three-rs/lut_3d_frames
 three-rs/nodes_frame
 three-rs/node_events
