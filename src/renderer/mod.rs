@@ -5480,7 +5480,7 @@ impl Renderer {
             &draws[..first_copy],
             target,
             clear,
-            query_set.as_ref(),
+            query_set.as_deref(),
         );
         if let (Some(key), Some(set)) = (occlusion_context, &query_set) {
             self.occlusion

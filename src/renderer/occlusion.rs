@@ -64,7 +64,7 @@ pub(super) struct OcclusionContext {
     /// fresh set every `beginRender()` and destroys the last one; by then
     /// the last one has been resolved and submitted, so reusing it while
     /// the count fits is the same thing without the churn.
-    query_set: Option<(wgpu::QuerySet, u32)>,
+    query_set: Option<(gpu::QuerySet, u32)>,
     /// `occlusionQueryBuffer` — the last `finishRender()`'s copy, not yet
     /// mapped.
     buffer: Option<Readback>,
@@ -167,7 +167,7 @@ impl Occlusion {
         device: &wgpu::Device,
         key: ContextKey,
         count: u32,
-    ) -> Option<wgpu::QuerySet> {
+    ) -> Option<gpu::QuerySet> {
         let context = self.contexts.entry(key).or_default();
         if count == 0 {
             context.query_set = None;
@@ -176,7 +176,7 @@ impl Occlusion {
         match &context.query_set {
             Some((set, capacity)) if *capacity >= count => Some(set.clone()),
             _ => {
-                let set = device.create_query_set(&wgpu::QuerySetDescriptor {
+                let set = device.allocate_query_set(&wgpu::QuerySetDescriptor {
                     label: Some("occlusionQuerySet"),
                     ty: wgpu::QueryType::Occlusion,
                     count,

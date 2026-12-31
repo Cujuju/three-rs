@@ -250,6 +250,11 @@ textures.
   applies the transfer on sample and a mismatch is a wrong-looking frame rather
   than an error.
 
+- **Browser texture lifetime** (#216). Calling `.destroy()` on a renderer-owned
+  `wgpu::Texture` obtained through `Texture::with_gpu` has no effect in the
+  browser. The final wgpu owner releases the allocation after submission.
+  Retain a wgpu clone through submission when using a raw JavaScript handle.
+
 - **`BufferAttribute::external` / `external_instanced` and
   `InterleavedBuffer::external` / `external_instanced`** (#3) — the vertex
   buffer twin of `Texture::external`, covering three.js apps that write through

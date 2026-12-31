@@ -41,7 +41,8 @@ try {
         const live = new Set();
         let created = 0;
         const failures = [];
-        for (const [method, proto] of [['createTexture', GPUTexture.prototype], ['createBuffer', GPUBuffer.prototype]]) {
+        for (const [method, proto] of [['createTexture', GPUTexture.prototype], ['createBuffer', GPUBuffer.prototype],
+            ['createQuerySet', GPUQuerySet.prototype]]) {
             const create = GPUDevice.prototype[method];
             GPUDevice.prototype[method] = function(...args) {
                 const object = create.apply(this, args);
@@ -67,6 +68,16 @@ try {
                 const canvas = [...live].filter(item => item.label === 'three-rs canvas');
                 if (canvas.length !== 1 || live.has(previous)) failures.push('Canvas survived resize');
                 previous = canvas[0];
+            } else if (phase === 'nested') {
+                if ([...live].some(item => item.label === 'three-rs render target' && item.width === 7)) {
+                    failures.push('Old sampled target survived view eviction');
+                }
+                if (labels.filter(label => label === 'three-rs canvas').length !== 2 ||
+                    !live.has(previous)) failures.push('Lost a live renderer');
+            } else if (phase === 'frame-after-peer') {
+                if (!live.has(previous) || labels.filter(label => label === 'three-rs canvas').length !== 1) {
+                    failures.push('Peer disposal affected the surviving renderer');
+                }
             } else if (phase === 'held') {
                 if (live.size !== 4 || !labels.includes('held_readback') ||
                     ![...live].some(item => item instanceof GPUTexture && item.width === 8)) {
