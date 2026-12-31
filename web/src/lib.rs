@@ -1,6 +1,6 @@
-//! Embedded WebGPU views. Create one [Host] per page, then [Host::attach]
+//! Embedded WebGPU views. Create one `Host` per page, then `Host::attach`
 //! a renderer from that host to each independently CSS-sized canvas.
-//! [View] owns startup and teardown. See the embedded_views browser probe.
+//! `View` owns startup and teardown. See the embedded_views browser probe.
 #![cfg(target_arch = "wasm32")]
 
 mod canvas;
