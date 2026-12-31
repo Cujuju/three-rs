@@ -300,6 +300,7 @@ impl BatchedMesh {
         BatchEntry {
             indirect: self.indirect_texture.clone(),
             matrices: self.matrices_texture.clone(),
+            previous_matrices: None,
             colors: self.colors_texture.clone(),
         }
     }

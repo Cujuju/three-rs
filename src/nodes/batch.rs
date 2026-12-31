@@ -20,6 +20,8 @@ pub struct BatchEntry {
     pub indirect: DataTexture,
     /// `_matricesTexture` — `rgba32float`, four texels per instance matrix.
     pub matrices: DataTexture,
+    /// Last velocity draw's matrices, indexed by the current indirect id.
+    pub previous_matrices: Option<DataTexture>,
     /// `_colorsTexture` — `null` until the first `setColorAt()`.
     pub colors: Option<DataTexture>,
 }
@@ -28,6 +30,10 @@ impl std::hash::Hash for BatchEntry {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.indirect.id().hash(state);
         self.matrices.id().hash(state);
+        self.previous_matrices
+            .as_ref()
+            .map(DataTexture::id)
+            .hash(state);
         self.colors.as_ref().map(|t| t.id()).hash(state);
     }
 }
@@ -114,23 +120,20 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
         statements.push(batch_color().assign(color));
     }
 
-    let matrix = join(
-        Type::Mat4,
-        vec![
-            texture_load_texel(&entry.matrices, ivec2(mx.clone(), my.clone()), Type::Vec4),
-            texture_load_texel(
-                &entry.matrices,
-                ivec2(mx.add(int(1)), my.clone()),
-                Type::Vec4,
-            ),
-            texture_load_texel(
-                &entry.matrices,
-                ivec2(mx.add(int(2)), my.clone()),
-                Type::Vec4,
-            ),
-            texture_load_texel(&entry.matrices, ivec2(mx.add(int(3)), my), Type::Vec4),
-        ],
-    );
+    // Both textures have the same dimensions and use the current draw's indirect id.
+    let load_matrix = |texture: &DataTexture| {
+        let column = |x| texture_load_texel(texture, ivec2(x, my.clone()), Type::Vec4);
+        join(
+            Type::Mat4,
+            vec![
+                column(mx.clone()),
+                column(mx.add(int(1))),
+                column(mx.add(int(2))),
+                column(mx.add(int(3))),
+            ],
+        )
+    };
+    let matrix = load_matrix(&entry.matrices);
 
     // `mat3( batchingMatrix )`. WGSL has no `mat3x3<f32>( m4 )` conversion, so
     // the three columns are spelled out — the same shape `InstanceNode` uses.
@@ -150,6 +153,22 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
                 .xyz(),
         ),
     );
+
+    if let Some(previous) = &entry.previous_matrices {
+        let matrix = load_matrix(previous);
+        statements.push(
+            position_previous().assign(
+                matrix
+                    .mul(vec4_join(vec![position_previous(), float(1.0)]))
+                    .xyz(),
+            ),
+        );
+        let previous = previous.clone();
+        let current = entry.matrices.clone();
+        statements.push(on_after_object_update(move |_| {
+            current.with_f32(|src| previous.with_f32_mut(|dst| dst.copy_from_slice(src)));
+        }));
+    }
 
     // `normalLocal.div( vec3( bm[0].dot(bm[0]), … ) )` then `bm.mul( … )` —
     // the inverse-transpose of a uniformly-scaled rotation done by hand.

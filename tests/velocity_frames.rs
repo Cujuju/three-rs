@@ -22,7 +22,9 @@ use three_rs::math::Matrix4;
 use three_rs::nodes::mrt;
 use three_rs::nodes::tsl::{block, instance, output_property, position_local, texture_uv, uv};
 use three_rs::nodes::velocity::velocity;
-use three_rs::objects::{Bone, InstancedBufferAttribute, InstancedMesh, Skeleton, SkinnedMesh};
+use three_rs::objects::{
+    BatchedMesh, Bone, InstancedBufferAttribute, InstancedMesh, Skeleton, SkinnedMesh,
+};
 use three_rs::renderer::{RenderTarget, RenderTargetOptions};
 use three_rs::textures::TextureType;
 use three_rs::{Mesh, PerspectiveCamera, QuadMesh, Renderer, RendererParameters, Scene, Vector3};
@@ -125,6 +127,7 @@ fn velocity_follows_the_motion() {
     let renderer = an_object_that_moves(Rig::new(renderer, Scene::new()));
     let renderer = a_skinned_mesh_whose_bone_moves(renderer);
     let renderer = an_instance_that_moves(renderer);
+    let renderer = a_batch_that_moves(renderer);
     let renderer = partial_instance_upload(renderer);
     let renderer = instances_placed_by_a_node(renderer);
     a_projection_override_hides_the_jitter(renderer);
@@ -184,6 +187,38 @@ fn a_skinned_mesh_whose_bone_moves(renderer: Renderer) -> Renderer {
     );
 
     assert_near(rig.frame(), [0.0, 0.0], "the bone at rest");
+    rig.renderer
+}
+
+fn a_batch_that_moves(renderer: Renderer) -> Renderer {
+    let mesh = BatchedMesh::new(1, 4, 6, MeshBasicNodeMaterial::new());
+    let instance = {
+        let mut object = mesh.borrow_mut();
+        let batch = object.payload.batched_mesh_mut().unwrap();
+        let geometry = batch.add_geometry(&plane());
+        batch.add_instance(geometry)
+    };
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    let move_to = |x| {
+        let mut matrix = Matrix4::identity();
+        matrix.make_translation(x, 0.0, 0.0);
+        mesh.borrow_mut()
+            .payload
+            .batched_mesh_mut()
+            .unwrap()
+            .set_matrix_at(instance, &matrix);
+    };
+    move_to(1.0);
+    assert_near(
+        rig.frame(),
+        [0.0, 0.0],
+        "batch seeded at its initial position",
+    );
+    move_to(2.0);
+    assert_near(rig.frame(), [ONE_UNIT_NDC, 0.0], "batch moved");
+    assert_near(rig.frame(), [0.0, 0.0], "batch at rest");
     rig.renderer
 }
 
