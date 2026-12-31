@@ -74,6 +74,15 @@ pub struct Host(Rc<Gpu>);
 impl Host {
     /// Loss is terminal. Create a new host to recover.
     pub async fn new(on_loss: impl FnOnce(Error) + 'static) -> Result<Self, Error> {
+        Self::with_parameters(RendererParameters::default(), on_loss).await
+    }
+
+    /// Set `track_timestamp` here and on each renderer that needs GPU timings.
+    /// The shared device cannot gain features later.
+    pub async fn with_parameters(
+        parameters: RendererParameters,
+        on_loss: impl FnOnce(Error) + 'static,
+    ) -> Result<Self, Error> {
         let gpu = js_sys::Reflect::get(&window()?.navigator(), &"gpu".into())?;
         if gpu.is_null() || gpu.is_undefined() {
             return Err(Error::NoAdapter("navigator.gpu is undefined".into()));
@@ -83,10 +92,13 @@ impl Host {
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
         let adapter = instance
-            .request_adapter(&Default::default())
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: parameters.power_preference,
+                ..Default::default()
+            })
             .await
             .map_err(|e| Error::NoAdapter(e.to_string()))?;
-        let (device, queue) = Renderer::request_device(&adapter)
+        let (device, queue) = Renderer::request_device(&adapter, parameters)
             .await
             .map_err(|e| Error::Browser(e.to_string()))?;
         let lost = device

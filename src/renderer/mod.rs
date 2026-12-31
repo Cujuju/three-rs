@@ -2168,13 +2168,14 @@ impl Renderer {
         parameters: RendererParameters,
         adapter: wgpu::Adapter,
     ) -> Result<Self, Error> {
-        let (device, queue) = Self::request_device(&adapter).await?;
+        let (device, queue) = Self::request_device(&adapter, parameters).await?;
         Ok(Self::with_device(parameters, adapter, device, queue))
     }
 
     /// Request the same optional WebGPU features for host-owned devices.
     pub async fn request_device(
         adapter: &wgpu::Adapter,
+        parameters: RendererParameters,
     ) -> Result<(wgpu::Device, wgpu::Queue), Error> {
         // Request linear filtering for float32 maps (including the SDF atlas).
         // Without it the node builder uses wrapped texel loads.

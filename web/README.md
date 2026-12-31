@@ -34,7 +34,8 @@ Depend on the `three-rs-web` library target from this workspace alongside
 `three-rs`. Only the binary includes the gallery. The browser test in
 [`tests/embedded_views.rs`](tests/embedded_views.rs) is a standalone example.
 
-Create one `Host::new(on_loss).await` per page and use `host.renderer(parameters)`
+Create one `Host::new(on_loss).await` per page (`Host::with_parameters` for a
+power preference or GPU timings) and use `host.renderer(parameters)`
 for each app. Implement `App` for your scene. Give each canvas an independent CSS
 size and a positioned parent for labels. For a canvas that is a flex item,
 set `min-width: 0` so it can shrink below its backing width. Use `host.attach(canvas, app, true)?`
