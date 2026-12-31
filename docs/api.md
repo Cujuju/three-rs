@@ -173,8 +173,10 @@ not held is freed.
   [r187 Attributes.update](https://github.com/mrdoob/three.js/blob/5f610f5/src/renderers/common/Attributes.js#L150).
   Uploads respect the actual allocation size. Multiple version bumps before
   upload share one range batch. A renderer that missed an earlier consumed
-  batch refreshes the whole array. The first upload fixes the allocation’s
-  packed or widened layout until disposal. Compute writes stay on that renderer
+  batch refreshes the whole array. Set a storage view's `normalized` flag
+  before adding it to the geometry. This registers its layout for readback.
+  The first upload fixes the packed or widened layout until disposal.
+  Binding an incompatible view panics. Compute writes stay on that renderer
   until overwritten. Dynamic geometry attributes still upload each frame.
   Storage survives cache aging. Unlike a geometry, a simulation allocation
   can outlive every draw. The port exposes

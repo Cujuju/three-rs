@@ -321,6 +321,7 @@ impl Resource {
             BufferSource::InstanceMatrix
             | BufferSource::PreviousInstanceMatrix
             | BufferSource::InstancedAttribute(_)
+            | BufferSource::PreviousStorageMatrices(_)
             | BufferSource::PreviousInstancedAttribute(_) => {
                 let words = count * Type::Mat4.components();
                 let size = wgpu::BufferSize::new((words * std::mem::size_of::<f32>()) as u64)

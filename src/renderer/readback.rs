@@ -334,12 +334,23 @@ impl Renderer {
     fn readback_source(&mut self, source: ReadbackSource<'_>) -> gpu::Buffer {
         match source {
             ReadbackSource::Storage(attribute) => {
-                self.storage_attribute_buffer(attribute, false, false)
+                self.storage_attribute_buffer(attribute, attribute.normalized(), false)
             }
             ReadbackSource::Indirect(attribute) => self.indirect_buffer(attribute),
             ReadbackSource::Array(array) => {
                 let node = array.buffer_node();
-                self.storage_buffer_for(node.id.get(), &node.source, node.count, node.element_ty)
+                if let crate::nodes::node::BufferSource::StorageAttribute { attribute, .. } =
+                    &node.source
+                {
+                    self.storage_attribute_buffer(attribute, attribute.normalized(), false)
+                } else {
+                    self.storage_buffer_for(
+                        node.id.get(),
+                        &node.source,
+                        node.count,
+                        node.element_ty,
+                    )
+                }
             }
         }
         .gpu

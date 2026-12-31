@@ -158,6 +158,10 @@ fn readback_preserves_the_packed_layout_of_a_normalized_storage_view() {
     let mut view: three_rs::core::BufferAttribute = colors.clone().into();
     view.normalized = true;
     geometry.set_attribute("color", view);
+    let red = [255, 0, 0, 255].repeat(vertices);
+    assert_eq!(renderer.read_buffer(&colors, 0, None).unwrap(), red);
+    let array = storage(&colors, Type::Vec4, vertices);
+    assert_eq!(renderer.read_buffer(&array, 0, None).unwrap(), red);
     let mut material = MeshBasicNodeMaterial::new();
     material.vertex_colors = true;
     let quad = Mesh::new(Rc::new(geometry), material);
@@ -169,4 +173,32 @@ fn readback_preserves_the_packed_layout_of_a_normalized_storage_view() {
     colors.set_needs_update();
     assert_eq!(renderer.read_buffer(&colors, 0, None).unwrap(), green);
     assert_eq!(draw(&mut renderer, &mut app).rgb(0.0, 0.0), [0, 255, 0]);
+}
+
+#[test]
+fn initial_upload_keeps_queued_ranges_and_a_late_renderer_catches_up() {
+    let _guard = GPU.lock().unwrap_or_else(|e| e.into_inner());
+    let mut first = Renderer::new(Default::default()).unwrap();
+    let mut late = Renderer::new(Default::default()).unwrap();
+    let data = StorageBufferAttribute::new(TypedArray::F32(vec![1.0, 2.0, 3.0]), 1, ArrayKind::F32);
+    let array = storage(&data, Type::F32, 3);
+    let compute = ComputeFlow::new(vec![array.element(uint(2)).assign(float(9.0))], 1);
+    first.compute(&compute).unwrap();
+    data.array_mut()[0] = 4.0;
+    data.add_update_range(0, 1);
+    // Initial allocation on a different renderer must leave the queued edit alone.
+    late.compute(&compute).unwrap();
+    assert_eq!(data.update_ranges().len(), 1);
+    data.set_needs_update();
+    assert_eq!(first.read_storage_buffer(&array).unwrap(), [4.0, 2.0, 9.0]);
+
+    for (slot, value) in [(0, 5.0), (1, 6.0)] {
+        data.array_mut()[slot] = value;
+        data.add_update_range(slot, 1);
+        data.set_needs_update();
+        let _ = first.read_storage_buffer(&array).unwrap();
+    }
+    assert_eq!(first.read_storage_buffer(&array).unwrap(), [5.0, 6.0, 9.0]);
+    // The late renderer missed a consumed batch, so the full CPU array replaces its tail.
+    assert_eq!(late.read_storage_buffer(&array).unwrap(), [5.0, 6.0, 3.0]);
 }

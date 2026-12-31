@@ -1588,6 +1588,7 @@ pub struct StorageBufferAttribute {
 
 #[derive(Debug, Default)]
 struct StorageUpdates {
+    normalized: Cell<bool>,
     version: Cell<u32>,
     pending: RefCell<Vec<UpdateRange>>,
     // Retain the last consumed ranges for another renderer at the same version.
@@ -1696,14 +1697,20 @@ impl StorageBufferAttribute {
         self.updates.pending.borrow_mut().clear();
     }
 
+    pub(crate) fn normalized(&self) -> bool {
+        self.updates.normalized.get()
+    }
+
+    pub(crate) fn set_normalized(&self, normalized: bool) {
+        self.updates.normalized.set(normalized);
+    }
+
     pub(crate) fn consume_ranges(&self) {
         let mut uploaded = self.updates.uploaded.borrow_mut();
         if uploaded.end_version != self.version() {
             uploaded.start_version = uploaded.end_version;
             uploaded.end_version = self.version();
             uploaded.ranges = self.updates.pending.take();
-        } else if self.version() == 0 {
-            self.clear_update_ranges();
         }
     }
 
@@ -1774,6 +1781,7 @@ impl StorageBufferAttribute {
 impl From<StorageBufferAttribute> for BufferAttribute {
     fn from(storage: StorageBufferAttribute) -> Self {
         let instanced = storage.instanced;
+        let normalized = storage.normalized();
         let item_size = storage.item_size;
         Self {
             id: AttributeId::next(),
@@ -1781,7 +1789,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             storage_revision: 0,
             storage: Backing::Storage(storage),
             item_size,
-            normalized: false,
+            normalized,
             packed: false,
             original_box: None,
             version: Cell::new(0),
@@ -2693,7 +2701,10 @@ impl Clone for BufferAttribute {
             Backing::Storage(storage) => Backing::Storage(StorageBufferAttribute {
                 id: BufferId::next(),
                 array: Rc::new(RefCell::new(storage.array.borrow().clone())),
-                updates: Rc::default(),
+                updates: Rc::new(StorageUpdates {
+                    normalized: Cell::new(self.normalized),
+                    ..Default::default()
+                }),
                 item_size: storage.item_size,
                 instanced: storage.instanced,
             }),

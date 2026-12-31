@@ -518,6 +518,9 @@ impl BufferGeometry {
 
     /// `BufferGeometry.setAttribute( name, attribute )`.
     pub fn set_attribute(&mut self, name: &str, attribute: BufferAttribute) -> &mut Self {
+        if let Some(storage) = attribute.storage_buffer() {
+            storage.set_normalized(attribute.normalized);
+        }
         self.invalidate_bounds();
         match self.attributes.iter_mut().find(|(key, _)| key == name) {
             // a JS object keeps the key's original position on reassignment

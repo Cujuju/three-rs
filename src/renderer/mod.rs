@@ -7369,6 +7369,10 @@ impl Renderer {
         let id = attribute.id().get();
         let version = attribute.version();
         let buffer = if let Some(allocation) = self.storage_buffers.get(&id) {
+            assert_eq!(
+                attribute.upload_kind(normalized), attribute.upload_kind(allocation.normalized),
+                "three-rs: storage view layout differs from the resident allocation; configure normalization before first use or dispose the allocation"
+            );
             if allocation.cpu_version == version && !dynamic {
                 return allocation.buffer.clone();
             }
@@ -7532,6 +7536,9 @@ impl Renderer {
                 } else {
                     self.attribute_buffer("three-rs instance()", &attribute, usage)
                 }
+            }
+            BufferSource::PreviousStorageMatrices(attribute) => {
+                self.previous_matrix_snapshot(&live_instances(attribute, count))
             }
             BufferSource::PreviousInstancedAttribute(attribute) => {
                 self.previous_attribute_buffer(&live_instances(attribute, count))
@@ -10269,11 +10276,15 @@ impl Renderer {
             .as_ref()
             .unwrap()
             .clone();
+        self.previous_matrix_snapshot(&uploaded)
+    }
+
+    fn previous_matrix_snapshot(&mut self, snapshot: &InstanceData) -> Serial<gpu::Buffer> {
         let frame_id = self.node_frame.frame_id;
         let previous = self
             .node_frame
             .velocity
-            .previous_instances(frame_id, &uploaded);
+            .previous_instances(frame_id, snapshot);
         self.attribute_buffer(
             "three-rs previousInstanceMatrix",
             &previous,

@@ -72,12 +72,17 @@ impl Rig {
     /// the screen. The port has no animation loop; a render to the screen is
     /// what closes a frame, and the camera history rolls once per frame.
     fn frame(&mut self) -> [f32; 2] {
+        self.frame_with_writes().0
+    }
+
+    fn frame_with_writes(&mut self) -> ([f32; 2], u64) {
         self.renderer.set_render_target(Some(self.target.clone()));
         self.renderer.set_mrt(Some(mrt(vec![
             ("output", output_property()),
             ("velocity", velocity()),
         ])));
         self.renderer.render(&self.scene, &mut self.camera);
+        let writes = self.renderer.info().build.buffers_written;
         self.renderer.set_mrt(None);
 
         let mut options = RenderTargetOptions::default();
@@ -101,7 +106,7 @@ impl Rig {
             .expect("the probe is rgba16float")
             .2;
         let i = (((SIZE / 2) * SIZE + SIZE / 2) * 4) as usize;
-        [pixels[i], pixels[i + 1]]
+        ([pixels[i], pixels[i + 1]], writes)
     }
 }
 
@@ -401,12 +406,14 @@ fn instances_placed_by_storage(renderer: Renderer) -> Renderer {
     for (x, direction) in [(1.0, 1.0), (0.0, -1.0)] {
         matrices.array_mut()[12] = x;
         matrices.set_needs_update();
-        assert_near(
-            rig.frame(),
-            [direction * ONE_UNIT_NDC, 0.0],
-            "storage motion",
-        );
+        let (velocity, writes) = rig.frame_with_writes();
+        assert_near(velocity, [direction * ONE_UNIT_NDC, 0.0], "storage motion");
+        assert_eq!(writes, 1, "only the current storage pose changed");
         assert_near(rig.frame(), [0.0, 0.0], "storage at rest");
+        // The previous pose has now caught up with the current pose.
+        let (velocity, writes) = rig.frame_with_writes();
+        assert_near(velocity, [0.0, 0.0], "steady storage");
+        assert_eq!(writes, 0, "steady storage matrices were re-uploaded");
     }
     rig.renderer
 }

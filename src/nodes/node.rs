@@ -1007,6 +1007,8 @@ pub enum BufferSource {
     InstancedAttribute(LiveAttribute),
     /// `getPreviousInstance()` — the same attribute as it was last frame.
     PreviousInstancedAttribute(LiveAttribute),
+    /// CPU snapshot of storage matrices, whose current pose is bound separately.
+    PreviousStorageMatrices(LiveAttribute),
     /// `getPreviousInstance()` of the drawn `InstancedMesh`.
     PreviousInstanceMatrix,
 }
@@ -2967,6 +2969,7 @@ impl std::hash::Hash for BufferSource {
             BufferSource::Live(value) => value.hash(state),
             BufferSource::Value(value) => value.id().hash(state),
             BufferSource::InstancedAttribute(attribute)
+            | BufferSource::PreviousStorageMatrices(attribute)
             | BufferSource::PreviousInstancedAttribute(attribute) => {
                 attribute.address().hash(state)
             }
@@ -3040,6 +3043,10 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::Value(value) => f.debug_tuple("Value").field(&value.id()).finish(),
             BufferSource::InstancedAttribute(attribute) => f
                 .debug_tuple("InstancedAttribute")
+                .field(&attribute.address())
+                .finish(),
+            BufferSource::PreviousStorageMatrices(attribute) => f
+                .debug_tuple("PreviousStorageMatrices")
                 .field(&attribute.address())
                 .finish(),
             BufferSource::PreviousInstancedAttribute(attribute) => f

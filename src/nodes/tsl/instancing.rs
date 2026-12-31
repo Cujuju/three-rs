@@ -97,7 +97,7 @@ impl InstanceAttribute {
                     }
                     copy.snapshot()
                 });
-                instance_matrix_from(BufferSource::PreviousInstancedAttribute(live), count)
+                instance_matrix_from(BufferSource::PreviousStorageMatrices(live), count)
             }
             Source::Attribute(attribute) => instance_matrix_from(
                 BufferSource::PreviousInstancedAttribute(attribute.clone()),
