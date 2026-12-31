@@ -161,25 +161,31 @@ fn independent_instances() {
     material.map = Some(storage.clone());
     quad(&scene, material, 0.0);
 
-    // Allocate in identical order. A draw alone only checks the renderer's local cache.
-    for (renderer, pixel) in [(&mut first, RED), (&mut second, GREEN)] {
-        let source = Texture::new(1, 1, Some(pixel.to_vec()));
+    // Equal allocation order can produce equal wgpu ids. Width distinguishes
+    // the actual handles without submitting a foreign texture to either device.
+    storage.set_generate_mipmaps(false);
+    let mut handles = Vec::new();
+    for (renderer, width, pixel) in [(&mut first, 1, RED), (&mut second, 2, GREEN)] {
+        storage.set_size(width, 1);
+        let source = Texture::new(width, 1, Some(pixel.repeat(width as usize)));
+        source.set_generate_mipmaps(false);
         renderer.copy_texture_to_texture(&source, &storage, None, None);
         assert_eq!(draw(renderer, &scene), pixel);
+        handles.push(storage.with_gpu(Clone::clone));
     }
-    for (renderer, pixel) in [(&mut first, RED), (&mut second, GREEN)] {
+    println!(
+        "independent wgpu handles compare equal: {}",
+        handles[0] == handles[1]
+    );
+    drop(handles);
+    for (renderer, width, pixel) in [(&mut first, 1, RED), (&mut second, 2, GREEN)] {
+        storage.set_size(width, 1);
+        storage.set_needs_update();
         assert_eq!(draw(renderer, &scene), pixel);
-        let sampled = Scene::new();
-        let mut material = MeshBasicNodeMaterial::new();
-        material.map = Some(Texture::external(
-            storage.with_gpu(Clone::clone),
-            ColorSpace::NoColorSpace,
-        ));
-        quad(&sampled, material, 0.0);
-        assert_eq!(draw(renderer, &sampled), pixel);
+        assert_eq!(storage.with_gpu(wgpu::Texture::width), width);
     }
     drop((first, second));
-    storage.with_gpu(|gpu| assert_eq!(gpu.width(), 1));
+    assert_eq!(storage.with_gpu(wgpu::Texture::width), 2);
 }
 
 fn owned_pixels() {
