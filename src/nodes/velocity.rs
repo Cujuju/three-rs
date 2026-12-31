@@ -38,6 +38,7 @@ use std::rc::{Rc, Weak};
 
 use crate::core::{AttributeId, ObjectRef as SceneNode, WeakObjectRef};
 use crate::math::Matrix4;
+use crate::nodes::batch::PreviousBatch;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::{
     float, model_view_matrix, position_local, position_previous, to_const, uniform, vec4_join,
@@ -45,6 +46,7 @@ use crate::nodes::tsl::{
 use crate::nodes::NodeRef;
 use crate::objects::InstanceData;
 use crate::objects::Skeleton;
+use crate::textures::DataTexture;
 
 /// `velocity` — `nodeImmutable( VelocityNode )`, a `vec2`.
 ///
@@ -162,6 +164,8 @@ pub struct VelocityState {
     bones: HashMap<usize, (Weak<RefCell<Skeleton>>, Vec<f32>)>,
     /// `Instance.js`' `_previousInstanceMatrices`, by attribute id.
     instances: HashMap<usize, InstanceHistory>,
+    /// Batch.js keeps one previous texture per batch, shared across program variants.
+    batches: HashMap<usize, (PreviousBatch, u64)>,
     /// `VelocityNode.projectionMatrix` — what `setProjectionMatrix()` set.
     /// Three's `velocity` is one shared node, so one override serves every
     /// draw; `TRAANode` sets it to the unjittered projection for the length of
@@ -308,6 +312,20 @@ impl VelocityState {
         }
     }
 
+    /// A new or resized matrix texture seeds its own history.
+    pub(crate) fn previous_batch(
+        &mut self,
+        frame_id: u64,
+        matrices: &DataTexture,
+    ) -> PreviousBatch {
+        let (previous, touched) = self
+            .batches
+            .entry(matrices.id())
+            .or_insert_with(|| (PreviousBatch::new(matrices), frame_id));
+        *touched = frame_id;
+        previous.clone()
+    }
+
     /// Drop the history of objects and skeletons that are gone, and of cameras
     /// and instanced attributes nothing has drawn with for `grace` frames.
     pub(crate) fn sweep(&mut self, frame_id: u64, grace: u64) {
@@ -322,6 +340,7 @@ impl VelocityState {
         if !self.cameras.is_empty() {
             self.cameras.retain(|_, (_, touched)| *touched >= cutoff);
         }
+        self.batches.retain(|_, (_, touched)| *touched >= cutoff);
         if !self.instances.is_empty() {
             self.instances
                 .retain(|_, history| history.frame_id >= cutoff);

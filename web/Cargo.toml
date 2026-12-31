@@ -1,4 +1,4 @@
-# The browser shell for the graded examples (issue #128).
+# The embedded browser host (#208) and gallery binary (#128).
 #
 # A workspace member rather than part of `three-rs`: it is a driver of the
 # examples, the third after `tests/e2e/main.rs` and `src/bin/viewer.rs`, and
@@ -8,7 +8,7 @@
 [package]
 name = "three-rs-web"
 version = "0.1.0"
-description = "The three-rs graded examples, running in a browser on WebGPU."
+description = "Browser WebGPU host for embedded three-rs views and the example gallery."
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -20,22 +20,10 @@ rust-version.workspace = true
 name = "three_rs_web"
 path = "src/main.rs"
 
-[dependencies]
-three-rs = { path = ".." }
-# `SurfaceTarget::Canvas` needs wgpu here too, and the version is pinned to the
-# library's so that both halves of the page are the one wgpu.
-wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl"] }
-serde_json = "1"
-
-# Everything below is the browser, and only builds there. Natively `main.rs` is
-# a `main` that does nothing (see its header), so `cargo build --workspace`
-# still works on a desktop.
-#
-# The list is deliberately short. No winit: the surface comes straight from a
-# canvas element. No framework and no bundler: the page is hand-written HTML
-# and the only build step is wasm-bindgen.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wgpu = { version = "30.0.1", default-features = false, features = ["webgpu"] }
+three-rs = { path = ".." }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "wgsl", "webgpu"] }
+serde_json = "1"
 # The JS boundary: `#[wasm_bindgen(start)]`, `spawn_local` to drive the
 # adapter/device/fetch awaits off the page's single thread, and `Closure` for
 # the `requestAnimationFrame` loop and every DOM listener.
@@ -61,6 +49,9 @@ features = [
     # the non-passive `wheel` registration that lets it be cancelled.
     "AddEventListenerOptions",
     "DomTokenList",
+    "DomRect",
+    "ResizeObserver",
+    "MediaQueryList",
     "Event",
     "EventTarget",
     "KeyboardEvent",
@@ -82,3 +73,7 @@ features = [
     "UrlSearchParams",
     "Window",
 ]
+
+[[test]]
+name = "embedded_views"
+harness = false

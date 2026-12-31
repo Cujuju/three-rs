@@ -231,10 +231,10 @@ fn disposing_grove_releases_owners_and_both_simulation_buffers() {
         )
     });
     let lights = app.lamps.each_ref().map(|lamp| lamp.downgrade());
-    let mask = app.canopy.mask.clone();
+    let mask = three_rs::testing::texture_owner(&app.canopy.mask);
     let poses = app.rain.transforms.clone();
     let fall = app.rain.offsets.clone();
-    assert!(mask.handle_count() > 1);
+    assert!(mask.upgrade().is_some());
     assert!(renderer
         .read_storage_buffer(&poses)
         .unwrap()
@@ -258,8 +258,7 @@ fn disposing_grove_releases_owners_and_both_simulation_buffers() {
     assert!(swarm.upgrade().is_none());
     assert!(lines.upgrade().is_none());
     assert!(lights.iter().all(|light| light.upgrade().is_none()));
-    assert_eq!(mask.handle_count(), 1);
-    drop(mask);
+    assert!(mask.upgrade().is_none());
     renderer.render(&empty, &mut camera);
     const SHARED_DFG_LUT: usize = 1;
     assert_eq!(renderer.info().memory.textures, SHARED_DFG_LUT);

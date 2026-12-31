@@ -263,7 +263,7 @@ fn the_frame_matches_the_atlas_sdf() {
     let size = app.batched.atlas.atlas_size() as usize;
     let atlas = app.batched.atlas.atlas_data().to_vec();
 
-    // The instance matrix is the member's `matrixWorld`, a pure translation on
+    // The member's `matrixWorld` is a pure translation on
     // this page, so the quad's world rect is its packed bounds plus the member
     // offset.
     let mut offsets = vec![(0.0f64, 0.0f64); count];
@@ -391,7 +391,7 @@ fn the_frame_matches_the_atlas_sdf() {
                 // No quad covers this pixel's centre. Away from every quad
                 // nothing can have touched it, so it must be the clear colour
                 // exactly — which is also the check that the glyph quads are
-                // where `aGlyphBounds` says and nowhere else.
+                // where the packed bounds say and nowhere else.
                 if near[k] {
                     skipped += 1;
                 } else {

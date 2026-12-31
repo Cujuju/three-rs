@@ -953,18 +953,13 @@ is what `Loop( { start, end } )` with **node** bounds generates and what
 only in the two orderings already listed above (struct blocks and helper `fn`
 declaration order).
 
-The vertex stage is where the port and three genuinely disagree:
-
-* **`positionNode` runs before the instance matrix, not after.** Three's
-  `NodeMaterial.setupPosition()` applies instancing first and *then*
-  `positionLocal.assign( positionNode )`, so the page's bob is added to an
-  already-instanced position; this port applies `positionNode` first (see the
-  comment at `src/materials/node_material.rs`, `setup()`, which names the
-  downstream consumer written against it). The two agree whenever the
-  instance matrix is an affine map with no scale or rotation applied to the
-  offset — and `webgpu_postprocessing_anamorphic`'s instance matrices are pure
-  translations, so the graded frame is unaffected. A rung that instances with
-  rotation *and* a `positionNode` will have to pick three's order.
+As in r187, `NodeMaterial.setupPosition()` applies morphing, skinning,
+displacement, batching and instancing before assigning `position_node` in
+the `POSITION` sub-build. The node reads transformed `position_local()` and
+`normal_local()`. Returning an absolute position replaces the transformed
+position. Adding an offset to `position_local()` leaves that offset unaffected
+by instance rotation and scale. The object's model matrix still applies.
+Velocity uses the previous transform on `position_previous()` separately.
 
 ### The MaterialX library (#142)
 
@@ -3849,13 +3844,16 @@ issue. The stack is empty between material setups, and because the guard
 pops on drop, a panic inside one setup can no longer leave its keys
 installed for the next build on that thread.
 
-**Not moved.** The accessor memo maps (`NORMAL_VIEW`, `TANGENT_VIEW`,
-`NORMAL_WORLD`, `POSITION_VIEW`, `CLEARCOAT_NORMAL_VIEW`, …) and the
-singleton `Lazy` cells stay thread-locals. They are process-wide
-memoisation keyed on context values, not context: they give two builds with
-the same context the same node, as three's per-build `nodeData` gives one
-build one node. #155 proposes keying them on a hash of the context; that is
-left for when `context()` can install arbitrary keys.
+**Accessor identity (#193).** Thread-local maps index specialized nodes weakly
+by their graph inputs and shading context. Setup and deferred builds reuse
+live nodes. Either member of a position or tangent pair keeps both alive.
+Fixed, input-independent accessors remain lazy singletons.
+
+Hosts that install GPU resources in thread-wide stores must release them
+before exit. Restore the built-in LTC library with
+`RectAreaLightNode::set_ltc(RectAreaLightTexturesLib::init())`, clear the
+loader cache with `cache::clear()`, and clear callbacks and URL modifiers
+on the default loading manager. Remove any GPU-owning handlers by id.
 
 Nothing generated changed. `dump_wgsl`'s output is identical after each of
 the eight migrations, apart from the one `ObjectUpdate` pointer noted in §36.
@@ -5417,13 +5415,10 @@ resolves that item's bind groups. The renders happen in the same order and
 are submitted before the outer pass, and each draw sees the texture three's
 would.
 
-Because the graph only holds bindings, three's single module-level
-`_defaultRT` becomes one default target per reflector. That texture's id is
-how the renderer tells a reflector binding from any other texture. A
-thread-local registry maps the id to the reflector. The registry holds the
-reflector strongly, since in the port the material graph holds only the
-texture node. It drops a reflector once nothing but the reflector itself
-holds that default texture any more.
+Each reflector has a placeholder texture. Graph and program handles to it
+own the reflector, while the reflector's own handle has no back reference.
+Each renderer owns its default target, virtual cameras and reflection targets.
+The reflector exposes the last bound value through a weak reference.
 
 A render nested inside another neither resets `renderer.info` nor starts a
 new frame (`Renderer::call_depth`). It is part of the frame around it.
@@ -6134,9 +6129,13 @@ first sight.
 is `velocity.setProjectionMatrix()`. It sits on the renderer because the
 store does.
 
+**Batching.** Velocity draws use the current indirect instance ID to sample
+both matrix textures. The previous texture starts with the current matrices
+and updates after the object draws. Instancing is §101.3.
+
 ### 62.3 Not ported
 
-- `positionPrevious` for batching and `Line2`. Instancing is §101.3.
+- `positionPrevious` for `Line2`.
 - The bone-texture path.
 - `useVelocity` on shadow casters. `docs/webgpu_postprocessing_motion_blur-progress.md`
   explains why no pixel depends on it.

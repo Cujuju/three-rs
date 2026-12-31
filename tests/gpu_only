@@ -11,6 +11,7 @@
 three-rs/addons_webgpu_texture_utils
 three-rs/chart_scenes
 three-rs/landscapes
+three-rs/terrain
 three-rs/lut_3d_frames
 three-rs/nodes_frame
 three-rs/node_events
@@ -64,6 +65,7 @@ three-rs/renderer_rect_area_light
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
 three-rs/renderer_render_target_3d
+three-rs/renderer_rig_crowd
 three-rs/renderer_shadow_depth
 three-rs/renderer_shadow_material
 three-rs/renderer_shadow_position
@@ -76,6 +78,7 @@ three-rs/renderer_texture_lifetime
 three-rs/renderer_texture_matrix
 three-rs/renderer_texture_updates
 three-rs/renderer_textures
+three-rs/renderer_timestamps
 three-rs/renderer_tsl_accessors
 three-rs/renderer_typed_attributes
 three-rs/renderer_uniform_groups
@@ -111,3 +114,5 @@ sdf-text/sdf_text_glyph
 
 three-rs/e2e                        the pixel ladder, graded on real hardware; lavapipe's numbers against three's screenshots are #18
 sdf-text/d3_treemap_labels          326 of 100000 pixels off d3-three's own render on lavapipe (Mesa 25.3), over its 250 ceiling
+three-rs-web/embedded_views         browser WebGPU only, driven by tools/web_embedded_views.mjs
+three-rs-web/gpu_lifetime           browser WebGPU only, driven by tools/web_gpu_lifetime.mjs

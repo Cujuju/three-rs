@@ -13,6 +13,8 @@ have their own sections after the release they ship with. The format follows [Ke
   Edit shared storage through `StorageBufferAttribute` and release simulation
   state with `Renderer::dispose_storage_buffer`.
 
+- **Embedded WebGPU views** (#208). Share a browser device across independent
+  canvases with resize, input, CSS2D labels, capture and teardown.
 - **3D chart examples** (#172). Render a dynamic wave surface or instanced
   bars with orbit controls, picking and CSS2D axis labels.
 - Add instanced city and planet examples with picking and CSS2D labels (#173).
@@ -448,6 +450,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Changed
 
+- **Instanced and batched materials** (#215). As in three.js r187,
+  `position_node` now runs after batching and instancing. Use `position_local()`
+  for the transformed vertex. An absolute result replaces that position, and
+  offsets added to it no longer rotate or scale with individual instances.
+  Raycasting a `BatchedText` glyph now hits its padded rectangle instead of
+  a unit quad at the member origin.
+
 - **`sss()` takes any camera, and draws into a one-channel target** (#100), as
   in three.js. (Breaking: the shadow term's node is an `f32`, so read `.x()`
   only; `PmremHandle` can no longer be built from a literal.)
@@ -522,6 +531,12 @@ have their own sections after the release they ship with. The format follows [Ke
   restart), matching three.js' `WebGPUAttributeUtils.createAttribute()`.
 
 ### Fixed
+
+- Release renderer-owned WebGPU textures and buffers explicitly on browser resize, eviction and teardown (#216).
+
+- Release morph, mirror and material graph resources before Windows thread teardown (#193).
+  `DataArrayTexture::with_gpu` requires the last renderer that bound it to remain alive.
+- Rebind GPU-only texture handles across independent wgpu instances (#194).
 
 - **Windows shutdown** (#192). Renderer-owned sampled 2D uploads and viewport
   copies no longer keep the GPU device alive through thread-local cleanup.

@@ -27,6 +27,8 @@ pub(crate) enum GpuTexture {
     #[default]
     Empty,
     Owned(wgpu::Texture),
+    /// A renderer upload whose pixels cannot be reconstructed from CPU data.
+    Pinned(std::rc::Rc<wgpu::Texture>),
     Cached(std::rc::Weak<wgpu::Texture>),
 }
 
@@ -35,6 +37,7 @@ impl GpuTexture {
         match self {
             Self::Empty => None,
             Self::Owned(gpu) => Some(gpu.clone()),
+            Self::Pinned(gpu) => Some((**gpu).clone()),
             Self::Cached(gpu) => gpu.upgrade().map(|gpu| (*gpu).clone()),
         }
     }

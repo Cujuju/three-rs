@@ -2625,7 +2625,7 @@ impl Node {
 }
 
 /// Program keys can outlive both graph nodes and override callbacks.
-fn next_node_id() -> usize {
+pub(crate) fn next_node_id() -> usize {
     thread_local! {
         static NODE_ID: Cell<usize> = const { Cell::new(1) };
     }
@@ -2638,12 +2638,47 @@ fn next_node_id() -> usize {
 
 /// A handle on a node. Fluent TSL methods hang off this; see `tsl.rs`.
 #[derive(Clone, Debug)]
-pub struct NodeRef(Rc<Node>, usize);
+pub struct NodeRef(Rc<Node>, usize, Option<Rc<NodePair>>);
+
+/// Both handles retain the original unanchored nodes, never each other.
+pub(crate) struct NodePair(NodeRef, NodeRef);
+
+impl std::fmt::Debug for NodePair {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NodePair")
+    }
+}
+
+impl NodePair {
+    pub(crate) fn new(a: NodeRef, b: NodeRef) -> Rc<Self> {
+        Rc::new(Self(a, b))
+    }
+
+    pub(crate) fn handles(self: &Rc<Self>) -> (NodeRef, NodeRef) {
+        let anchor = |mut node: NodeRef| {
+            node.2 = Some(self.clone());
+            node
+        };
+        (anchor(self.0.clone()), anchor(self.1.clone()))
+    }
+}
+
+pub(crate) struct WeakNode(std::rc::Weak<Node>, usize);
+
+impl WeakNode {
+    pub(crate) fn new(node: &NodeRef) -> Self {
+        debug_assert!(node.2.is_none());
+        Self(Rc::downgrade(node.as_rc()), node.key())
+    }
+    pub(crate) fn upgrade(&self) -> Option<NodeRef> {
+        Some(NodeRef(self.0.upgrade()?, self.1, None))
+    }
+}
 
 impl NodeRef {
     /// Wraps a node in a new handle with a never-reused identity.
     pub fn new(node: Node) -> Self {
-        NodeRef(Rc::new(node), next_node_id())
+        NodeRef(Rc::new(node), next_node_id(), None)
     }
 
     /// The `Rc<Node>` this handle wraps.

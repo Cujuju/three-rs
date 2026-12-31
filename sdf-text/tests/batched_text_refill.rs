@@ -3,8 +3,8 @@
 //!
 //! The failure this pins down is silent. `sync()` ends in `build_material()`,
 //! which builds fresh `instanced_data_attribute` nodes over fresh copies of
-//! `aGlyphUV`, `aGlyphBounds`, `aColor` and `aOpacity` and hangs them on the
-//! material's `position_node` and `color_node`. The renderer keys the built
+//! `aGlyphUV`, `aColor` and `aOpacity` and hangs them on the
+//! material's `color_node`. The renderer keys the built
 //! program on `(material.id, material.version)` plus the instance count, and
 //! re-uploads the instanced attributes from the arrays the *cached* program
 //! closed over. Without a `set_needs_update()` after the rebuild, a refill
