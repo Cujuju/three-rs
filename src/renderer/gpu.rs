@@ -7,11 +7,19 @@ pub(crate) use browser::{Buffer, Recording};
 pub(crate) use wgpu::Buffer;
 
 pub(crate) trait Allocate {
+    fn allocate_query_set(&self, desc: &wgpu::QuerySetDescriptor<'_>) -> QuerySet;
     fn allocate_buffer(&self, desc: &wgpu::BufferDescriptor<'_>) -> Buffer;
     fn allocate_texture(&self, desc: &wgpu::TextureDescriptor<'_>) -> wgpu::Texture;
 }
 
 impl Allocate for wgpu::Device {
+    fn allocate_query_set(&self, desc: &wgpu::QuerySetDescriptor<'_>) -> QuerySet {
+        let raw = self.create_query_set(desc);
+        #[cfg(target_arch = "wasm32")]
+        let raw = std::rc::Rc::new(browser::QueryAllocation { raw });
+        QuerySet(raw)
+    }
+
     fn allocate_buffer(&self, desc: &wgpu::BufferDescriptor<'_>) -> Buffer {
         let gpu = self.create_buffer(desc);
         #[cfg(target_arch = "wasm32")]
@@ -38,6 +46,28 @@ impl Allocate for wgpu::Device {
             )
         };
         gpu
+    }
+}
+
+/// Shared query pool. Keep the owner through submission. WebGPU retires the
+/// last clone alongside buffers and textures after the outer recording.
+#[derive(Clone, Debug)]
+pub(crate) struct QuerySet(
+    #[cfg(target_arch = "wasm32")] std::rc::Rc<browser::QueryAllocation>,
+    #[cfg(not(target_arch = "wasm32"))] wgpu::QuerySet,
+);
+
+impl std::ops::Deref for QuerySet {
+    type Target = wgpu::QuerySet;
+    fn deref(&self) -> &Self::Target {
+        #[cfg(target_arch = "wasm32")]
+        {
+            &self.0.raw
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            &self.0
+        }
     }
 }
 
@@ -86,7 +116,19 @@ mod browser {
         }
     }
 
+    #[derive(Debug)]
+    pub(super) struct QueryAllocation {
+        pub(super) raw: wgpu::QuerySet,
+    }
+
+    impl Drop for QueryAllocation {
+        fn drop(&mut self) {
+            retire(Resource::QuerySet(self.raw.clone()));
+        }
+    }
+
     pub(super) enum Resource {
+        QuerySet(wgpu::QuerySet),
         Buffer(wgpu::Buffer),
         Texture(wgpu::Texture),
     }
@@ -94,6 +136,7 @@ mod browser {
     impl Drop for Resource {
         fn drop(&mut self) {
             match self {
+                Self::QuerySet(set) => set.destroy(),
                 Self::Buffer(buffer) => buffer.destroy(),
                 Self::Texture(texture) => texture.destroy(),
             }
