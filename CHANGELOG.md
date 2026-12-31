@@ -8,6 +8,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- **Embedded WebGPU views** (#208). Share a browser device across independent
+  canvases with resize, input, CSS2D labels, capture and teardown.
 - **3D chart examples** (#172). Render a dynamic wave surface or instanced
   bars with orbit controls, picking and CSS2D axis labels.
 - Add instanced city and planet examples with picking and CSS2D labels (#173).

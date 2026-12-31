@@ -5,34 +5,12 @@
 //! `tests/e2e/main.rs` and `src/bin/viewer.rs` include them, so this is the
 //! third driver of one corpus and not a second copy of it (issue #128).
 //!
-//! # The page's flow
-//!
-//! `?example=<name>` names the example. Then, in order:
-//!
-//! 1. create a wgpu instance on [`three_rs::BACKENDS`], which is
-//!    `BROWSER_WEBGPU` here, and a surface on the page's `<canvas>`;
-//! 2. `request_adapter` and `request_device`, both awaited — asynchrony that
-//!    cannot happen inside an example's `init()`, which is synchronous on
-//!    every page whose own `init()` is;
-//! 3. hand the three handles to [`three_rs::renderer::adopt_device`], so that
-//!    the `Renderer::new` inside the example's `init()` finds them;
-//! 4. fetch every asset the example's manifest names from a pinned three.js
-//!    commit on raw.githubusercontent.com, and
-//!    [`three_rs::io::preload`] each one under the path the example will ask
-//!    for;
-//! 5. call `init()` — awaited, for a page whose `init()` awaits something of
-//!    its own, a readback say (`examples!` marks such a row with a trailing
-//!    `await`) — then `animate()` once, then blit the renderer's canvas
-//!    texture onto the surface — the *graded* frame, 800x500, with the clock
-//!    pinned to 0;
-//! 6. unpin onto the page's own clock, size the canvas to the window, attach
-//!    the input listeners and run `requestAnimationFrame` until the tab
-//!    closes.
+//! The shared browser host initializes WebGPU, presents the graded frame,
+//! then drives the live example. Only assets, dispatch and grading live here.
 //!
 //! # Held on the graded frame: `&hold`
 //!
-//! `?example=<name>&hold` stops after step 5. There is no step 6 — no resize
-//! to the window, no animation loop, no listeners — so the frame on the canvas
+//! With `&hold` there is no resize, animation loop or input. The canvas
 //! stays the graded one. Instead the renderer's own 800x500 canvas texture is
 //! read back, the same texture and the same copy `tests/e2e/main.rs` grades
 //! natively, and handed to the page's JavaScript:
@@ -50,12 +28,6 @@
 //! WebGPU canvas' `toDataURL()` after the frame has been presented is allowed
 //! to be blank.
 //!
-//! Step 5 is exactly what it was before this loop existed, and deliberately:
-//! the first thing a visitor sees is the frame the ladder grades, and it is
-//! reproducible because `now_ms()` and `date_now_ms()` both return 0 while
-//! [`three_rs::testing::pin_time`] holds them there, the way three.js' own
-//! `deterministic-injection.js` pins `performance.now` and `Date.now`.
-//!
 //! # The page's clock
 //!
 //! The loop does not simply unpin. It keeps the clock pinned and advances it
@@ -69,15 +41,6 @@
 //! graded frame left off instead of at an arbitrary phase. Deltas are the
 //! real ones either way, so the motion runs at wall-clock speed.
 //!
-//! # Input
-//!
-//! The canvas' pointer, wheel and key events are translated into the
-//! input-agnostic value types [`three_rs::addons::controls`] defines and handed
-//! to the example's own `OrbitControls`. There is no controls implementation
-//! here — that is the point of the addon being input-agnostic: this file is a
-//! DOM-to-struct adapter and nothing else, and the viewer's winit handler is
-//! the same adapter over a different event source.
-//!
 //! # Nothing of Three's is committed
 //!
 //! The manifests hold paths relative to a three.js checkout and the assets are
@@ -86,12 +49,9 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::rc::Rc;
-
-use three_rs::addons::controls::{
-    Key, KeyEvent, MouseButton, OrbitControls, PointerType, WheelDelta,
-};
+use three_rs::addons::controls::OrbitControls;
 use three_rs::cameras::CameraMut;
+use three_rs_web::{App, Canvas, Error, Host, Options, Running};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
@@ -357,44 +317,33 @@ const ASSET_BASE: &str = "https://raw.githubusercontent.com/mrdoob/three.js";
 const GALLERY_BASE: &str =
     "https://raw.githubusercontent.com/oneilltomhq/three-rs/main/docs/gallery";
 
-/// One running example and the browser state it needs per frame.
-///
-/// Held in an `Rc<RefCell<…>>` because three different callbacks reach it —
-/// `requestAnimationFrame`, the canvas' input listeners and the window's
-/// `resize` — and a page has one thread, so the borrows never overlap.
+thread_local! {
+    static LIVE: RefCell<Option<Running>> = const { RefCell::new(None) };
+    static HELD: RefCell<Option<Canvas>> = const { RefCell::new(None) };
+}
+
 struct Page {
     which: Which,
     example: Example,
-    surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    format: wgpu::TextureFormat,
-    color_space: wgpu::SurfaceColorSpace,
-    canvas: web_sys::HtmlCanvasElement,
-    /// CSS pixels, the units the example's `resize()` and the controls'
-    /// `set_element_size()` both speak.
     size: (f64, f64),
-    /// The first `requestAnimationFrame` timestamp, which becomes the page's
-    /// t = 0. See the module header, "The page's clock".
     origin_ms: Option<f64>,
     fps_window_start_ms: f64,
     fps_window_frames: u32,
 }
 
-impl Page {
-    /// One animated frame: advance the pinned clock, let the example animate
-    /// itself, blit.
-    fn frame(&mut self, timestamp_ms: f64) {
+impl App for Page {
+    fn renderer(&mut self) -> &mut three_rs::Renderer {
+        self.example.renderer()
+    }
+    fn controls(&mut self) -> Option<(&mut OrbitControls, CameraMut<'_>)> {
+        self.example.controls_and_camera()
+    }
+
+    fn frame(&mut self, timestamp_ms: f64) -> bool {
         let origin = *self.origin_ms.get_or_insert(timestamp_ms);
         three_rs::testing::pin_time(Some(timestamp_ms - origin));
 
         self.example.animate();
-
-        if let Err(message) = present(self.example.renderer(), &self.surface, self.format) {
-            // Not fatal and not reported to the status line: a surface texture
-            // can be missing for a frame across a resize, and a line per frame
-            // would bury the fps.
-            web_sys::console::warn_1(&JsValue::from_str(&message));
-        }
 
         self.fps_window_frames += 1;
         let elapsed = timestamp_ms - self.fps_window_start_ms;
@@ -408,59 +357,27 @@ impl Page {
                 self.which.name(),
                 width as u32,
                 height as u32,
-                if self.has_controls() {
+                if self.example.controls().is_some() {
                     " — drag to orbit, right-drag to pan, wheel to dolly, arrows to pan"
                 } else {
                     ""
                 }
             ));
         }
+
+        false
     }
 
-    fn has_controls(&mut self) -> bool {
-        self.example.controls().is_some()
-    }
-
-    /// The window changed size: the example's own `onWindowResize()`, the
-    /// controls' element size, the canvas' backing store and the surface.
-    ///
-    /// The three.js pages size their canvas to `window.innerWidth` and
-    /// `innerHeight`, so the canvas is full-bleed here too and `clientX`/
-    /// `clientY` need no offset — which is exactly the assumption
-    /// `OrbitControls`' zoom-to-cursor makes, since the port takes an element
-    /// *size* rather than a bounding rect.
-    fn resize_to(&mut self, width: f64, height: f64) {
-        let width = width.max(1.0);
-        let height = height.max(1.0);
+    fn resize(&mut self, width: f64, height: f64) {
         self.size = (width, height);
-
         self.example.resize(width, height);
-        if let Some(controls) = self.example.controls() {
-            controls.set_element_size(width, height);
-        }
-
-        // The backing store is CSS pixels times the example's own `DPR`, not
-        // the browser's `devicePixelRatio`: the example's `init()` called
-        // `set_pixel_ratio(DPR)` and its `resize()` passes CSS pixels to
-        // `set_size()`, so this is the size the renderer's canvas texture
-        // actually has and the blit stays one-to-one. `DPR` is 1 for every
-        // graded example, because that is what the grader pins it to; a
-        // HiDPI screen therefore shows the page's own resolution rather than
-        // the screen's. Deliberate: the browser shows what the ladder grades.
-        let dpr = self.which.dpr();
-        let pixel_width = (width * dpr).round().max(1.0) as u32;
-        let pixel_height = (height * dpr).round().max(1.0) as u32;
-        self.canvas.set_width(pixel_width);
-        self.canvas.set_height(pixel_height);
-        let style = self.canvas.style();
-        let _ = style.set_property("width", &format!("{width}px"));
-        let _ = style.set_property("height", &format!("{height}px"));
-
-        self.surface.configure(
-            &self.device,
-            &surface_configuration(self.format, self.color_space, pixel_width, pixel_height),
-        );
     }
+}
+
+fn failure(error: Error) {
+    let message = error.to_string();
+    report(&message);
+    mark_error(&message);
 }
 
 /// wasm-bindgen's entry point, called by the generated JS glue once the page
@@ -558,25 +475,6 @@ fn no_webgpu(name: &str, reason: &str) {
     mark_error(&format!("no WebGPU: {reason}"));
 }
 
-fn surface_configuration(
-    format: wgpu::TextureFormat,
-    color_space: wgpu::SurfaceColorSpace,
-    width: u32,
-    height: u32,
-) -> wgpu::SurfaceConfiguration {
-    wgpu::SurfaceConfiguration {
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        format,
-        color_space,
-        view_formats: vec![format],
-        alpha_mode: wgpu::CompositeAlphaMode::Auto,
-        width,
-        height,
-        desired_maximum_frame_latency: 2,
-        present_mode: wgpu::PresentMode::AutoVsync,
-    }
-}
-
 async fn run() -> Result<(), String> {
     let name = requested_example().ok_or("no ?example= in the URL")?;
     let which = *Which::ALL
@@ -593,137 +491,58 @@ async fn run() -> Result<(), String> {
         .ok_or("the page has no #canvas")?
         .dyn_into()
         .map_err(|_| "#canvas is not a <canvas>")?;
-    canvas.set_width(pixel_width);
-    canvas.set_height(pixel_height);
-
-    // `navigator.gpu` missing is the common case on Firefox and Safari today,
-    // and it is not an error: the page falls back to the still.
-    if js_sys::Reflect::get(&window().navigator(), &JsValue::from_str("gpu"))
-        .map(|gpu| gpu.is_undefined() || gpu.is_null())
-        .unwrap_or(true)
-    {
-        no_webgpu(which.name(), "navigator.gpu is undefined");
-        return Ok(());
-    }
 
     report(&format!("{name}: asking for a WebGPU adapter…"));
-
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: three_rs::BACKENDS,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
-    });
-
-    let surface = instance
-        .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
-        .map_err(|error| format!("cannot create a surface on the canvas: {error}"))?;
-
-    let adapter = match instance
-        .request_adapter(&wgpu::RequestAdapterOptions {
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        })
-        .await
-    {
-        Ok(adapter) => adapter,
-        Err(error) => {
-            no_webgpu(which.name(), &format!("requestAdapter failed: {error}"));
+    let host = match Host::new(failure).await {
+        Ok(host) => host,
+        Err(Error::NoAdapter(reason)) => {
+            no_webgpu(which.name(), &reason);
             return Ok(());
         }
+        Err(e) => return Err(e.to_string()),
     };
-
-    // The same feature request `Renderer::with_instance_async` makes: an
-    // `r32float` texture is only sampled through a filtering sampler on a
-    // device that asked for it, and a KTX2 texture only transcodes to a
-    // compressed format the device asked for. Requested when the adapter has
-    // them, exactly as the native path does, so a browser device is not
-    // quietly less capable than a desktop one.
-    let required_features = adapter.features()
-        & (wgpu::Features::FLOAT32_FILTERABLE | three_rs::renderer::COMPRESSION_FEATURES);
-
-    let (device, queue) = adapter
-        .request_device(&wgpu::DeviceDescriptor {
-            label: Some("three-rs device"),
-            required_features,
-            required_limits: wgpu::Limits::default(),
-            experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            memory_hints: wgpu::MemoryHints::MemoryUsage,
-            trace: wgpu::Trace::Off,
-        })
-        .await
-        .map_err(|error| format!("cannot create a device: {error}"))?;
-
-    // wgpu reports validation and out-of-memory errors on this callback; in a
-    // page they would otherwise only reach the devtools console, and a frame
-    // that failed validation is a black canvas with no explanation.
-    device.on_uncaptured_error(std::sync::Arc::new(|error| {
-        let message = format!("wgpu: {error}");
-        web_sys::console::error_1(&JsValue::from_str(&message));
-        // Natively an uncaptured validation error panics; a held page is being
-        // graded, so it fails here as loudly as the native ladder would.
-        if requested_hold() {
-            mark_error(&message);
-        }
-    }));
-
-    let caps = surface.get_capabilities(&adapter);
-
-    // Everything the example's `init()` will need, in place before it runs:
-    // the device it will "create", and the bytes it will "read". The
-    // device is cloned first because reconfiguring the surface on every window
-    // resize needs one and `adopt_device` takes ownership.
-    let page_device = device.clone();
-    three_rs::renderer::adopt_device(adapter, device, queue);
+    host.device()
+        .on_uncaptured_error(std::sync::Arc::new(|error| {
+            let message = format!("wgpu: {error}");
+            web_sys::console::error_1(&JsValue::from_str(&message));
+            if requested_hold() {
+                mark_error(&message);
+            }
+        }));
     preload_assets(which).await?;
-
-    // The graded frame, and nothing else: one `animate()` with both clocks
-    // pinned to 0, exactly as `tests/e2e/main.rs` runs it.
     report(&format!("{name}: rendering…"));
     three_rs::testing::pin_time(Some(0.0));
-    let mut example = which.init().await;
+    let mut example = host.initialize(which.init()).await;
     example.animate();
-    let (format, color_space) = example
-        .renderer()
-        .surface_output(&caps)
-        .map_err(|e| e.to_string())?;
-    surface.configure(
-        &page_device,
-        &surface_configuration(format, color_space, pixel_width, pixel_height),
-    );
-    present(example.renderer(), &surface, format)?;
-    report(&format!(
-        "{name} — the graded frame, {pixel_width}x{pixel_height}, rendered in this browser",
-    ));
-
-    if requested_hold() {
-        return publish_graded_frame(example.renderer()).await;
-    }
-
-    let page = Rc::new(RefCell::new(Page {
+    let page = Page {
         which,
         example,
-        surface,
-        device: page_device,
-        format,
-        color_space,
-        canvas: canvas.clone(),
         size: (graded_width, graded_height),
         origin_ms: None,
         fps_window_start_ms: 0.0,
         fps_window_frames: 0,
-    }));
-
-    // From here the page is live: full-window canvas, input, and a frame per
-    // vsync. The class is what `index.html` hangs the full-bleed layout off.
-    if let Some(body) = document().body() {
-        let _ = body.class_list().add_1("playing");
+    };
+    let mut view = host
+        .attach(canvas.clone(), page, false)
+        .map_err(|e| e.to_string())?;
+    view.present().map_err(|e| e.to_string())?;
+    report(&format!(
+        "{name} — the graded frame, {pixel_width}x{pixel_height}, rendered in this browser"
+    ));
+    if requested_hold() {
+        publish_graded_frame(view.renderer()).await?;
+        HELD.with(|held| held.replace(Some(view)));
+    } else {
+        if let Some(body) = document().body() {
+            let _ = body.class_list().add_1("playing");
+        }
+        let mut options = Options::default();
+        options.pixel_ratio = Some(which.dpr());
+        options.continuous = true;
+        let running = view.run(options, failure).map_err(|e| e.to_string())?;
+        LIVE.with(|live| live.replace(Some(running)));
+        let _ = canvas.focus();
     }
-    page.borrow_mut()
-        .resize_to(window_size().0, window_size().1);
-
-    install_input(&page, &canvas);
-    install_window_resize(&page);
-    start_animation_loop(&page);
-
     Ok(())
 }
 
@@ -753,243 +572,6 @@ async fn publish_graded_frame(renderer: &mut three_rs::Renderer) -> Result<(), S
 
     mark("graded", "1");
     Ok(())
-}
-
-/// `window.innerWidth` and `window.innerHeight`, in CSS pixels — the two
-/// numbers every one of the ported `onWindowResize()` handlers reads.
-fn window_size() -> (f64, f64) {
-    let window = window();
-    let width = window
-        .inner_width()
-        .ok()
-        .and_then(|value| value.as_f64())
-        .unwrap_or(800.0);
-    let height = window
-        .inner_height()
-        .ok()
-        .and_then(|value| value.as_f64())
-        .unwrap_or(500.0);
-    (width, height)
-}
-
-/// The `requestAnimationFrame` loop.
-///
-/// The usual two-`Rc` shape: the closure has to hold a handle to itself in
-/// order to re-request, so it is created into a cell it also captures.
-fn start_animation_loop(page: &Rc<RefCell<Page>>) {
-    type Frame = Closure<dyn FnMut(f64)>;
-
-    let holder: Rc<RefCell<Option<Frame>>> = Rc::new(RefCell::new(None));
-    let again = holder.clone();
-    let page = page.clone();
-
-    *holder.borrow_mut() = Some(Closure::new(move |timestamp: f64| {
-        page.borrow_mut().frame(timestamp);
-        if let Some(closure) = again.borrow().as_ref() {
-            request_frame(closure);
-        }
-    }));
-
-    if let Some(closure) = holder.borrow().as_ref() {
-        request_frame(closure);
-    }
-    // The holder outlives this function through the closure's own capture of
-    // `again`; leaking it is what keeps the loop alive for the tab's lifetime.
-    std::mem::forget(holder);
-}
-
-fn request_frame(closure: &Closure<dyn FnMut(f64)>) {
-    let _ = window().request_animation_frame(closure.as_ref().unchecked_ref());
-}
-
-/// Translates the canvas' DOM events into the controls' input-agnostic value
-/// types.
-///
-/// Which events: the six three.js' own `OrbitControls.connect()` binds
-/// (`pointerdown`, `pointermove`, `pointerup`, `pointercancel`, `wheel`,
-/// `contextmenu`) plus `keydown`. `contextmenu` is cancelled so that a
-/// right-drag pans instead of opening a menu, and `wheel` is bound
-/// non-passively so that it can be cancelled at all — Chrome treats a wheel
-/// listener as passive by default and would scroll the page under the canvas.
-fn install_input(page: &Rc<RefCell<Page>>, canvas: &web_sys::HtmlCanvasElement) {
-    // Arrow keys only reach an element that can hold focus.
-    let _ = canvas.set_attribute("tabindex", "0");
-    let _ = canvas.focus();
-
-    fn listen<E: wasm_bindgen::convert::FromWasmAbi + 'static>(
-        target: &web_sys::HtmlCanvasElement,
-        name: &str,
-        passive: bool,
-        mut handler: impl FnMut(E) + 'static,
-    ) {
-        let closure = Closure::<dyn FnMut(E)>::new(move |event: E| handler(event));
-        let options = web_sys::AddEventListenerOptions::new();
-        options.set_passive(passive);
-        let _ = target.add_event_listener_with_callback_and_add_event_listener_options(
-            name,
-            closure.as_ref().unchecked_ref(),
-            &options,
-        );
-        // The listener lives as long as the page does.
-        closure.forget();
-    }
-
-    {
-        let page = page.clone();
-        let canvas = canvas.clone();
-        listen(
-            &canvas.clone(),
-            "pointerdown",
-            false,
-            move |event: web_sys::PointerEvent| {
-                // Capture, so that a drag that leaves the canvas keeps arriving —
-                // `OrbitControls.js` calls `setPointerCapture` for the same reason.
-                let _ = canvas.set_pointer_capture(event.pointer_id());
-                let _ = canvas.focus();
-                event.prevent_default();
-                let mut page = page.borrow_mut();
-                if let Some((controls, mut camera)) = page.example.controls_and_camera() {
-                    controls.pointer_down(&mut camera, &pointer_event(&event));
-                };
-            },
-        );
-    }
-
-    {
-        let page = page.clone();
-        listen(
-            canvas,
-            "pointermove",
-            false,
-            move |event: web_sys::PointerEvent| {
-                event.prevent_default();
-                let mut page = page.borrow_mut();
-                if let Some((controls, mut camera)) = page.example.controls_and_camera() {
-                    controls.pointer_move(&mut camera, &pointer_event(&event));
-                };
-            },
-        );
-    }
-
-    for name in ["pointerup", "pointercancel"] {
-        let page = page.clone();
-        let canvas_for_release = canvas.clone();
-        listen(canvas, name, true, move |event: web_sys::PointerEvent| {
-            let _ = canvas_for_release.release_pointer_capture(event.pointer_id());
-            let mut page = page.borrow_mut();
-            if let Some(controls) = page.example.controls() {
-                controls.pointer_up(&pointer_event(&event));
-            }
-        });
-    }
-
-    {
-        let page = page.clone();
-        listen(canvas, "wheel", false, move |event: web_sys::WheelEvent| {
-            event.prevent_default();
-            let mut page = page.borrow_mut();
-            if let Some((controls, mut camera)) = page.example.controls_and_camera() {
-                controls.wheel(&mut camera, &wheel_event(&event));
-            };
-        });
-    }
-
-    listen(
-        canvas,
-        "contextmenu",
-        false,
-        move |event: web_sys::Event| {
-            event.prevent_default();
-        },
-    );
-
-    {
-        let page = page.clone();
-        listen(
-            canvas,
-            "keydown",
-            false,
-            move |event: web_sys::KeyboardEvent| {
-                let Some(key) = key_event(&event) else { return };
-                event.prevent_default();
-                let mut page = page.borrow_mut();
-                if let Some((controls, mut camera)) = page.example.controls_and_camera() {
-                    controls.key(&mut camera, &key);
-                };
-            },
-        );
-    }
-}
-
-/// `window.addEventListener('resize', onWindowResize)`, the line every one of
-/// the ported pages has.
-fn install_window_resize(page: &Rc<RefCell<Page>>) {
-    let page = page.clone();
-    let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
-        let (width, height) = window_size();
-        page.borrow_mut().resize_to(width, height);
-    });
-    let _ = window().add_event_listener_with_callback("resize", closure.as_ref().unchecked_ref());
-    closure.forget();
-}
-
-fn pointer_event(event: &web_sys::PointerEvent) -> three_rs::addons::controls::PointerEvent {
-    three_rs::addons::controls::PointerEvent {
-        pointer_id: event.pointer_id(),
-        pointer_type: match event.pointer_type().as_str() {
-            "touch" => PointerType::Touch,
-            "pen" => PointerType::Pen,
-            _ => PointerType::Mouse,
-        },
-        button: match event.button() {
-            0 => MouseButton::Left,
-            1 => MouseButton::Middle,
-            2 => MouseButton::Right,
-            _ => MouseButton::Other,
-        },
-        client_x: f64::from(event.client_x()),
-        client_y: f64::from(event.client_y()),
-        ctrl_key: event.ctrl_key(),
-        meta_key: event.meta_key(),
-        shift_key: event.shift_key(),
-    }
-}
-
-fn wheel_event(event: &web_sys::WheelEvent) -> three_rs::addons::controls::WheelEvent {
-    three_rs::addons::controls::WheelEvent {
-        client_x: f64::from(event.client_x()),
-        client_y: f64::from(event.client_y()),
-        delta_x: event.delta_x(),
-        delta_y: event.delta_y(),
-        // `WheelEvent.DOM_DELTA_PIXEL` / `_LINE` / `_PAGE`, which the port
-        // scales exactly as `OrbitControls._customWheelEvent` does.
-        delta_mode: match event.delta_mode() {
-            1 => WheelDelta::Line,
-            2 => WheelDelta::Page,
-            _ => WheelDelta::Pixel,
-        },
-        ctrl_key: event.ctrl_key(),
-        meta_key: event.meta_key(),
-        shift_key: event.shift_key(),
-    }
-}
-
-/// The four keys `OrbitControls` reacts to. Anything else is left to the page,
-/// unprevented.
-fn key_event(event: &web_sys::KeyboardEvent) -> Option<KeyEvent> {
-    let key = match event.key().as_str() {
-        "ArrowLeft" => Key::ArrowLeft,
-        "ArrowUp" => Key::ArrowUp,
-        "ArrowRight" => Key::ArrowRight,
-        "ArrowDown" => Key::ArrowDown,
-        _ => return None,
-    };
-    Some(KeyEvent {
-        key,
-        ctrl_key: event.ctrl_key(),
-        meta_key: event.meta_key(),
-        shift_key: event.shift_key(),
-    })
 }
 
 /// Fetches every asset the manifest names and hands it to the I/O seam under
@@ -1045,36 +627,4 @@ async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     .map_err(|error| format!("{url}: cannot read the body: {error:?}"))?;
 
     Ok(js_sys::Uint8Array::new(&buffer).to_vec())
-}
-
-/// Blits the renderer's finished canvas texture onto the page's surface.
-///
-/// The mechanism is the viewer's, unchanged: `Renderer::present` is the
-/// fullscreen blit `src/renderer/present.rs` already provides for exactly this
-/// — the renderer draws into its own canvas texture and a caller decides where
-/// that ends up. There is no second presentation path for the web.
-fn present(
-    renderer: &mut three_rs::Renderer,
-    surface: &wgpu::Surface<'static>,
-    format: wgpu::TextureFormat,
-) -> Result<(), String> {
-    let surface_texture = match surface.get_current_texture() {
-        wgpu::CurrentSurfaceTexture::Success(texture)
-        | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => texture,
-        other => return Err(format!("no surface texture to present to: {other:?}")),
-    };
-
-    let view = surface_texture
-        .texture
-        .create_view(&wgpu::TextureViewDescriptor {
-            format: Some(format),
-            ..Default::default()
-        });
-
-    if !renderer.present(&view, format) {
-        return Err("the renderer has nothing to present".into());
-    }
-
-    renderer.queue().present(surface_texture);
-    Ok(())
 }
