@@ -127,6 +127,7 @@ impl State {
             style.set_property("left", &format!("{}px", canvas.element.offset_left()))?;
             style.set_property("top", &format!("{}px", canvas.element.offset_top()))?;
         }
+        canvas.renderer().begin_timestamp_frame();
         let again = canvas.app.frame(timestamp);
         canvas.present()?;
         if let Some(layer) = overlay.as_mut() {
