@@ -15,6 +15,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 - **Embedded WebGPU views** (#208). Share a browser device across independent
   canvases with resize, input, CSS2D labels, capture and teardown.
+- **Custom light nodes** (#209). Register a node for a light type to replace or
+  extend its built-in lighting, for example to skip a light behind a uniform.
+- **GPU timestamps** (#210). Set `RendererParameters::track_timestamp` to time
+  render and compute passes, then call `Renderer::resolve_timestamps_async`.
+  A host that owns the device can create it with `Renderer::request_device`.
+- **Terrain example** (#190). A compute mesher writes packed chunks into live
+  vertex buffers, with palette and mask updates and depth-aware water.
+- **Rigs example** (#211). A crowd of instanced glTF characters reads its bone
+  poses from the changed layers of a `DataArrayTexture`.
 - **3D chart examples** (#172). Render a dynamic wave surface or instanced
   bars with orbit controls, picking and CSS2D axis labels.
 - Add instanced city and planet examples with picking and CSS2D labels (#173).
