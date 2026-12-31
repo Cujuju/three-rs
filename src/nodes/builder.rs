@@ -683,6 +683,8 @@ impl NodeCache {
 /// See `docs/nodes.md` §38.
 #[derive(Clone)]
 pub(crate) struct BuildContext {
+    pub(crate) positions: Rc<super::tsl::PositionAccessors>,
+    pub(crate) accessors: Rc<super::tsl::Accessors>,
     /// `NodeBuilder.subBuildLayers`, one layer deep: `NORMAL` is the only name
     /// the ladder needs. Three keeps it on the builder beside `context`.
     pub(crate) sub_build: Option<&'static str>,
@@ -762,6 +764,8 @@ pub(crate) struct BuildContext {
 impl Default for BuildContext {
     fn default() -> Self {
         Self {
+            positions: Default::default(),
+            accessors: Default::default(),
             sub_build: None,
             override_nodes: None,
             setup_normal: None,
@@ -819,7 +823,39 @@ impl Drop for ContextGuard {
 /// in force until the returned guard is dropped.
 pub(crate) fn push_context(edit: impl FnOnce(&mut BuildContext)) -> ContextGuard {
     let mut cx = current_context(BuildContext::clone);
+    // Position feeds the normal frame. Changing the normal alone preserves
+    // position identity between the normal map and the rest of the material.
+    let position_inputs = |cx: &BuildContext| {
+        let overrides = cx.override_nodes.as_ref();
+        (
+            cx.setup_position_view.as_ref().map(NodeRef::key),
+            overrides
+                .and_then(|o| o.position_view.as_ref())
+                .map(NodeRef::key),
+        )
+    };
+    let normal_inputs = |cx: &BuildContext| {
+        let overrides = cx.override_nodes.as_ref();
+        (
+            cx.setup_normal.as_ref().map(NodeRef::key),
+            cx.setup_clearcoat_normal.as_ref().map(NodeRef::key),
+            overrides
+                .and_then(|o| o.position_view_direction.as_ref())
+                .map(NodeRef::key),
+            overrides
+                .and_then(|o| o.normal_view.as_ref())
+                .map(NodeRef::key),
+        )
+    };
+    let position = position_inputs(&cx);
+    let normal = normal_inputs(&cx);
     edit(&mut cx);
+    if position != position_inputs(&cx) {
+        cx.positions = Default::default();
+        cx.accessors = Default::default();
+    } else if normal != normal_inputs(&cx) {
+        cx.accessors = Default::default();
+    }
     BUILD_CONTEXT.with(|stack| {
         let mut stack = stack.borrow_mut();
         stack.push(cx);
