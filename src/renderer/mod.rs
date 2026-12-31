@@ -32,6 +32,8 @@ mod shadow_targets;
 mod ssaa_pass;
 #[cfg(not(target_arch = "wasm32"))]
 mod subgroups;
+mod timestamp;
+pub use timestamp::{Timestamp, TimestampQuery};
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -1791,6 +1793,7 @@ pub struct Renderer {
     /// How many `render()` / `render_quad()` calls are running: more than
     /// one while a pass renders from inside a draw. Three's `_callDepth`.
     call_depth: u32,
+    timestamps: timestamp::Timestamps,
     /// Every render context's occlusion queries and results — see
     /// `occlusion.rs`.
     occlusion: occlusion::Occlusion,
@@ -1987,6 +1990,8 @@ pub struct Renderer {
 #[derive(Clone, Copy, Debug, Default)]
 #[non_exhaustive]
 pub struct RendererParameters {
+    /// Request and record GPU pass timings when the device supports timestamp queries.
+    pub track_timestamp: bool,
     /// Require a native backend. Defaults to [`BACKENDS`]. Enable the matching
     /// wgpu feature and include it in any caller-supplied instance.
     /// An externally supplied device already determines the adapter.
@@ -2166,12 +2171,15 @@ impl Renderer {
         //
         // `TEXTURE_FORMAT_16BIT_NORM` gates `r16unorm` and its relatives, part of
         // WebGPU's `texture-formats-tier1`, which three requests the same way.
-        let wanted = wgpu::Features::FLOAT32_FILTERABLE
+        let mut wanted = wgpu::Features::FLOAT32_FILTERABLE
             | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
             | COMPRESSION_FEATURES
             | SUBGROUP_FEATURES;
+        if parameters.track_timestamp {
+            wanted |= wgpu::Features::TIMESTAMP_QUERY;
+        }
         let required_features = adapter.features() & wanted;
 
         let (device, queue) = adapter
@@ -2233,6 +2241,7 @@ impl Renderer {
         let clip_distances = device.features().contains(wgpu::Features::CLIP_DISTANCES);
 
         Self {
+            timestamps: timestamp::Timestamps::new(parameters.track_timestamp, &device),
             device,
             queue,
             adapter_info,
@@ -2510,6 +2519,7 @@ impl Renderer {
     pub fn rebuilt_on(&self, instance: wgpu::Instance) -> Result<Self, Error> {
         let mut renderer = Self::with_instance(
             RendererParameters {
+                track_timestamp: self.timestamps.requested,
                 backend: Some(self.adapter_info.backend),
                 power_preference: self.power_preference,
                 antialias: self.samples > 0,
@@ -5500,7 +5510,7 @@ impl Renderer {
 
     /// One render pass over already-resolved draws.
     fn record_pass(
-        &self,
+        &mut self,
         encoder: &mut wgpu::CommandEncoder,
         draws: &[Draw],
         target: &PassTarget,
@@ -5562,6 +5572,7 @@ impl Renderer {
             }));
         }
 
+        let timing = self.timestamp_pair(TimestampQuery::Render);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("three-rs pass"),
             color_attachments: &color_attachments,
@@ -5593,7 +5604,7 @@ impl Renderer {
                 }
             }),
             occlusion_query_set,
-            timestamp_writes: None,
+            timestamp_writes: timing.as_ref().map(timestamp::Pair::render),
             multiview_mask: None,
         });
 
@@ -6013,10 +6024,11 @@ impl Renderer {
                 label: Some("three-rs compute"),
             });
         {
+            let timing = self.timestamp_pair(TimestampQuery::Compute);
             let gpu = &self.compute_pipelines[&program.cache_key].gpu;
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("three-rs compute pass"),
-                timestamp_writes: None,
+                timestamp_writes: timing.as_ref().map(timestamp::Pair::compute),
             });
             pass.set_pipeline(&gpu.pipeline);
             for (index, group) in bind_groups.iter().enumerate() {
