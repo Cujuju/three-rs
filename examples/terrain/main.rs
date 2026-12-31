@@ -12,10 +12,14 @@ fn main() {
     parameters.antialias = true;
     let mut renderer = Renderer::new(parameters).unwrap();
     let mut app = terrain::App::new(&mut renderer, 960.0, 720.0);
-    app.remesh(&renderer, 0.5);
+
     app.warm_up(&mut renderer);
     app.render(&mut renderer, 0.0);
 
+    app.mesher.grow(&renderer);
+    app.east.borrow_mut().visible = true;
+    // The eastern material uploads its snow mask on its first draw.
+    app.render(&mut renderer, 0.0);
     app.remesh(&renderer, 1.8);
     app.ground.expose_rock(&renderer);
     app.ground.snow_patch(&renderer);

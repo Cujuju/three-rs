@@ -3,8 +3,8 @@ use std::rc::Rc;
 use three_rs::materials::Side;
 use three_rs::nodes::node::SettableValue;
 use three_rs::nodes::tsl::{
-    data_array_texture, int, mix, position_world, smoothstep, texture_uv, uniform_settable, vec2,
-    vec3,
+    attribute, data_array_texture, diffuse_color, mix, output_property, position_geometry,
+    position_world, smoothstep, texture_uv, uniform_settable, vec2, vec3, vec3_join, vec4_join,
 };
 use three_rs::nodes::Type;
 use three_rs::textures::{DataArrayTexture, MinFilter};
@@ -14,14 +14,14 @@ use three_rs::{
 
 const WHITE: Color = Color::new(1.0, 1.0, 1.0);
 const MASK_SIZE: u32 = 8;
-const SAND: [f32; 4] = [0.78, 0.55, 0.28, 1.0];
-const MEADOW: [f32; 4] = [0.18, 0.44, 0.12, 1.0];
-const ROCK: [f32; 4] = [0.34, 0.26, 0.22, 1.0];
+const SAND: [f32; 4] = [0.78, 0.55, 0.28, 0.0];
+const MEADOW: [f32; 4] = [0.18, 0.44, 0.12, 0.0];
+const ROCK: [f32; 4] = [0.34, 0.26, 0.22, 0.12];
 const UPLAND_LAYER: u32 = 1;
 
 pub struct Ground {
     mask: Texture,
-    palette: DataArrayTexture,
+    pub palette: DataArrayTexture,
 }
 
 impl Ground {
@@ -38,16 +38,28 @@ impl Ground {
         Self { mask, palette }
     }
 
-    pub fn material(&self) -> MeshStandardNodeMaterial {
-        let point = position_world();
-        let uv = point.xz().div(SPAN).add(0.5);
-        let patch = texture_uv(&self.mask, uv).x();
-        let band = |layer| data_array_texture(&self.palette, vec2(0.5, 0.5), int(layer)).rgb();
-        let shore = smoothstep(0.02, 0.25, point.y());
-        let land = mix(band(0), band(UPLAND_LAYER.into()), shore);
-        let snow = smoothstep(0.85, 1.45, point.y()).mul(patch);
+    pub fn material(&self, snowy: bool) -> MeshStandardNodeMaterial {
+        let key = attribute("terrainKey", Type::Vec2);
+        let slot = key.y().mul(i16::MAX as f64).round().to_int();
+        let band = data_array_texture(&self.palette, vec2(0.5, 0.5), slot);
         let mut material = MeshStandardNodeMaterial::standard(WHITE, 0.92, 0.0);
-        material.color_node = Some(mix(land, vec3(0.93, 0.96, 1.0), snow));
+        material.flat_shading = true;
+        material.position_node =
+            Some(vec3_join(vec![position_geometry().xy(), key.x()]).mul(super::mesher::SCALE));
+        material.color_node = Some(if snowy {
+            let point = position_world();
+            let uv = point.xz().div(SPAN).add(0.5);
+            let patch = texture_uv(&self.mask, uv).x();
+            let snow = smoothstep(0.85, 1.45, point.y()).mul(patch);
+            mix(band.rgb(), vec3(0.93, 0.96, 1.0), snow)
+        } else {
+            band.rgb()
+        });
+        let lit = output_property();
+        material.output_node = Some(vec4_join(vec![
+            mix(lit.rgb(), diffuse_color().rgb(), band.a()),
+            lit.a(),
+        ]));
         // The height field is an open sheet, with no underside to cast from.
         material.shadow_side = Some(Side::Double);
         material
@@ -109,10 +121,19 @@ pub fn water() -> (ObjectRef, SettableValue) {
     let swell = p.dot(vec2(4.0, 9.0)).sub(time.mul(1.8)).sin();
     let ripple = p.dot(vec2(-7.0, 16.0)).add(time.mul(2.4)).sin();
     let crest = smoothstep(1.1, 1.25, swell.add(ripple.mul(0.55)));
-    let mut material = MeshStandardNodeMaterial::standard(WHITE, 0.3, 0.0);
+    use three_rs::nodes::display::{linear_depth, viewport_linear_depth};
+    let mut material = three_rs::MeshPhysicalNodeMaterial::physical(WHITE, 0.3, 0.0);
+    let depth = viewport_linear_depth().sub(linear_depth());
+    let shallows = smoothstep(0.0, 0.025, depth);
+    material.physical_nodes.specular_color = Some(mix(
+        vec3(0.4, 0.7, 0.8),
+        vec3(1.0, 1.0, 1.0),
+        shallows.clone(),
+    ));
+    material.opacity_node = Some(shallows.mul(0.6).add(0.25));
     material.color_node = Some(mix(vec3(0.015, 0.24, 0.34), vec3(0.32, 0.78, 0.82), crest));
     material.transparent = true;
-    material.opacity = 0.8;
+
     material.depth_write = false;
     material.side = Side::Double;
     let mut surface = plane_geometry(SPAN, SPAN, 1, 1);
