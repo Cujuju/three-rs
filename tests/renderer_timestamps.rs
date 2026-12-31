@@ -129,6 +129,12 @@ fn full_pool_counts_skips_and_recovers_after_resolve() {
     }
     let full = block_on(renderer.resolve_timestamps_async(Compute)).unwrap();
     assert_eq!(full.skipped_passes, 1);
+    assert_eq!(full.invalid_passes, 0);
+    assert!(full
+        .passes
+        .iter()
+        .map(|p| p.id.call)
+        .eq(2..=PASSES_PER_POOL as u64 + 1));
     renderer.compute(&kernel).unwrap();
     let pending = renderer.resolve_timestamps_async(Compute);
     drop(renderer);
@@ -143,6 +149,7 @@ fn screen_calls_and_nested_compute_share_one_display_tick() {
     if !renderer.track_timestamp() {
         return;
     }
+    renderer.set_output_color_space(three_rs::ColorSpace::LinearSrgb);
     let frame = renderer.begin_timestamp_frame();
     let kernel = ComputeFlow::new(Vec::new(), 1);
     renderer.compute(&kernel).unwrap();
@@ -212,4 +219,95 @@ fn resolve_without_more_frames_exits_cleanly() {
         .status()
         .unwrap();
     assert!(status.success(), "child exited with {status}");
+}
+
+#[test]
+fn on_init_is_submitted_first_but_numbered_after_its_caller() {
+    let mut renderer = Renderer::new(tracked()).unwrap();
+    if !renderer.track_timestamp() {
+        return;
+    }
+    let mut kernel = ComputeFlow::new(Vec::new(), 1);
+    kernel.on_init = Some(Box::new(ComputeFlow::new(Vec::new(), 2)));
+    renderer.compute(&kernel).unwrap();
+    let sample = block_on(renderer.resolve_timestamps_async(Compute)).unwrap();
+    assert!(sample.passes.iter().map(|p| p.id.call).eq([2, 1]));
+}
+
+#[test]
+fn lost_device_ends_pending_and_later_requests() {
+    let mut renderer = Renderer::new(tracked()).unwrap();
+    if !renderer.track_timestamp() {
+        return;
+    }
+    renderer.compute(&ComputeFlow::new(Vec::new(), 1)).unwrap();
+    let pending = renderer.resolve_timestamps_async(Compute);
+    renderer.device().destroy();
+    assert_eq!(block_on(pending), None);
+    assert_eq!(block_on(renderer.resolve_timestamps_async(Compute)), None);
+    assert!(!renderer.track_timestamp());
+}
+
+#[test]
+fn shadow_output_and_present_are_distinct_calls() {
+    use three_rs::{
+        lights::ShadowMapType,
+        Color, DirectionalLight, OrthographicCamera, Scene,
+        TimestampContext::{Output, Present, Shadow, VsmHorizontal, VsmVertical},
+    };
+    let mut renderer = Renderer::new(tracked()).unwrap();
+    if !renderer.track_timestamp() {
+        return;
+    }
+    renderer.shadow_map_enabled = true;
+    renderer.shadow_map_type = ShadowMapType::Vsm;
+    renderer.set_output_color_space(three_rs::ColorSpace::Srgb);
+    let scene = Scene::new();
+    let light = DirectionalLight::new(Color::new(1.0, 1.0, 1.0), 1.0);
+    light.borrow_mut().cast_shadow = true;
+    scene.add(&light);
+    let id = light.borrow().id;
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.0, 1.0);
+    renderer.set_size(16.0, 16.0);
+    renderer.render(&scene, &mut camera);
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let surface = renderer.device().create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size: wgpu::Extent3d {
+            width: 16,
+            height: 16,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    assert!(renderer.present(&surface.create_view(&Default::default()), format));
+    let sample = block_on(renderer.resolve_timestamps_async(Render)).unwrap();
+    let expected = [
+        Shadow(id, None),
+        VsmVertical(id),
+        VsmHorizontal(id),
+        three_rs::TimestampContext::Scene(scene.node.borrow().id, None),
+        Output,
+        Present,
+    ];
+    assert!(sample.passes.iter().map(|p| p.id.context).eq(expected));
+    assert!(sample
+        .passes
+        .iter()
+        .map(|p| p.id.call)
+        .eq([2, 3, 4, 1, 5, 6]));
+    assert_eq!(
+        sample.duration,
+        sample
+            .passes
+            .iter()
+            .filter(|p| p.id.context != Present)
+            .map(|p| p.duration)
+            .sum::<std::time::Duration>()
+    );
 }

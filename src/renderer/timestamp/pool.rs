@@ -1,4 +1,4 @@
-use super::{Completion, PassTimestamp, Timestamp, TimestampId};
+use super::{Completion, PassTimestamp, Timestamp, TimestampContext, TimestampId};
 use crate::renderer::info::Latest;
 use std::{sync::Arc, time::Duration};
 
@@ -114,33 +114,25 @@ impl Pool {
             .map_async(wgpu::MapMode::Read, move |mapped| {
                 let result = mapped.ok().and_then(|()| {
                     let read = read.upgrade()?;
-                    let passes = read
+                    let times = read
                         .slice(..size)
                         .get_mapped_range()
                         .ok()
-                        .and_then(|bytes| {
-                            let times: Vec<[u64; QUERIES_PER_PASS as usize]> =
-                                bytemuck::pod_collect_to_vec(&bytes);
-                            ids.into_iter()
-                                .zip(times)
-                                .map(|(id, [start, end])| {
-                                    let ns = end.checked_sub(start)? as f64 * period;
-                                    Some(PassTimestamp {
-                                        id,
-                                        duration: Duration::try_from_secs_f64(ns / 1e9).ok()?,
-                                    })
-                                })
-                                .collect::<Option<Vec<_>>>()
-                        });
+                        .map(|bytes| bytemuck::pod_collect_to_vec(&bytes));
                     read.unmap();
-                    let mut passes = passes?;
-                    let oldest = (skipped_passes % passes.len() as u64) as usize;
-                    passes.rotate_left(oldest);
-                    let frame = passes.last()?.id.frame;
+                    let mut times = times?;
+                    let mut ids = ids;
+                    let oldest = (skipped_passes % ids.len() as u64) as usize;
+                    ids.rotate_left(oldest);
+                    times.rotate_left(oldest);
+                    let frame = ids.last()?.frame;
+                    let passes = valid_passes(ids, times, period);
+                    let invalid_passes = count as usize / QUERIES_PER_PASS as usize - passes.len();
                     let duration = passes
                         .iter()
-                        .rev()
-                        .take_while(|p| p.id.frame == frame)
+                        .filter(|p| {
+                            p.id.frame == frame && p.id.context != TimestampContext::Present
+                        })
                         .try_fold(Duration::ZERO, |sum, p| sum.checked_add(p.duration))?;
                     let mut last = latest.lock().unwrap();
                     let sequence = last.as_ref().map_or(1, |sample| sample.sequence + 1);
@@ -149,6 +141,7 @@ impl Pool {
                         sequence,
                         duration,
                         skipped_passes,
+                        invalid_passes,
                         passes: passes.into(),
                     };
                     *last = Some(sample.clone());
@@ -156,5 +149,41 @@ impl Pool {
                 });
                 state.finish(result);
             });
+    }
+}
+
+fn valid_passes(
+    ids: Vec<TimestampId>,
+    times: Vec<[u64; QUERIES_PER_PASS as usize]>,
+    period: f64,
+) -> Vec<PassTimestamp> {
+    ids.into_iter()
+        .zip(times)
+        .filter_map(|(id, [start, end])| {
+            let ns = end.checked_sub(start)? as f64 * period;
+            Some(PassTimestamp {
+                id,
+                duration: Duration::try_from_secs_f64(ns / 1e9).ok()?,
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reversed_pair_does_not_discard_neighbors() {
+        let ids = (1..=3)
+            .map(|call| TimestampId {
+                frame: 1,
+                call,
+                context: TimestampContext::Output,
+                pass: 0,
+            })
+            .collect();
+        let valid = valid_passes(ids, vec![[1, 4], [9, 3], [10, 14]], 1.0);
+        assert!(valid.iter().map(|p| p.id.call).eq([1, 3]));
     }
 }

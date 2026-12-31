@@ -4,6 +4,14 @@ use std::future::poll_fn;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, Weak};
 use std::task::{Poll, Waker};
+#[cfg(not(target_arch = "wasm32"))]
+use std::{
+    cell::OnceCell,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
+};
 
 #[derive(Clone, Default)]
 pub(super) struct Driver(Rc<Requests>);
@@ -12,6 +20,10 @@ pub(super) struct Driver(Rc<Requests>);
 struct Requests {
     active: RefCell<[Weak<Completion>; 2]>,
     failed: Cell<bool>,
+    #[cfg(not(target_arch = "wasm32"))]
+    probe: OnceCell<wgpu::Buffer>,
+    #[cfg(not(target_arch = "wasm32"))]
+    timer: OnceCell<mpsc::Sender<Weak<Completion>>>,
 }
 
 impl Driver {
@@ -23,43 +35,74 @@ impl Driver {
         &self,
         kind: TimestampQuery,
         state: &Arc<Completion>,
-        start: impl FnOnce(),
+        _device: &wgpu::Device,
     ) {
         self.0.active.borrow_mut()[kind as usize] = Arc::downgrade(state);
         #[cfg(not(target_arch = "wasm32"))]
-        self.guard(|| {
-            start();
-            true
+        self.0.probe.get_or_init(|| {
+            _device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("three-rs timestamp device probe"),
+                size: wgpu::MAP_ALIGNMENT,
+                usage: wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            })
         });
-        #[cfg(target_arch = "wasm32")]
-        start();
     }
 
-    // wgpu 30's native handle_error_fatal unwinds on device loss instead of
-    // returning a PollError. Both pools depend on the same device.
+    // Queue submission drives native callbacks without Device::poll's fatal
+    // device-loss path. A map on an already lost device fails synchronously.
     #[cfg(not(target_arch = "wasm32"))]
-    fn guard(&self, operation: impl FnOnce() -> bool) {
-        if !std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation)).unwrap_or(false) {
+    fn progress(&self, queue: &wgpu::Queue) {
+        let probe = self.0.probe.get().expect("started readback has a probe");
+        let failed = Arc::new(AtomicBool::new(false));
+        let signal = failed.clone();
+        probe
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| {
+                signal.store(result.is_err(), Ordering::Release);
+            });
+        if failed.load(Ordering::Acquire) {
             self.0.failed.set(true);
             let active = self.0.active.take();
             for request in active.iter().filter_map(Weak::upgrade) {
                 request.finish(None);
             }
+            return;
         }
+        queue.submit([]);
+        // The probe has no GPU uses. Unmap also cancels any outstanding map
+        // if loss interrupted submission, before the next progress check.
+        probe.unmap();
     }
 
-    pub(super) fn poll(&self, _device: &wgpu::Device) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if self
-            .0
-            .active
-            .borrow()
-            .iter()
-            .filter_map(Weak::upgrade)
-            .any(|p| !p.done())
-        {
-            self.guard(|| _device.poll(wgpu::PollType::Poll).is_ok());
-        }
+    // One sleeping timer per active driver. It only holds weak requests.
+    // Dropping the last driver disconnects the channel and ends the timer.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn wake_later(&self, request: Weak<Completion>) {
+        let timer = self.0.timer.get_or_init(|| {
+            let (send, receive) = mpsc::channel::<Weak<Completion>>();
+            std::thread::spawn(move || {
+                // Limit idle-executor polls to one per millisecond per map.
+                const RETRY: std::time::Duration = std::time::Duration::from_millis(1);
+                while let Ok(first) = receive.recv() {
+                    std::thread::sleep(RETRY);
+                    let mut batch = vec![first];
+                    batch.extend(receive.try_iter());
+                    for request in batch.into_iter().filter_map(|weak| weak.upgrade()) {
+                        let waiters = {
+                            let mut state = request.0.lock().unwrap();
+                            state.timer = false;
+                            std::mem::take(&mut state.waiters)
+                        };
+                        for waker in waiters {
+                            waker.wake();
+                        }
+                    }
+                }
+            });
+            send
+        });
+        timer.send(request).expect("timestamp timer is alive");
     }
 }
 
@@ -95,12 +138,13 @@ impl Completion {
 
     pub(super) async fn wait(
         self: Arc<Self>,
-        driver: Driver,
-        device: wgpu::Device,
+        _driver: Driver,
+        _queue: wgpu::Queue,
     ) -> Option<Timestamp> {
         poll_fn(move |cx| {
+            #[cfg(not(target_arch = "wasm32"))]
             if !self.done() {
-                driver.poll(&device);
+                _driver.progress(&_queue);
             }
             let mut state = self.0.lock().unwrap();
             if let Some(result) = &state.result {
@@ -112,35 +156,10 @@ impl Completion {
             #[cfg(not(target_arch = "wasm32"))]
             if !state.timer {
                 state.timer = true;
-                Self::wake_later(Arc::downgrade(&self));
+                _driver.wake_later(Arc::downgrade(&self));
             }
             Poll::Pending
         })
         .await
-    }
-
-    // Native map callbacks require a poll even when the host stops drawing.
-    // This timer owns no GPU handles. Only the awaiting task polls the device.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn wake_later(request: Weak<Self>) {
-        // Bound idle executor wakeups to one per millisecond per pending map.
-        const RETRY: std::time::Duration = std::time::Duration::from_millis(1);
-        std::thread::spawn(move || loop {
-            std::thread::sleep(RETRY);
-            let Some(request) = request.upgrade() else {
-                return;
-            };
-            let waiters = {
-                let mut state = request.0.lock().unwrap();
-                if state.waiters.is_empty() {
-                    state.timer = false;
-                    return;
-                }
-                std::mem::take(&mut state.waiters)
-            };
-            for waker in waiters {
-                waker.wake();
-            }
-        });
     }
 }

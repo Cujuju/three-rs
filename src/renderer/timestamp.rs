@@ -24,6 +24,7 @@ pub enum TimestampQuery {
 /// Identity of a timed call. Render contexts use the scene or quad material
 /// and destination texture (None for screen). Compute uses the flow key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum TimestampContext {
     /// Scene object ID and destination texture ID.
     Scene(u32, Option<usize>),
@@ -33,6 +34,16 @@ pub enum TimestampContext {
     Compute(u64),
     /// Clear destination texture ID.
     Clear(Option<usize>),
+    /// Light ID and optional point-light cube face.
+    Shadow(u32, Option<usize>),
+    /// Light ID and blur direction.
+    VsmVertical(u32),
+    /// Horizontal variance shadow map blur for a light.
+    VsmHorizontal(u32),
+    /// Canvas output transform.
+    Output,
+    /// Viewer surface blit, reported separately from the render total.
+    Present,
 }
 
 /// Typed counterpart of the backend timestamp UID. A call may encode several passes.
@@ -64,11 +75,14 @@ pub struct Timestamp {
     pub frame: u64,
     /// Increases on each successful resolve, even within the same frame.
     pub sequence: u64,
-    /// Last frame's scene/quad or compute time. Excludes presentation and mip generation.
+    /// Last frame's render or compute time, excluding presentation and mip generation.
+    /// Without [Renderer::begin_timestamp_frame] this totals all frames since the last resolve.
     pub duration: Duration,
     /// Number of oldest passes evicted from this batch when the pool filled.
     pub skipped_passes: u64,
-    /// All retained passes, in submission order.
+    /// Reversed or unrepresentable timestamp pairs omitted from this batch.
+    pub invalid_passes: usize,
+    /// All valid retained passes in submission order, including presentation.
     pub passes: Arc<[PassTimestamp]>,
 }
 
@@ -148,7 +162,6 @@ impl Renderer {
         let Some(t) = &mut self.timestamps.active else {
             return 0;
         };
-        t.driver.poll(&self.device);
         t.frame += 1;
         t.calls = [0; 2];
         t.frame
@@ -167,7 +180,6 @@ impl Renderer {
         context: impl FnOnce(Option<usize>) -> TimestampContext,
     ) -> Option<TimestampId> {
         let t = self.timestamps.active.as_mut()?;
-        t.driver.poll(&self.device);
         let target = self.render_target.as_ref().map(|r| r.texture().id());
         let calls = &mut t.calls[TimestampQuery::Render as usize];
         *calls += 1;
@@ -179,29 +191,30 @@ impl Renderer {
         })
     }
 
-    pub(super) fn timestamp_pair(
-        &mut self,
-        kind: TimestampQuery,
-        compute_key: Option<u64>,
-    ) -> Option<Pair> {
+    pub(super) fn reserve_compute(&mut self, key: u64) -> Option<TimestampId> {
+        let t = self.timestamps.active.as_mut()?;
+        let calls = &mut t.calls[TimestampQuery::Compute as usize];
+        *calls += 1;
+        Some(TimestampId {
+            frame: t.frame,
+            call: *calls,
+            context: TimestampContext::Compute(key),
+            pass: 0,
+        })
+    }
+
+    pub(super) fn timestamp_pair(&mut self, compute: Option<TimestampId>) -> Option<Pair> {
         let t = self.timestamps.active.as_mut()?;
         if t.driver.failed() {
             return None;
         }
-        let id = if let Some(key) = compute_key {
-            let calls = &mut t.calls[kind as usize];
-            *calls += 1;
-            TimestampId {
-                frame: t.frame,
-                call: *calls,
-                context: TimestampContext::Compute(key),
-                pass: 0,
-            }
+        let (kind, id) = if let Some(id) = compute {
+            (TimestampQuery::Compute, id)
         } else {
             let current = t.render.as_mut()?;
             let id = *current;
             current.pass += 1;
-            id
+            (TimestampQuery::Render, id)
         };
         Some(
             t.pools[kind as usize]
@@ -230,9 +243,8 @@ impl Renderer {
                 return None;
             }
             let state = Arc::new(Completion::default());
-            t.driver.start(kind, &state, || {
-                pool.resolve(&self.device, &self.queue, latest, state.clone())
-            });
+            t.driver.start(kind, &state, &self.device);
+            pool.resolve(&self.device, &self.queue, latest, state.clone());
             pool.pending = Some(state.clone());
             Some((state, t.driver.clone(), pool.read.clone()))
         });
@@ -240,10 +252,10 @@ impl Renderer {
             .track_timestamp()
             .then(|| self.info.timestamp(kind))
             .flatten();
-        let device = pending.as_ref().map(|_| self.device.clone());
+        let queue = pending.as_ref().map(|_| self.queue.clone());
         async move {
-            match (pending, device) {
-                (Some((state, driver, _read)), Some(device)) => state.wait(driver, device).await,
+            match (pending, queue) {
+                (Some((state, driver, _read)), Some(queue)) => state.wait(driver, queue).await,
                 _ => previous,
             }
         }
