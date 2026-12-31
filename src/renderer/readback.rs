@@ -2,6 +2,7 @@
 //! (`src/renderers/common/ReadbackBuffer.js`): a storage buffer's bytes back
 //! on the CPU, through a temporary staging buffer or one the caller keeps.
 
+use crate::renderer::gpu::{self, Allocate};
 use std::ops::Deref;
 use std::rc::{Rc, Weak};
 
@@ -46,7 +47,7 @@ pub struct ReadbackBuffer {
 #[derive(Debug)]
 struct Staging {
     device: wgpu::Device,
-    buffer: wgpu::Buffer,
+    buffer: gpu::Buffer,
 }
 
 impl ReadbackBuffer {
@@ -103,7 +104,7 @@ impl ReadbackBuffer {
     pub fn dispose(self) {}
 
     /// The staging buffer on `device`, made on the first read there.
-    fn staging(&mut self, device: &wgpu::Device) -> wgpu::Buffer {
+    fn staging(&mut self, device: &wgpu::Device) -> gpu::Buffer {
         if let Some(staging) = self.gpu.as_ref().filter(|s| s.device == *device) {
             return staging.buffer.clone();
         }
@@ -184,8 +185,8 @@ impl ReadbackTally {
     }
 }
 
-fn create_staging(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
+fn create_staging(device: &wgpu::Device, label: &str, size: u64) -> gpu::Buffer {
+    device.allocate_buffer(&wgpu::BufferDescriptor {
         label: Some(label),
         size,
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
@@ -290,7 +291,7 @@ impl Renderer {
         source: ReadbackSource<'_>,
         offset: u64,
         count: Option<u64>,
-    ) -> Result<(wgpu::Buffer, u64), Error> {
+    ) -> Result<(gpu::Buffer, u64), Error> {
         self.sweep_readback_buffers();
         let buffer = self.readback_source(source);
         let length = read_length(buffer.size(), offset, count)?;
@@ -306,7 +307,7 @@ impl Renderer {
         target: &mut ReadbackBuffer,
         offset: u64,
         count: Option<u64>,
-    ) -> Result<(wgpu::Buffer, u64), Error> {
+    ) -> Result<(gpu::Buffer, u64), Error> {
         if target.state != State::Released {
             return Err(readback_error(
                 "ReadbackBuffer must be released before being used again",
@@ -330,7 +331,7 @@ impl Renderer {
 
     /// The GPU buffer behind `source`, created with its initial contents if no
     /// kernel or draw has used it yet.
-    fn readback_source(&mut self, source: ReadbackSource<'_>) -> wgpu::Buffer {
+    fn readback_source(&mut self, source: ReadbackSource<'_>) -> gpu::Buffer {
         match source {
             ReadbackSource::Storage(attribute) => {
                 let init = attribute.init_words(false);
@@ -348,9 +349,9 @@ impl Renderer {
 
     fn copy_for_readback(
         &self,
-        source: &wgpu::Buffer,
+        source: &gpu::Buffer,
         offset: u64,
-        staging: &wgpu::Buffer,
+        staging: &gpu::Buffer,
         length: u64,
     ) {
         let mut encoder = self
@@ -394,7 +395,7 @@ impl Renderer {
     }
 }
 
-fn take_bytes(staging: &wgpu::Buffer, length: u64) -> Result<Vec<u8>, Error> {
+fn take_bytes(staging: &gpu::Buffer, length: u64) -> Result<Vec<u8>, Error> {
     let bytes = staging
         .slice(..length)
         .get_mapped_range()

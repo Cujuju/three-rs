@@ -10,6 +10,7 @@
 //! so an answer reaches `isOccluded()` two frames after the draw it measured,
 //! at the earliest. Frame one, the graded one, never has an answer.
 
+use crate::renderer::gpu::{self, Allocate};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
@@ -46,7 +47,7 @@ const FAILED: u8 = 2;
 /// A read-back buffer and the objects its queries measured, in query order —
 /// `occlusionQueryBuffer` with `occlusionQueryObjects`.
 struct Readback {
-    buffer: wgpu::Buffer,
+    buffer: gpu::Buffer,
     objects: Vec<u32>,
 }
 
@@ -102,7 +103,7 @@ pub(super) fn query_objects(draws: impl Iterator<Item = (Option<u32>, bool)>) ->
 #[derive(Default)]
 pub(super) struct Occlusion {
     contexts: HashMap<ContextKey, OcclusionContext>,
-    resolve_buffers: HashMap<u64, wgpu::Buffer>,
+    resolve_buffers: HashMap<u64, gpu::Buffer>,
 }
 
 impl Occlusion {
@@ -205,7 +206,7 @@ impl Occlusion {
             .resolve_buffers
             .entry(size)
             .or_insert_with(|| {
-                device.create_buffer(&wgpu::BufferDescriptor {
+                device.allocate_buffer(&wgpu::BufferDescriptor {
                     label: Some("occlusionQueryResolve"),
                     size,
                     usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
@@ -213,7 +214,7 @@ impl Occlusion {
                 })
             })
             .clone();
-        let read = device.create_buffer(&wgpu::BufferDescriptor {
+        let read = device.allocate_buffer(&wgpu::BufferDescriptor {
             label: Some("occlusionQueryRead"),
             size,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,

@@ -1127,7 +1127,9 @@ impl Texture {
     /// been uploaded yet or its renderer-owned upload expired.
     ///
     /// Compatible clones from [`clone_texture`](Self::clone_texture) share the
-    /// same underlying `wgpu::Texture` handle.
+    /// same underlying `wgpu::Texture` handle. In a browser, keep a wgpu
+    /// clone alive while using its raw JavaScript texture or recording host
+    /// commands through submission. The last wgpu owner releases GPU memory.
     pub fn with_gpu<R>(&self, f: impl FnOnce(&wgpu::Texture) -> R) -> R {
         let gpu = self
             .0
