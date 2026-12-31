@@ -220,6 +220,123 @@ fn buffer_refuses_a_short_array() {
     buffer(vec![0.0f32; 12], Type::Vec4, 4);
 }
 
+#[test]
+fn previous_instance_transform_precedes_the_current_position_node() {
+    use three_rs::materials::MrtContext;
+    use three_rs::nodes::{mrt, velocity::velocity};
+
+    let mut material = MeshBasicNodeMaterial::new();
+    material.position_node = Some(position_local().add(vec3(2.0, 0.0, 0.0)));
+    let ctx = SetupContext {
+        instance_count: Some(1),
+        instanced: true,
+        mrt: Some(MrtContext {
+            node: mrt(vec![
+                ("output", output_property()),
+                ("velocity", velocity()),
+            ]),
+            attachments: vec!["output".into(), "velocity".into()],
+            output_types: Vec::new(),
+        }),
+        ..SetupContext::default()
+    };
+    let vertex = build(&material, &ctx).vertex_wgsl;
+    let assignments = |name: &str| {
+        vertex
+            .lines()
+            .enumerate()
+            .filter_map(|(i, line)| line.trim_start().starts_with(name).then_some(i))
+            .collect::<Vec<_>>()
+    };
+    let current = assignments("positionLocal =");
+    let previous = assignments("positionPrevious =");
+    // Geometry, matrix, then the node only on the current position.
+    assert_eq!(current.len(), 3, "{vertex}");
+    assert_eq!(previous.len(), 2, "{vertex}");
+    assert!(
+        current[1] < previous[1] && previous[1] < current[2],
+        "{vertex}"
+    );
+}
+
+#[test]
+fn shared_position_expression_reads_the_final_world_position() {
+    let d = position_world().x().mul(0.5);
+    let mut material = MeshBasicNodeMaterial::new();
+    material.position_node =
+        Some(position_local().add(vec3_join(vec![d.clone(), float(0.0), float(0.0)])));
+    material.color_node = Some(vec3_join(vec![
+        to_varying(Some("finalOffset"), d),
+        float(0.0),
+        float(0.0),
+    ]));
+    let vertex = build(&material, &SetupContext::default()).vertex_wgsl;
+    let varying = vertex
+        .lines()
+        .find(|line| line.contains("varyings.finalOffset ="))
+        .unwrap();
+    assert!(
+        varying.contains("v_positionWorld") && !varying.contains("POSITION_"),
+        "{vertex}"
+    );
+    assert!(
+        vertex.find("POSITION_v_positionWorld =").unwrap()
+            < vertex.rfind("positionLocal =").unwrap()
+    );
+    assert!(vertex.rfind("positionLocal =").unwrap() < vertex.find("	v_positionWorld =").unwrap());
+}
+
+#[test]
+fn sprite_and_points_read_the_position_expression_again_for_view_setup() {
+    for mut material in [
+        MeshBasicNodeMaterial::sprite(),
+        MeshBasicNodeMaterial::points(),
+    ] {
+        material.position_node = Some(position_world().mul(0.5));
+        let vertex = build(&material, &SetupContext::default()).vertex_wgsl;
+        let assignment = vertex.rfind("positionLocal =").unwrap();
+        assert!(
+            vertex.find("POSITION_v_positionWorld =").unwrap() < assignment,
+            "{vertex}"
+        );
+        assert!(
+            vertex.find("	v_positionWorld =").unwrap() > assignment,
+            "{vertex}"
+        );
+    }
+}
+
+#[test]
+fn deferred_world_normal_in_position_uses_the_material_normal() {
+    let mut material = MeshBasicNodeMaterial::lambert(three_rs::Color::new(1.0, 1.0, 1.0));
+    material.normal_node = Some(to_var(Some("materialNormalProbe"), vec3(1.0, 0.0, 0.0)));
+    material.position_node = Some(call(&inline_fn(0, Type::Vec3, |_| normal_world()), vec![]));
+    let vertex = build(&material, &SetupContext::default()).vertex_wgsl;
+    assert!(
+        vertex.contains("normalView = materialNormalProbe;"),
+        "{vertex}"
+    );
+    assert!(!vertex.contains("POSITION_normal"), "{vertex}");
+}
+
+#[test]
+fn position_sub_build_keeps_the_final_view_and_world_positions_independent() {
+    let mut material = with_fragment(position_world());
+    material.position_node = Some(position_world().add(position_view()));
+    let ctx = SetupContext {
+        instance_count: Some(1),
+        instanced: true,
+        ..SetupContext::default()
+    };
+    let vertex = build(&material, &ctx).vertex_wgsl;
+    let input = vertex.find("POSITION_v_positionWorld =").unwrap();
+    let assignment = vertex.rfind("positionLocal =").unwrap();
+    let output = vertex.find("varyings.v_positionWorld =").unwrap();
+    assert!(input < assignment && assignment < output, "{vertex}");
+    assert!(vertex.find("POSITION_v_positionView =").unwrap() < assignment);
+    assert!(vertex.rfind("v_positionView =").unwrap() > assignment);
+}
+
 fn matrices(count: usize) -> Rc<RefCell<InstancedBufferAttribute>> {
     Rc::new(RefCell::new(InstancedBufferAttribute::new(
         vec![0.0; count * 16],

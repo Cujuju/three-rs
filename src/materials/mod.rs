@@ -814,11 +814,9 @@ pub struct MeshBasicNodeMaterial {
     pub normal_node: Option<NodeRef>,
     /// `NodeMaterial.positionNode` — replaces `positionLocal`.
     ///
-    /// **Deviation from r186, deliberate** (plan §5.2, `docs/nodes.md` §10):
-    /// three's `setupPosition()` assigns the instance transform *first* and
-    /// `positionNode` *after*, so `positionNode` discards the instance matrix.
-    /// The port assigns `positionNode` first and then the instance transform.
-    /// `SpriteNodeMaterial` reads it a second time in `setupPositionView()`.
+    /// Runs after morphing, skinning, displacement, batching and instancing.
+    /// Read `position_local()` to keep those transforms, or `position_geometry()`
+    /// for the original vertex. Sprites and points also read the node in view setup.
     pub position_node: Option<NodeRef>,
     /// `SpriteNodeMaterial.scaleNode` / `.rotationNode`.
     pub scale_node: Option<NodeRef>,

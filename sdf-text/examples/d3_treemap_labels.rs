@@ -34,11 +34,6 @@
 //!    `+y` is world `−Z`, which projects up — so every label is in pose 0 with
 //!    `anchorX: 'left'`, which is what is built here directly. The arithmetic
 //!    that would be exercised is `Vector3::project`, already graded.
-//! 3. **`positionNode` is kept.** d3-three's `LabelBatch` nulls it and bakes each
-//!    glyph quad into its instance matrix, purely to dodge r186's
-//!    `setupPosition` ordering bug. This port applies `position_node` *before*
-//!    the instance matrix (plan §5.2), so the bug is not there and lib3's own
-//!    `BatchedText` path is the one used.
 //!
 //! Deviation 1 is what still keeps the `< 0.1 %` image gate against
 //! d3-three's `examples/screenshots/d3_treemap.jpg` out of reach — 0.156 %.

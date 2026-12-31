@@ -478,12 +478,10 @@ fn position_view_pair() -> (NodeRef, NodeRef) {
         AccessorKey::Position,
         || {
             // `NodeMaterial.setupPositionView()`: `modelViewMatrix.mul( positionLocal ).xyz`.
-            let view = value.unwrap_or_else(|| {
-                model_view_matrix()
-                    .mul(vec4_join(vec![position_local(), float(1.0)]))
-                    .xyz()
-            });
-            let view = to_varying(Some("v_positionView"), view);
+            let view = value.map_or_else(
+                || transformed_position("v_positionView", model_view_matrix()),
+                |value| to_varying(Some("v_positionView"), value),
+            );
             // `NodeMaterial.setupModelViewProjection()`.
             let mvp = to_varying(
                 Some("v_modelViewProjection"),
@@ -3494,9 +3492,8 @@ accessor!(
     /// the vertex's local position *last frame*, for
     /// [`velocity`](crate::nodes::velocity::velocity). Skinning reassigns it
     /// to the position under last frame's bones when the pass's MRT has a
-    /// `velocity` output (`builder.needsPreviousData()`); everything else
-    /// leaves it the geometry's position, which is right for a rigid mesh —
-    /// its motion is all in the previous model matrix.
+    /// `velocity` output. Batching and instancing then apply their previous
+    /// matrices independently of the current position node.
     position_previous,
     to_varying(Some("positionPrevious"), position_geometry())
 );
@@ -3678,6 +3675,63 @@ pub fn clip_space() -> NodeRef {
         })
     })
 }
+
+fn transformed_position(name: &'static str, matrix: NodeRef) -> NodeRef {
+    to_varying(
+        Some(name),
+        matrix
+            .mul(vec4_join(vec![position_local(), float(1.0)]))
+            .xyz(),
+    )
+}
+
+fn world_direction(name: &'static str) -> NodeRef {
+    let direction = model_world_matrix()
+        .mul(vec4_join(vec![position_local(), float(0.0)]))
+        .xyz()
+        .normalize();
+    to_var(
+        Some("positionWorldDirection"),
+        to_varying(Some(name), direction).normalize(),
+    )
+}
+
+fn view_direction(name: &'static str, orthographic: bool) -> NodeRef {
+    let value = if orthographic {
+        vec3(0.0, 0.0, 1.0)
+    } else {
+        to_varying(Some(name), position_view().negate()).normalize()
+    };
+    to_var(Some("positionViewDirection"), value)
+}
+
+/// Position.js caches derived accessors separately while positionLocal is being assigned.
+pub(crate) fn position_sub_build(node: &NodeRef) -> Option<fn() -> NodeRef> {
+    match node.node() {
+        Node::Varying(v)
+            if v.name == Some("v_positionWorld") && node.key() == position_world().key() =>
+        {
+            Some(|| transformed_position("POSITION_v_positionWorld", model_world_matrix()))
+        }
+        Node::Varying(_) if shared_accessor(node) == Some("positionView") => {
+            Some(|| transformed_position("POSITION_v_positionView", model_view_matrix()))
+        }
+        Node::Var(v)
+            if v.name.as_deref() == Some("positionWorldDirection")
+                && node.key() == position_world_direction().key() =>
+        {
+            Some(|| world_direction("POSITION_v_positionWorldDirection"))
+        }
+        Node::Var(_) if shared_accessor(node) == Some("positionViewDirection") => Some(|| {
+            view_direction(
+                "POSITION_v_positionViewDirection",
+                current_context(|cx| cx.orthographic_camera),
+            )
+        }),
+        _ => None,
+    }
+}
+
 /// `positionView` — `Position.js`' `Fn( builder =>
 /// builder.context.setupPositionView() ).once( [ 'POSITION', 'VERTEX' ] )`.
 pub fn position_view() -> NodeRef {
@@ -3690,12 +3744,7 @@ accessor!(
     /// `positionWorld` — `modelWorldMatrix * vec4( positionLocal, 1 )`, carried
     /// to the fragment stage as `v_positionWorld`.
     position_world,
-    to_varying(
-        Some("v_positionWorld"),
-        model_world_matrix()
-            .mul(vec4_join(vec![position_local(), float(1.0)]))
-            .xyz()
-    )
+    transformed_position("v_positionWorld", model_world_matrix())
 );
 accessor!(
     /// `positionWorldDirection` — `positionLocal.transformDirection(
@@ -3707,17 +3756,7 @@ accessor!(
     /// becomes a varying and once after the interpolation, which is what
     /// `CubeRenderTarget.fromEquirectangularTexture`'s box shader shows.
     position_world_direction,
-    to_var(
-        Some("positionWorldDirection"),
-        to_varying(
-            Some("v_positionWorldDirection"),
-            model_world_matrix()
-                .mul(vec4_join(vec![position_local(), float(0.0)]))
-                .xyz()
-                .normalize()
-        )
-        .normalize()
-    )
+    world_direction("v_positionWorldDirection")
 );
 /// `positionViewDirection`.
 ///
@@ -3740,17 +3779,7 @@ pub fn position_view_direction() -> NodeRef {
     cached_accessor(
         "positionViewDirection",
         AccessorKey::Direction(orthographic),
-        || {
-            outside_sub_build(|| {
-                let value = if orthographic {
-                    vec3(0.0, 0.0, 1.0)
-                } else {
-                    to_varying(Some("v_positionViewDirection"), position_view().negate())
-                        .normalize()
-                };
-                to_var(Some("positionViewDirection"), value)
-            })
-        },
+        || outside_sub_build(|| view_direction("v_positionViewDirection", orthographic)),
     )
 }
 /// `normalFlat` — the screen-space derivatives of the current position.
@@ -3771,22 +3800,24 @@ pub fn normal_flat() -> NodeRef {
 pub fn normal_view_geometry() -> NodeRef {
     let flat = current_context(|cx| cx.flat_shading);
     cached_accessor("normalViewGeometry", AccessorKey::Geometry(flat), || {
-        let value = if flat {
-            normal_flat()
-        } else {
-            to_varying(
-                Some("v_normalViewGeometry"),
-                camera_view_matrix()
-                    .mul(vec4_join(vec![
-                        model_normal_matrix().mul(normal_local()),
-                        float(0.0),
-                    ]))
-                    .xyz()
-                    .normalize(),
-            )
-            .normalize()
-        };
-        to_var(Some("normalViewGeometry"), value)
+        outside_sub_build(|| {
+            let value = if flat {
+                normal_flat()
+            } else {
+                to_varying(
+                    Some("v_normalViewGeometry"),
+                    camera_view_matrix()
+                        .mul(vec4_join(vec![
+                            model_normal_matrix().mul(normal_local()),
+                            float(0.0),
+                        ]))
+                        .xyz()
+                        .normalize(),
+                )
+                .normalize()
+            };
+            to_var(Some("normalViewGeometry"), value)
+        })
     })
 }
 /// `normalView` — `Normal.js`' `Fn( … ).once( [ 'NORMAL', 'VERTEX' ] )`.
@@ -3800,12 +3831,8 @@ pub fn normal_view_geometry() -> NodeRef {
 /// The cache key every node that reads `normalView` shares: the open sub-build
 /// layer plus the material's own normal node.
 fn normal_key() -> NormalViewKey {
-    let layer = current_context(|cx| cx.sub_build);
-    let value = if layer.is_some() {
-        None
-    } else {
-        current_context(|cx| cx.setup_normal.clone())
-    };
+    let layer = normal_layer();
+    let value = normal_value();
     (
         layer,
         value.as_ref().map(|v| v.key()),
@@ -3819,15 +3846,15 @@ fn normal_key() -> NormalViewKey {
     )
 }
 
-/// The material's normal node for the current build, or `None` inside a
-/// sub-build layer, which runs on the geometric normal.
+fn normal_layer() -> Option<&'static str> {
+    current_context(|cx| cx.sub_build).filter(|layer| matches!(*layer, "NORMAL" | "VERTEX"))
+}
+
 fn normal_value() -> Option<NodeRef> {
-    let layer = current_context(|cx| cx.sub_build);
-    if layer.is_some() {
-        None
-    } else {
-        current_context(|cx| cx.setup_normal.clone())
-    }
+    normal_layer()
+        .is_none()
+        .then(|| current_context(|cx| cx.setup_normal.clone()))
+        .flatten()
 }
 
 /// `normalView` — the surface normal in view space, honouring any override
@@ -4033,7 +4060,10 @@ accessor!(
 /// does not inherit the first one's node.
 fn keyed_by_normal(name: &'static str, build: impl FnOnce() -> NodeRef) -> NodeRef {
     let key = normal_key();
-    cached_accessor(name, AccessorKey::Normal(key), build)
+    cached_accessor(name, AccessorKey::Normal(key), || {
+        let _layer = push_context(|cx| cx.sub_build = key.0);
+        build()
+    })
 }
 
 /// The normal, and the `positionViewDirection` in force: the camera's kind and

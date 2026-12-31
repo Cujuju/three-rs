@@ -2615,7 +2615,7 @@ impl Node {
 }
 
 /// Program keys can outlive both graph nodes and override callbacks.
-fn next_node_id() -> usize {
+pub(crate) fn next_node_id() -> usize {
     thread_local! {
         static NODE_ID: Cell<usize> = const { Cell::new(1) };
     }
