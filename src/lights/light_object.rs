@@ -312,24 +312,26 @@ impl LightObject {
         })
     }
 
-    /// `power / intensity`: `4π` for a `PointLight`, and for a
-    /// `RectAreaLight`, whose intensity is a luminance in nits, its area
-    /// times π.
+    /// `power / intensity`: `4π` for a `PointLight`, `π` for a `SpotLight`
+    /// whatever its angle, and for a `RectAreaLight`, whose intensity is a
+    /// luminance in nits, its area times π.
     fn lumens_per_intensity(&self) -> f64 {
         use std::f64::consts::PI;
         match self.kind {
             LightKind::RectArea => self.width * self.height * PI,
+            LightKind::Spot | LightKind::Projector => PI,
             _ => 4.0 * PI,
         }
     }
 
-    /// `set power( power )` — `PointLight` and `RectAreaLight`.
+    /// `set power( power )` — `PointLight`, `SpotLight` and `RectAreaLight`.
     pub fn set_power(&mut self, power: f64) {
         self.light.intensity = power / self.lumens_per_intensity();
     }
 
     /// `get power()` — luminous power in lumens: `intensity * 4π` for a
-    /// `PointLight`, `intensity * width * height * π` for a `RectAreaLight`.
+    /// `PointLight`, `intensity * π` for a `SpotLight` and `intensity * width *
+    /// height * π` for a `RectAreaLight`.
     pub fn power(&self) -> f64 {
         self.light.intensity * self.lumens_per_intensity()
     }
@@ -595,6 +597,27 @@ mod tests {
         match &light.shadow.as_ref().unwrap().camera {
             crate::lights::ShadowCamera::Perspective(camera) => camera.aspect,
             _ => panic!("a projector's shadow camera is a PerspectiveCamera"),
+        }
+    }
+
+    /// `SpotLight`'s `power` is `intensity * π` whatever the cone, and its
+    /// subclasses inherit it; `PointLight`'s is `intensity * 4π`.
+    #[test]
+    fn power_is_pi_per_candela_for_a_spot_light() {
+        use std::f64::consts::PI;
+        let color = Color::default();
+        for (node, lumens_per_candela) in [
+            (SpotLight::new(color, 2.0), PI),
+            (super::super::IesSpotLight::new(color, 2.0), PI),
+            (ProjectorLight::new(color, 2.0), PI),
+            (PointLight::new(color, 2.0, 0.0), 4.0 * PI),
+        ] {
+            let mut node = node.borrow_mut();
+            let light = node.light_mut().unwrap();
+            light.angle = 0.3;
+            assert_eq!(light.power(), 2.0 * lumens_per_candela);
+            light.set_power(100.0);
+            assert_eq!(light.light.intensity, 100.0 / lumens_per_candela);
         }
     }
 
