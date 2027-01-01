@@ -41,6 +41,9 @@
   /* The example stage. */
   #stage { display: none; }
   #canvas, #still { max-width: 100%; height: auto; border-radius: 4px; background: #000; }
+  /* three's controls set this on their element in connect(); without it the
+     browser takes a touch drag for a scroll. */
+  #canvas { touch-action: none; }
   #still { display: none; }
   #status { margin-top: .75rem; color: #999; font-size: 13px; min-height: 1.5em; }
   nav { margin-bottom: 1.5rem; font-size: 13px; }
