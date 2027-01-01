@@ -8,6 +8,7 @@
 //! `webgpu_materials_basic`'s frame-time floor. Everything here is pure, so the
 //! identity rules can be tested without a device.
 
+use crate::renderer::gpu;
 use std::collections::{HashMap, HashSet};
 
 use super::CACHE_GRACE_FRAMES;
@@ -307,19 +308,20 @@ impl Serials {
 
 /// One binding's resource, as a bind group entry needs it.
 pub(super) enum Resource {
-    Buffer(Serial<wgpu::Buffer>),
+    Buffer(Serial<gpu::Buffer>),
     /// The shader layout fixes the bound size even if the live attribute grows.
-    MatrixArray(Serial<wgpu::Buffer>, wgpu::BufferSize),
+    MatrixArray(Serial<gpu::Buffer>, wgpu::BufferSize),
     View(Serial<wgpu::TextureView>),
     Sampler(Serial<wgpu::Sampler>),
 }
 
 impl Resource {
-    pub fn node_buffer(buffer: Serial<wgpu::Buffer>, source: &BufferSource, count: usize) -> Self {
+    pub fn node_buffer(buffer: Serial<gpu::Buffer>, source: &BufferSource, count: usize) -> Self {
         match source {
             BufferSource::InstanceMatrix
             | BufferSource::PreviousInstanceMatrix
             | BufferSource::InstancedAttribute(_)
+            | BufferSource::PreviousStorageMatrices(_)
             | BufferSource::PreviousInstancedAttribute(_) => {
                 let words = count * Type::Mat4.components();
                 let size = wgpu::BufferSize::new((words * std::mem::size_of::<f32>()) as u64)

@@ -7,7 +7,39 @@
 //! are exact and a steady frame's build block is asserted at zero rather than
 //! under a bound (issue #67).
 
+use super::{Timestamp, TimestampQuery};
+use std::sync::{Arc, Mutex};
 use wgpu::PrimitiveTopology;
+
+// Keep the public counts Copy and allow a resolve to complete between frames.
+#[derive(Default, Debug)]
+pub(super) struct Latest(pub(super) Option<Arc<Mutex<Option<Timestamp>>>>);
+
+impl Latest {
+    pub(super) fn get(&self) -> Option<Timestamp> {
+        self.0.as_ref()?.lock().unwrap().clone()
+    }
+}
+
+impl Clone for Latest {
+    fn clone(&self) -> Self {
+        Self(self.get().map(|sample| Arc::new(Mutex::new(Some(sample)))))
+    }
+}
+
+impl PartialEq for Latest {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other) || self.get() == other.get()
+    }
+}
+impl Eq for Latest {}
+
+impl Info {
+    /// Last successful GPU measurement. Survives `reset()`. Initially absent.
+    pub fn timestamp(&self, kind: TimestampQuery) -> Option<Timestamp> {
+        self.timestamps[kind as usize].get()
+    }
+}
 
 /// What one frame drew and what it cost to get there.
 ///
@@ -18,6 +50,7 @@ use wgpu::PrimitiveTopology;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Info {
+    pub(super) timestamps: [Latest; 2],
     /// `info.autoReset`: reset [`render`](Self::render) and
     /// [`build`](Self::build) at the top of every [`Renderer::render`].
     ///

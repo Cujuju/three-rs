@@ -2,12 +2,14 @@
 //! uses, the `LightShadow` family and `PointShadowNode`.
 
 mod light;
+mod light_node;
 mod light_object;
 mod light_shadow;
 pub(crate) mod point_shadow;
 mod shadow_filter;
 
 pub use light::Light;
+pub use light_node::{LightNodeRegistration, LightNodeSetup};
 pub use light_object::{
     AmbientLight, DirectionalLight, HemisphereLight, IESSpotLight, LightKind, LightObject,
     LightProbe, PointLight, ProjectorLight, RectAreaLight, SpotLight, SpotLightColorNode,

@@ -18,8 +18,10 @@ use std::sync::Mutex;
 
 use three_rs::geometries::{box_geometry, plane_geometry};
 use three_rs::lights::ShadowMapType;
+use three_rs::materials::Side;
 use three_rs::nodes::tsl::{float, instance_index, position_local, vec3, vec3_join};
-use three_rs::objects::InstancedMesh;
+use three_rs::nodes::tsl::{normal_local, position_geometry, to_varying};
+use three_rs::objects::{BatchedMesh, InstancedMesh};
 use three_rs::{
     Color, DirectionalLight, Matrix4, Mesh, MeshBasicNodeMaterial, OrthographicCamera, PointLight,
     Renderer, RendererParameters, Scene, SpotLight, Vector3,
@@ -328,6 +330,66 @@ fn instanced_mesh_position_node_casts_deformed_shadows() {
     assert_shadowed(&pixels, -0.5, 0.0, "instanced instance 0 deformed shadow");
     assert_shadowed(&pixels, 1.5, 0.0, "instanced instance 1 deformed shadow");
     assert_lit(&pixels, -2.0, 0.0, "instanced instance 0 undeformed spot");
+}
+
+/// A 30° Y rotation gives the plane normal an X component of 1/2.
+/// Scaling X changes the plane width but must not scale the two-unit offset.
+#[test]
+fn position_node_sees_transformed_positions_and_normals() {
+    let _gpu = gpu();
+    let mut renderer = make_renderer();
+    let mut camera = make_camera();
+    let mut matrix = Matrix4::identity();
+    matrix.make_rotation_y(std::f64::consts::FRAC_PI_6);
+    matrix.scale(&Vector3::new(1.5, 1.0, 1.0));
+    matrix.set_position(-1.0, 2.5, 2.0);
+
+    for batched in [false, true] {
+        for absolute in [false, true] {
+            let scene = Scene::new();
+            scene.add(&make_dir_light());
+            scene.add(&make_receiver());
+            let mut mat = MeshBasicNodeMaterial::new();
+            mat.side = Side::Double;
+            mat.position_node = Some(if absolute {
+                // The transformed normal places the centre at x = 2 independently of the instance translation.
+                let x = normal_local().x().mul(4.0);
+                position_geometry().add(vec3_join(vec![x, float(2.5), float(2.0)]))
+            } else {
+                position_local().add(vec3(2.0, 0.0, 0.0))
+            });
+            mat.fragment_node = Some(to_varying(Some("casterNormal"), normal_local()));
+            let plane = plane_geometry(1.0, 1.0, 1, 1);
+            let caster = if batched {
+                let mesh = BatchedMesh::new(1, 4, 6, mat);
+                {
+                    let mut object = mesh.borrow_mut();
+                    let batch = object.payload.batched_mesh_mut().unwrap();
+                    let geometry = batch.add_geometry(&plane);
+                    let instance = batch.add_instance(geometry);
+                    batch.set_matrix_at(instance, &matrix);
+                }
+                mesh
+            } else {
+                let mesh = InstancedMesh::new(Rc::new(plane), mat, 1);
+                mesh.borrow_mut().set_matrix_at(0, &matrix);
+                mesh
+            };
+            caster.borrow_mut().cast_shadow = true;
+            scene.add(&caster);
+            let pixels = render_pixels(&mut renderer, &scene, &mut camera);
+            let x = if absolute { 2.0 } else { 1.0 };
+            let label = format!("batched={batched}, absolute={absolute}");
+            let [red, green, blue] = pixel_at(&pixels, x, 2.5);
+            // Normal (0.5, 0, sqrt(3)/2) in linear or sRGB output.
+            assert!(
+                red > SHADOW_MAX && red < blue && green <= SHADOW_MAX && blue >= LIT_MIN,
+                "{label}: expected transformed normal, got {red}, {green}, {blue}"
+            );
+            assert_shadowed(&pixels, x, 0.0, &label);
+            assert_lit(&pixels, -1.0, 0.0, &label);
+        }
+    }
 }
 
 /// Plain `Mesh` with `geometry.instance_count = Some(2)` and a per-instance

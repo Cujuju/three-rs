@@ -27,11 +27,13 @@ use crate::renderer::{Renderer, SlotTargets};
 const FIRST_SLOT_INDEX: usize = 1 << 31;
 
 /// What `builder.renderer`, `builder.object` and the scene's `lightsNode` tell
-/// a lighting node. Only a graph that reads a light depends on any of it, so
-/// it hashes to nothing here and [`LightingInputs::key`] keys those graphs.
+/// a lighting node. Scene overrides enter the draw key here. Graphs
+/// naming their own lights also use [`LightingInputs::key`].
 #[derive(Clone, Debug, Default)]
 #[doc(hidden)]
 pub struct LightingInputs {
+    /// The registrations in effect for the scene's light types.
+    pub scene_node_key: Option<u64>,
     /// `light.id` of every entry of `SetupContext::lights`, in its order.
     pub scene_lights: Rc<[u32]>,
     /// `builtinShadowContext( shadow, light )` of the pass, by `light.id`.
@@ -49,7 +51,11 @@ pub struct LightingInputs {
 }
 
 impl Hash for LightingInputs {
-    fn hash<H: Hasher>(&self, _: &mut H) {}
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        if let Some(key) = self.scene_node_key {
+            key.hash(state);
+        }
+    }
 }
 
 impl LightingInputs {
@@ -70,6 +76,9 @@ impl LightingInputs {
             self.shadow_context(object.id).map(NodeRef::key).hash(state);
             let light = object.light()?;
             light.kind.hash(state);
+            if let Some(id) = light.kind.node_id() {
+                (id, object.id).hash(state);
+            }
             if light.kind.is_spot() {
                 light.spot_maps(&slot.light).hash(state);
             }

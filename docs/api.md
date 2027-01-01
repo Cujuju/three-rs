@@ -164,6 +164,27 @@ not held is freed.
   attribute's own type over three's vertex format, so a normalized `Uint8`
   colour is `unorm8x4` into a `vec4<f32>` and a `Uint32` index a `vec4<u32>`;
   the table and the reasons are the module note on `core::buffer_attribute`.
+- **Storage uploads and disposal** (#191). A `StorageBufferAttribute`, its
+  clones, geometry views and TSL bindings share CPU data, a version and
+  update ranges. Read `data()` or the Float32 `array()`. Edit with
+  `data_mut()` or `array_mut()`, optionally
+  call `add_update_range(start, count)` in unpadded components, then
+  `set_needs_update()`. Each renderer uploads on next use, following
+  [r187 Attributes.update](https://github.com/mrdoob/three.js/blob/5f610f5/src/renderers/common/Attributes.js#L150).
+  Uploads respect the actual allocation size. Multiple version bumps before
+  upload share one range batch. A renderer that missed an earlier consumed
+  batch refreshes the whole array. Set a storage view's `normalized` flag
+  before adding it to the geometry. This registers its layout for readback.
+  The first upload fixes the packed or widened layout until disposal.
+  Binding an incompatible view panics. Compute writes stay on that renderer
+  until overwritten. Dynamic geometry attributes still upload each frame.
+  Storage survives cache aging. Unlike a geometry, a simulation allocation
+  can outlive every draw. The port exposes
+  `Renderer::dispose_storage_buffer(&StorageArray) -> bool` to release that
+  renderer's allocation for all views, returning whether it existed. The
+  next use restores current CPU data or the original fill for a fixed array.
+  Unlike r187, `IndirectStorageBufferAttribute` still uploads its CPU
+  contents only when the renderer creates the allocation.
 - **`Scene` and the cameras own a `node` field** and are not `ObjectRef`s
   themselves. `Scene` adds `background`, `fog_node` and `override_material`;
   a camera adds its projection state. Both forward `add()`, `children()` and
@@ -249,6 +270,11 @@ textures.
   with the format's transfer function and that is asserted, because the GPU
   applies the transfer on sample and a mismatch is a wrong-looking frame rather
   than an error.
+
+- **Browser texture lifetime** (#216). Calling `.destroy()` on a renderer-owned
+  `wgpu::Texture` obtained through `Texture::with_gpu` has no effect in the
+  browser. The final wgpu owner releases the allocation after submission.
+  Retain a wgpu clone through submission when using a raw JavaScript handle.
 
 - **`BufferAttribute::external` / `external_instanced` and
   `InterleavedBuffer::external` / `external_instanced`** (#3) — the vertex

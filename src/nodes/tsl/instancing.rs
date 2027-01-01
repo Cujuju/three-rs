@@ -80,12 +80,24 @@ impl InstanceAttribute {
     fn previous_matrix(&self, count: usize) -> NodeRef {
         match &self.0 {
             Source::Storage(attribute) => {
-                let array = attribute.data().clone();
-                let kind = array.kind();
-                storage_element_of(
-                    &StorageBufferAttribute::new_instanced(array, MATRIX_ITEM_SIZE, kind),
-                    Type::Mat4,
-                )
+                // Instance.js copies the CPU matrices, independently of GPU writes.
+                let source = attribute.clone();
+                let components = count * MATRIX_ITEM_SIZE;
+                let copy = RefCell::new(InstancedBufferAttribute::new(
+                    source.array()[..components].to_vec(),
+                    MATRIX_ITEM_SIZE,
+                ));
+                let revision = std::cell::Cell::new(source.version());
+                let live = LiveAttribute::new(move || {
+                    let mut copy = copy.borrow_mut();
+                    if revision.get() != source.version() {
+                        copy.array_mut()
+                            .copy_from_slice(&source.array()[..components]);
+                        revision.set(source.version());
+                    }
+                    copy.snapshot()
+                });
+                instance_matrix_from(BufferSource::PreviousStorageMatrices(live), count)
             }
             Source::Attribute(attribute) => instance_matrix_from(
                 BufferSource::PreviousInstancedAttribute(attribute.clone()),

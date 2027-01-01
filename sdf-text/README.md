@@ -34,7 +34,7 @@ cargo test -p sdf-text      # 52 tests, no GPU, no network
 ```
 
 Steps 4–6 are the renderer half: `batched_text::BatchedText` (the instanced
-draw, the `R32Float` atlas texture, the `positionNode`, the outline/halo
+draw, the `R32Float` atlas texture, the glyph matrices, the outline/halo
 material), with the examples in `examples/` and their gates in `tests/` —
 
 | step | example | gate |
@@ -164,15 +164,11 @@ Y-flip) all produce errors in the thousands and cannot pass.
     refuse, so the batch holds each member — its `Text` and its `Object3D` — and
     hands out `member_node` / `text_at_mut` instead. The write-through sink
     (deviation 7) is `None` for a member, and `set_opacity_at` does the writing.
-13. **Per-instance data travels with the node graph, not with four dirty
-    flags.** The JS keeps `_needsUpdate` booleans on four
-    `InstancedBufferAttribute`s and uploads whichever changed. Here the four
-    arrays hang off the material's node graph as
-    `tsl::instanced_data_attribute` buffers, so a `build_material()` is the one
-    thing that has to happen after `sync()`. The bytes on the GPU are the same.
-14. **The `Fn( … )()` wrappers around `positionNode` and `colorNode` are
-    dropped.** They take no parameters, so three inlines them; the emitted WGSL
-    is the same.
+13. **Per-instance UV, color and opacity** travel with the material graph
+    as `tsl::instanced_data_attribute` buffers rebuilt by `sync()`.
+14. **Glyph placement** uses the member transform times the rectangle's
+    translation and scale, as in LabelBatch. A `position_node` returning
+    local glyph bounds would overwrite the instance transform in r187.
 15. **`glyph_path` (Y-up) emits `Close`; `glyph_path_y_down` does not.**
     opentype's `getPath` emits no `Z` at all (it only closes a path when it is
     stroked), so the Y-down form that feeds the rasteriser and the golden matches

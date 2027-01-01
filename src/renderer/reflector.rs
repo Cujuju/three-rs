@@ -13,17 +13,42 @@
 //! each item keeps the values as they stood right after its own update
 //! (`Renderable::texture_overrides`). See `docs/nodes.md` §55.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::core::ObjectRef;
 use crate::math::{CoordinateSystem, Matrix4, Plane, Vector3, Vector4};
-use crate::nodes::reflector_node::{self, Reflector};
+use crate::nodes::reflector_node::Reflector;
 use crate::nodes::{BindingDesc, TextureSource};
 use crate::objects::Scene;
-use crate::textures::TextureType;
+use crate::textures::{Texture, TextureOwner, TextureType};
 
 use super::{RenderTarget, RenderTargetOptions, Renderable, Renderer};
+
+/// Camera history and every target belong to the renderer that allocated them.
+pub(super) struct Reflection {
+    pub(super) owner: TextureOwner,
+    virtual_cameras: HashMap<u32, PerspectiveCamera>,
+    render_targets: HashMap<u32, RenderTarget>,
+    default_target: RenderTarget,
+    value: Rc<Texture>,
+    has_output: bool,
+}
+
+impl Reflection {
+    fn new(reflector: &Reflector) -> Self {
+        let default_target = RenderTarget::new(1, 1);
+        Self {
+            owner: reflector.borrow().placeholder.owner(),
+            virtual_cameras: HashMap::new(),
+            render_targets: HashMap::new(),
+            value: Rc::new(default_target.texture()),
+            default_target,
+            has_output: false,
+        }
+    }
+}
 
 impl Renderer {
     /// The `updateBefore()` half of `_renderObjectDirect()` for every item that
@@ -62,9 +87,9 @@ impl Renderer {
                     ..
                 } = desc
                 {
-                    if let Some(reflector) = reflector_node::lookup(texture.id()) {
+                    if let Some(reflector) = texture.reflector() {
                         if !reflectors.iter().any(|r| r.key() == reflector.key()) {
-                            reflectors.push(reflector);
+                            reflectors.push(reflector.clone());
                         }
                     }
                 }
@@ -85,8 +110,21 @@ impl Renderer {
                 // _defaultRT, builder.renderer )`. The default target is what
                 // the node samples until the reflector has rendered, so it
                 // needs its allocation.
-                let default_render_target = reflector.borrow().default_render_target.clone();
-                self.update_resolution(reflector, &default_render_target);
+                let state = self
+                    .reflections
+                    .entry(reflector.default_texture_id())
+                    .or_insert_with(|| Reflection::new(reflector));
+                let default_render_target = state.default_target.clone();
+                {
+                    let mut base = reflector.borrow_mut();
+                    base.value = Rc::downgrade(&state.value);
+                    base.has_output = state.has_output;
+                }
+                Self::update_resolution(
+                    self.drawing_buffer_size(),
+                    reflector,
+                    &default_render_target,
+                );
                 self.prepare_render_target(&default_render_target);
 
                 if updated.insert(reflector.key()) {
@@ -96,15 +134,21 @@ impl Renderer {
 
             item.texture_overrides = reflectors
                 .iter()
-                .map(|reflector| (reflector.default_texture_id(), reflector.value()))
+                .map(|reflector| {
+                    let id = reflector.default_texture_id();
+                    (id, (*self.reflections[&id].value).clone())
+                })
                 .collect();
         }
     }
 
     /// `ReflectorBaseNode._updateResolution( renderTarget, renderer )`.
-    fn update_resolution(&self, reflector: &Reflector, render_target: &RenderTarget) {
+    fn update_resolution(
+        (width, height): (u32, u32),
+        reflector: &Reflector,
+        render_target: &RenderTarget,
+    ) {
         let resolution = reflector.borrow().resolution_scale;
-        let (width, height) = self.drawing_buffer_size();
         render_target.set_size(
             (width as f64 * resolution).round() as u32,
             (height as f64 * resolution).round() as u32,
@@ -146,16 +190,21 @@ impl Renderer {
         // The virtual camera is taken out of the map for the length of the
         // render, so a nested update of this same reflector cannot alias it.
         let camera_id = camera_id(camera);
-        let mut virtual_camera = reflector
-            .borrow_mut()
+        let id = reflector.default_texture_id();
+        let size = self.drawing_buffer_size();
+        let state = self
+            .reflections
+            .get_mut(&id)
+            .expect("three-rs: reflector was prepared");
+        let mut virtual_camera = state
             .virtual_cameras
             .remove(&camera_id)
             .unwrap_or_else(|| clone_camera(camera));
         let virtual_camera_id = virtual_camera.node.borrow().id;
         let render_target = {
-            let mut base = reflector.borrow_mut();
-            let samples = base.samples;
-            base.render_targets
+            let samples = reflector.borrow().samples;
+            state
+                .render_targets
                 .entry(virtual_camera_id)
                 .or_insert_with(|| {
                     RenderTarget::new_with_options(
@@ -172,7 +221,7 @@ impl Renderer {
                 .clone()
         };
 
-        self.update_resolution(reflector, &render_target);
+        Self::update_resolution(size, reflector, &render_target);
 
         //
 
@@ -199,11 +248,8 @@ impl Renderer {
         let mut needs_clear = false;
 
         if is_facing_away && !reflector.borrow().force_update {
-            if !reflector.borrow().has_output {
-                reflector
-                    .borrow_mut()
-                    .virtual_cameras
-                    .insert(camera_id, virtual_camera);
+            if !state.has_output {
+                state.virtual_cameras.insert(camera_id, virtual_camera);
                 return;
             }
 
@@ -281,7 +327,11 @@ impl Renderer {
 
         //
 
-        reflector.borrow_mut().value = render_target.texture();
+        let output = render_target.texture();
+        if state.value.id() != output.id() {
+            state.value = Rc::new(output);
+        }
+        reflector.borrow_mut().value = Rc::downgrade(&state.value);
 
         set_material_visible(object, false);
 
@@ -309,7 +359,12 @@ impl Renderer {
 
         let mut base = reflector.borrow_mut();
         base.force_update = false;
-        base.virtual_cameras.insert(camera_id, virtual_camera);
+        let state = self
+            .reflections
+            .get_mut(&id)
+            .expect("three-rs: active reflector");
+        state.has_output = base.has_output;
+        state.virtual_cameras.insert(camera_id, virtual_camera);
     }
 }
 

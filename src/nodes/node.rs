@@ -391,6 +391,8 @@ pub enum UniformSource {
     /// `light.color * light.intensity` (linear), the cutoff distance, the decay
     /// exponent, and the light's position through the camera view matrix.
     LightColorIntensity(usize),
+    /// Raw intensity for a registered light node.
+    LightIntensity(usize),
     /// The cutoff distance — see [`UniformSource::LightColorIntensity`].
     LightCutoffDistance(usize),
     /// The decay exponent — see [`UniformSource::LightColorIntensity`].
@@ -956,6 +958,15 @@ pub enum BufferSource {
         /// `.toReadOnly()` — `var<storage, read>` rather than `read_write`.
         read_only: bool,
     },
+    /// Live CPU data shared by storage and geometry views.
+    StorageAttribute {
+        /// Attribute holding the CPU revision and update ranges.
+        attribute: crate::core::StorageBufferAttribute,
+        /// Whether compute may only read the binding.
+        read_only: bool,
+        /// Whether compute uses atomic integer elements.
+        atomic: bool,
+    },
     /// `buffer( skeleton.boneMatrices, 'mat4', bones )` — `computeSkinning()`'s
     /// bone matrices: a plain uniform `BufferNode` over the skeleton's own
     /// array rather than `SkinningNode`'s `referenceBuffer`, so it is resolved
@@ -996,6 +1007,8 @@ pub enum BufferSource {
     InstancedAttribute(LiveAttribute),
     /// `getPreviousInstance()` — the same attribute as it was last frame.
     PreviousInstancedAttribute(LiveAttribute),
+    /// CPU snapshot of storage matrices, whose current pose is bound separately.
+    PreviousStorageMatrices(LiveAttribute),
     /// `getPreviousInstance()` of the drawn `InstancedMesh`.
     PreviousInstanceMatrix,
 }
@@ -1123,6 +1136,7 @@ impl BufferSource {
                 | BufferSource::AtomicStorage
                 | BufferSource::Struct { .. }
                 | BufferSource::StorageData { .. }
+                | BufferSource::StorageAttribute { .. }
         )
     }
 
@@ -2613,7 +2627,7 @@ impl Node {
 }
 
 /// Program keys can outlive both graph nodes and override callbacks.
-fn next_node_id() -> usize {
+pub(crate) fn next_node_id() -> usize {
     thread_local! {
         static NODE_ID: Cell<usize> = const { Cell::new(1) };
     }
@@ -2626,12 +2640,47 @@ fn next_node_id() -> usize {
 
 /// A handle on a node. Fluent TSL methods hang off this; see `tsl.rs`.
 #[derive(Clone, Debug)]
-pub struct NodeRef(Rc<Node>, usize);
+pub struct NodeRef(Rc<Node>, usize, Option<Rc<NodePair>>);
+
+/// Both handles retain the original unanchored nodes, never each other.
+pub(crate) struct NodePair(NodeRef, NodeRef);
+
+impl std::fmt::Debug for NodePair {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("NodePair")
+    }
+}
+
+impl NodePair {
+    pub(crate) fn new(a: NodeRef, b: NodeRef) -> Rc<Self> {
+        Rc::new(Self(a, b))
+    }
+
+    pub(crate) fn handles(self: &Rc<Self>) -> (NodeRef, NodeRef) {
+        let anchor = |mut node: NodeRef| {
+            node.2 = Some(self.clone());
+            node
+        };
+        (anchor(self.0.clone()), anchor(self.1.clone()))
+    }
+}
+
+pub(crate) struct WeakNode(std::rc::Weak<Node>, usize);
+
+impl WeakNode {
+    pub(crate) fn new(node: &NodeRef) -> Self {
+        debug_assert!(node.2.is_none());
+        Self(Rc::downgrade(node.as_rc()), node.key())
+    }
+    pub(crate) fn upgrade(&self) -> Option<NodeRef> {
+        Some(NodeRef(self.0.upgrade()?, self.1, None))
+    }
+}
 
 impl NodeRef {
     /// Wraps a node in a new handle with a never-reused identity.
     pub fn new(node: Node) -> Self {
-        NodeRef(Rc::new(node), next_node_id())
+        NodeRef(Rc::new(node), next_node_id(), None)
     }
 
     /// The `Rc<Node>` this handle wraps.
@@ -2835,6 +2884,7 @@ impl std::hash::Hash for UniformSource {
         std::mem::discriminant(self).hash(state);
         match self {
             UniformSource::LightColorIntensity(i)
+            | UniformSource::LightIntensity(i)
             | UniformSource::LightCutoffDistance(i)
             | UniformSource::LightDecay(i)
             | UniformSource::LightViewPosition(i)
@@ -2903,6 +2953,15 @@ impl std::hash::Hash for BufferSource {
             }
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
+            BufferSource::StorageAttribute {
+                attribute,
+                atomic,
+                read_only,
+            } => {
+                attribute.id().hash(state);
+                atomic.hash(state);
+                read_only.hash(state);
+            }
             BufferSource::SkeletonBoneMatrices(skeleton) => {
                 (Rc::as_ptr(&skeleton.0) as *const u8 as usize).hash(state)
             }
@@ -2910,6 +2969,7 @@ impl std::hash::Hash for BufferSource {
             BufferSource::Live(value) => value.hash(state),
             BufferSource::Value(value) => value.id().hash(state),
             BufferSource::InstancedAttribute(attribute)
+            | BufferSource::PreviousStorageMatrices(attribute)
             | BufferSource::PreviousInstancedAttribute(attribute) => {
                 attribute.address().hash(state)
             }
@@ -2985,6 +3045,10 @@ impl std::fmt::Debug for BufferSource {
                 .debug_tuple("InstancedAttribute")
                 .field(&attribute.address())
                 .finish(),
+            BufferSource::PreviousStorageMatrices(attribute) => f
+                .debug_tuple("PreviousStorageMatrices")
+                .field(&attribute.address())
+                .finish(),
             BufferSource::PreviousInstancedAttribute(attribute) => f
                 .debug_tuple("PreviousInstancedAttribute")
                 .field(&attribute.address())
@@ -3016,6 +3080,16 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::UniformArray(data) => f
                 .debug_tuple("UniformArray")
                 .field(&format_args!("{} floats", data.len()))
+                .finish(),
+            BufferSource::StorageAttribute {
+                attribute,
+                atomic,
+                read_only,
+            } => f
+                .debug_struct("StorageAttribute")
+                .field("id", &attribute.id())
+                .field("atomic", atomic)
+                .field("read_only", read_only)
                 .finish(),
             BufferSource::StorageData { init, read_only } => f
                 .debug_struct("StorageData")

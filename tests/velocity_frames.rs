@@ -22,7 +22,9 @@ use three_rs::math::Matrix4;
 use three_rs::nodes::mrt;
 use three_rs::nodes::tsl::{block, instance, output_property, position_local, texture_uv, uv};
 use three_rs::nodes::velocity::velocity;
-use three_rs::objects::{Bone, InstancedBufferAttribute, InstancedMesh, Skeleton, SkinnedMesh};
+use three_rs::objects::{
+    BatchedMesh, Bone, InstancedBufferAttribute, InstancedMesh, Skeleton, SkinnedMesh,
+};
 use three_rs::renderer::{RenderTarget, RenderTargetOptions};
 use three_rs::textures::TextureType;
 use three_rs::{Mesh, PerspectiveCamera, QuadMesh, Renderer, RendererParameters, Scene, Vector3};
@@ -70,12 +72,17 @@ impl Rig {
     /// the screen. The port has no animation loop; a render to the screen is
     /// what closes a frame, and the camera history rolls once per frame.
     fn frame(&mut self) -> [f32; 2] {
+        self.frame_with_writes().0
+    }
+
+    fn frame_with_writes(&mut self) -> ([f32; 2], u64) {
         self.renderer.set_render_target(Some(self.target.clone()));
         self.renderer.set_mrt(Some(mrt(vec![
             ("output", output_property()),
             ("velocity", velocity()),
         ])));
         self.renderer.render(&self.scene, &mut self.camera);
+        let writes = self.renderer.info().build.buffers_written;
         self.renderer.set_mrt(None);
 
         let mut options = RenderTargetOptions::default();
@@ -99,7 +106,7 @@ impl Rig {
             .expect("the probe is rgba16float")
             .2;
         let i = (((SIZE / 2) * SIZE + SIZE / 2) * 4) as usize;
-        [pixels[i], pixels[i + 1]]
+        ([pixels[i], pixels[i + 1]], writes)
     }
 }
 
@@ -125,7 +132,9 @@ fn velocity_follows_the_motion() {
     let renderer = an_object_that_moves(Rig::new(renderer, Scene::new()));
     let renderer = a_skinned_mesh_whose_bone_moves(renderer);
     let renderer = an_instance_that_moves(renderer);
+    let renderer = a_batch_that_moves(renderer);
     let renderer = partial_instance_upload(renderer);
+    let renderer = instances_placed_by_storage(renderer);
     let renderer = instances_placed_by_a_node(renderer);
     a_projection_override_hides_the_jitter(renderer);
 }
@@ -184,6 +193,39 @@ fn a_skinned_mesh_whose_bone_moves(renderer: Renderer) -> Renderer {
     );
 
     assert_near(rig.frame(), [0.0, 0.0], "the bone at rest");
+    rig.renderer
+}
+
+fn a_batch_that_moves(renderer: Renderer) -> Renderer {
+    let mesh = BatchedMesh::new(1, 4, 6, MeshBasicNodeMaterial::new());
+    let instance = {
+        let mut object = mesh.borrow_mut();
+        let batch = object.payload.batched_mesh_mut().unwrap();
+        let geometry = batch.add_geometry(&plane());
+        batch.add_instance(geometry)
+    };
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    let move_to = |x| {
+        let mut matrix = Matrix4::identity();
+        matrix.make_translation(x, 0.0, 0.0);
+        mesh.borrow_mut()
+            .payload
+            .batched_mesh_mut()
+            .unwrap()
+            .set_matrix_at(instance, &matrix);
+    };
+    move_to(1.0);
+    assert_near(
+        rig.frame(),
+        [0.0, 0.0],
+        "batch seeded at its initial position",
+    );
+    move_to(2.0);
+    assert_near(rig.frame(), [ONE_UNIT_NDC, 0.0], "batch moved");
+    assert_near(rig.frame(), [0.0, 0.0], "batch at rest");
+    assert_near(rig.frame(), [0.0, 0.0], "batch still at rest");
     rig.renderer
 }
 
@@ -338,4 +380,40 @@ fn a_projection_override_hides_the_jitter(renderer: Renderer) {
     // projection is the override, this frame's the jittered one.
     rig.renderer.set_velocity_projection_matrix(None);
     assert_ne!(rig.frame(), [0.0, 0.0], "the jitter, seen");
+}
+
+fn instances_placed_by_storage(renderer: Renderer) -> Renderer {
+    use three_rs::core::{ArrayKind, StorageBufferAttribute, TypedArray};
+    let identity = Matrix4::identity().elements.map(|e| e as f32);
+    let matrices = StorageBufferAttribute::new_instanced(
+        TypedArray::F32(identity.to_vec()),
+        identity.len(),
+        ArrayKind::F32,
+    );
+    let mut material = MeshBasicNodeMaterial::new();
+    material.position_node = Some(block(
+        vec![instance(matrices.clone(), None)],
+        position_local(),
+    ));
+    let mesh = Mesh::new(plane(), material);
+    mesh.borrow_mut().mesh_mut().unwrap().count = Some(1);
+    let scene = Scene::new();
+    scene.add(&mesh);
+    let mut rig = Rig::new(renderer, scene);
+    assert_near(rig.frame(), [0.0, 0.0], "storage first frame");
+    // The draw still declares one instance after the CPU backing grows.
+    matrices.array_mut().extend_from_slice(&identity);
+    for (x, direction) in [(1.0, 1.0), (0.0, -1.0)] {
+        matrices.array_mut()[12] = x;
+        matrices.set_needs_update();
+        let (velocity, writes) = rig.frame_with_writes();
+        assert_near(velocity, [direction * ONE_UNIT_NDC, 0.0], "storage motion");
+        assert_eq!(writes, 1, "only the current storage pose changed");
+        assert_near(rig.frame(), [0.0, 0.0], "storage at rest");
+        // The previous pose has now caught up with the current pose.
+        let (velocity, writes) = rig.frame_with_writes();
+        assert_near(velocity, [0.0, 0.0], "steady storage");
+        assert_eq!(writes, 0, "steady storage matrices were re-uploaded");
+    }
+    rig.renderer
 }

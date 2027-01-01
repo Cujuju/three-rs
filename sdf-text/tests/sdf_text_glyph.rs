@@ -21,8 +21,7 @@
 //!   bilinear prediction over hundreds of pixels.
 //! - The atlas is **not** tagged sRGB: an sRGB-decoded `R32Float` would shift
 //!   every sample and move the contour.
-//! - `position_node` is applied **before** the instance matrix, so the quad
-//!   lands on the packed `aGlyphBounds` rect and not at the origin.
+//! - The instance matrix places the unit quad on the packed glyph bounds.
 //! - The V flip (`1 - uv.y`) matches the Y-down atlas: a flipped sample renders
 //!   the glyph upside down, which this comparison sees as a large mismatch.
 //! - `fwidth` reaches WGSL as a builtin: without it the shader would not

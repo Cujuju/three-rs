@@ -353,6 +353,7 @@ pub struct BufferGeometry {
     /// `BufferGeometry.morphAttributes` — per name, one attribute per morph
     /// target.
     morph_attributes: Vec<(String, Vec<BufferAttribute>)>,
+    pub(crate) morph_entry: OnceCell<crate::nodes::morph::MorphEntry>,
     /// `BufferGeometry.morphTargetsRelative`.
     pub morph_targets_relative: bool,
     /// `BufferGeometry.groups`.
@@ -386,6 +387,7 @@ pub struct BufferGeometry {
     /// `RefCell` because the geometry is shared as `Rc<BufferGeometry>` and
     /// culling asks for its sphere through `&self` every frame (issue #133).
     bounds: RefCell<Option<CachedBounds>>,
+    live_bounds: Cell<Option<(BoundingBox, BoundingSphere)>>,
 }
 
 /// `BufferGeometry.clone()` — `new this.constructor().copy( this )`, whose
@@ -426,6 +428,7 @@ impl BufferGeometry {
             attributes,
             index: None,
             morph_attributes,
+            morph_entry: Default::default(),
             morph_targets_relative: self.morph_targets_relative,
             groups: self.groups.clone(),
             draw_range: self.draw_range.clone(),
@@ -433,6 +436,7 @@ impl BufferGeometry {
             instance_count: self.instance_count,
             indirect: self.indirect.clone(),
             bounds: self.bounds.clone(),
+            live_bounds: self.live_bounds.clone(),
         }
     }
 
@@ -514,6 +518,9 @@ impl BufferGeometry {
 
     /// `BufferGeometry.setAttribute( name, attribute )`.
     pub fn set_attribute(&mut self, name: &str, attribute: BufferAttribute) -> &mut Self {
+        if let Some(storage) = attribute.storage_buffer() {
+            storage.set_normalized(attribute.normalized);
+        }
         self.invalidate_bounds();
         match self.attributes.iter_mut().find(|(key, _)| key == name) {
             // a JS object keeps the key's original position on reassignment
@@ -683,6 +690,7 @@ impl BufferGeometry {
         attributes: Vec<BufferAttribute>,
     ) -> &mut Self {
         self.invalidate_bounds();
+        self.morph_entry.take();
         match self
             .morph_attributes
             .iter_mut()
@@ -788,13 +796,27 @@ impl BufferGeometry {
         *self.bounds.get_mut() = None;
     }
 
+    /// Set both local bounds on shared geometry, including GPU-generated positions.
+    /// These override `bounding_sphere` and computed bounds until cleared with `None`.
+    /// Transforming CPU positions recomputes both bounds.
+    pub fn set_bounds(&self, bounds: Option<(BoundingBox, BoundingSphere)>) {
+        self.live_bounds.set(bounds);
+    }
+
+    pub(crate) fn explicit_sphere(&self) -> Option<BoundingSphere> {
+        self.live_bounds
+            .get()
+            .map(|(_, sphere)| sphere)
+            .or(self.bounding_sphere)
+    }
+
     /// The centre of `BufferGeometry.computeBoundingSphere()`'s sphere, which is
     /// `Box3.setFromBufferAttribute( position ).getCenter()` (or the explicit
     /// [`bounding_sphere`](Self::bounding_sphere) override's centre when set) —
     /// the only part of the bounding sphere the render-list sort reads. Served
     /// from the same cache as [`compute_bounding_box`](Self::compute_bounding_box).
     pub(crate) fn bounding_sphere_center(&self) -> Vector3 {
-        if let Some(sphere) = self.bounding_sphere {
+        if let Some(sphere) = self.explicit_sphere() {
             return sphere.center;
         }
         match self.compute_bounding_box() {
@@ -803,7 +825,15 @@ impl BufferGeometry {
         }
     }
 
-    /// `BufferGeometry.computeBoundingBox()` — `Box3.setFromBufferAttribute(
+    pub(crate) fn explicit_box(&self) -> Option<BoundingBox> {
+        self.live_bounds
+            .get()
+            .map(|(bounds, _)| bounds)
+            .or_else(|| self.position()?.original_box.as_deref().copied())
+    }
+
+    /// Returns the box from [`set_bounds`](Self::set_bounds) when present.
+    /// Otherwise `BufferGeometry.computeBoundingBox()` — `Box3.setFromBufferAttribute(
     /// position )`. `None` when there is no position attribute, or when
     /// `position` (or a `position` morph target) is backed by an external GPU
     /// buffer with no CPU copy (three.js leaves `boundingBox` alone when there
@@ -813,17 +843,16 @@ impl BufferGeometry {
     /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) for when the
     /// cache is recomputed.
     pub fn compute_bounding_box(&self) -> Option<BoundingBox> {
-        if let Some(bounds) = self.position()?.original_box.as_deref() {
-            return Some(*bounds);
-        }
-        self.cached_bounds().map(|(bounding_box, _)| bounding_box)
+        self.explicit_box()
+            .or_else(|| self.cached_bounds().map(|(bounding_box, _)| bounding_box))
     }
 
     /// `BufferGeometry.computeBoundingSphere()`: the bounding box's centre, then
     /// the largest distance from it to any vertex (which beats the box's own
     /// sphere by up to sqrt(3)).
     ///
-    /// The pub [`bounding_sphere`](Self::bounding_sphere) field, when set, is
+    /// Unless [`set_bounds`](Self::set_bounds) overrides it, the
+    /// [`bounding_sphere`](Self::bounding_sphere) field, when set, is
     /// returned as it is, ahead of anything computed here — including when
     /// `position` is backed by an external GPU buffer (without the override, an
     /// external `position` has no CPU data and returns `None`).
@@ -843,7 +872,7 @@ impl BufferGeometry {
     /// whose `boundingSphere` is never invalidated by itself: there a moved
     /// vertex needs `computeBoundingSphere()` called again by hand.
     pub fn compute_bounding_sphere(&self) -> Option<BoundingSphere> {
-        if let Some(sphere) = self.bounding_sphere {
+        if let Some(sphere) = self.explicit_sphere() {
             return Some(sphere);
         }
         self.cached_bounds()
@@ -1083,10 +1112,15 @@ impl BufferGeometry {
             normal.apply_normal_matrix(&normal_matrix);
         }
 
-        if self.bounding_sphere.is_some() {
-            // `computeBoundingSphere()`, which the override would answer.
-            if let Some((_, sphere)) = self.cached_bounds() {
-                self.bounding_sphere = Some(sphere);
+        if self.explicit_sphere().is_some() {
+            // Recompute from transformed positions, bypassing both overrides.
+            if let Some(bounds) = self.cached_bounds() {
+                if self.live_bounds.get().is_some() {
+                    self.set_bounds(Some(bounds));
+                }
+                if self.bounding_sphere.is_some() {
+                    self.bounding_sphere = Some(bounds.1);
+                }
             }
         }
 
@@ -1245,6 +1279,44 @@ mod tests {
             BufferAttribute::new(vec![-1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0], 3),
         );
         geometry
+    }
+
+    #[test]
+    fn transforms_recompute_live_bounds() {
+        let mut geometry = triangle();
+        geometry.set_bounds(Some((
+            geometry.compute_bounding_box().unwrap(),
+            geometry.compute_bounding_sphere().unwrap(),
+        )));
+        geometry.scale(2.0, 3.0, 1.0).translate(7.0, 0.0, 0.0);
+        let bounds = geometry.compute_bounding_box().unwrap();
+        assert_eq!(bounds.min, Vector3::new(5.0, 0.0, 0.0));
+        assert_eq!(bounds.max, Vector3::new(9.0, 6.0, 0.0));
+        let sphere = geometry.compute_bounding_sphere().unwrap();
+        assert_eq!(sphere.center, bounds.center());
+        assert_eq!(sphere.radius, 13_f64.sqrt());
+    }
+
+    #[test]
+    fn shared_bounds_override_sort_and_culling_until_cleared() {
+        let geometry = std::rc::Rc::new(triangle());
+        let mesh = geometry.clone();
+        let original = mesh.compute_bounding_sphere();
+        let center = Vector3::new(12.0, 0.0, 0.0);
+        let bounds = BoundingBox {
+            min: center,
+            max: center,
+        };
+        let sphere = BoundingSphere {
+            center,
+            radius: 0.0,
+        };
+        geometry.set_bounds(Some((bounds, sphere)));
+        assert_eq!(mesh.compute_bounding_box(), Some(bounds));
+        assert_eq!(mesh.compute_bounding_sphere(), Some(sphere));
+        assert_eq!(mesh.bounding_sphere_center(), center);
+        geometry.set_bounds(None);
+        assert_eq!(mesh.compute_bounding_sphere(), original);
     }
 
     #[test]

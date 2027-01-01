@@ -1,8 +1,8 @@
 //! Port of lib3's `src/sdf-text/BatchedText.js` — steps 4–5 of the ladder.
 //!
 //! One `InstancedMesh` of unit plane quads, one quad per glyph of every member
-//! [`Text`], with four per-instance attributes (`aGlyphUV`, `aGlyphBounds`,
-//! `aColor`, `aOpacity`) and the member's `matrixWorld` in the instance matrix.
+//! [`Text`], with per-instance UV, color and opacity attributes. The instance
+//! matrix maps the unit quad to the glyph bounds in the member's world space.
 //! The material is `buildMaterial()`'s TSL chain: `fwidth`-derived
 //! anti-aliasing on a bilinear sample of the `R32Float` SDF atlas, with an
 //! outline/halo band inside the 0.5 contour.
@@ -22,27 +22,20 @@
 //!    [`tsl::instanced_data_attribute`], not as a named geometry attribute:
 //!    three-rs resolves `attribute( name )` against the geometry's per-*vertex*
 //!    map only, and `InstanceBuffer` is the port's existing mechanism for
-//!    anything that steps per instance. The consequence is that the four
+//!    anything that steps per instance. The consequence is that the three
 //!    `needsUpdate = true` flags become one `build_material()` call, which
 //!    rebuilds the nodes around fresh copies of the arrays and ends with the
 //!    material's own `set_needs_update()`, so the renderer builds the program
 //!    once per `sync()` that changed something rather than every frame.
-//! 3. **`positionNode` is kept**, unlike d3-three's `LabelBatch` workaround, because
-//!    three-rs applies `position_node` *before* the instance matrix (plan §5.2,
-//!    `docs/nodes.md` §10) — the order lib3 was written against. On a unit
-//!    `PlaneGeometry( 1, 1 )` d3-three's baked `world × translate × scale` and lib3's
-//!    `mix( bounds.x, bounds.z, uv.x )` place every vertex identically, so this
-//!    matches d3-three's pixels as well as lib3's.
+//! 3. Like d3-three's LabelBatch, each matrix includes glyph placement.
+//!    r187 assigns positionNode after instancing, so returning the glyph's
+//!    local bounds there would discard the member transform.
 //!
 //! `sync()` also computes the batch's own bounding sphere over the members'
 //! glyph quads and stores it on the node, which is `BatchedMesh`'s
 //! `computeBoundingSphere` in three.js and is what keeps the frustum cull from
 //! dropping a batch whose node sits at the origin while its members do not
 //! (#42). See [`BatchedText::bounding_sphere`].
-//!
-//! `Fn( … )()` around `positionNode` and `colorNode` is dropped: it takes no
-//! parameters, so `FunctionNode` inlines its body and the emitted WGSL is the
-//! same expression either way.
 
 use std::rc::Rc;
 
@@ -135,14 +128,13 @@ pub struct BatchedText {
     built: Option<BuiltInputs>,
 }
 
-/// The inputs `build_material()` closes over: the four attribute arrays (the
+/// The inputs `build_material()` closes over: the three attribute arrays (the
 /// very `Rc`s the nodes hold), the two outline settings baked as uniforms, and
 /// the atlas texture. In lib3 the arrays are `needsUpdate = true` attributes
 /// that re-upload without touching the program; here they travel in the node
 /// graph, so "unchanged" has to be checked before rebuilding it.
 struct BuiltInputs {
     glyph_uv: Rc<Vec<f32>>,
-    glyph_bounds: Rc<Vec<f32>>,
     colors: Rc<Vec<f32>>,
     opacities: Rc<Vec<f32>>,
     outline_width: f64,
@@ -301,8 +293,7 @@ impl BatchedText {
     /// The member's own `Object3D` — `text.position` / `text.quaternion` in the
     /// JS, where `Text extends Object3D`. `sync()` composes its `matrixWorld`.
     ///
-    /// Every glyph of the member is drawn with that whole `matrix_world` as its
-    /// instance matrix, so rotation and scale are honoured along with position:
+    /// The member's `matrix_world` transforms every glyph, including rotation and scale:
     /// `member_node( id ).borrow_mut().set_rotation( -PI / 2.0, 0.0, 0.0 )` lays
     /// the label flat on the floor. Members are not billboarded.
     pub fn member_node(&self, member_id: usize) -> Option<&ObjectRef> {
@@ -391,13 +382,16 @@ impl BatchedText {
 
     /// `setMatrixAt( memberId, matrix )` — the member's world matrix when
     /// `memberId` names a registered member, rewriting that member's glyph
-    /// matrices; past `_memberCount` it is `InstancedMesh.setMatrixAt`, i.e. one
-    /// glyph instance.
+    /// matrices. Past `_memberCount` the transform applies to one glyph.
     pub fn set_matrix_at(&mut self, member_id: usize, matrix: &Matrix4) {
         let is_member = member_id < self.member_count
             && self.members.get(member_id).map(Option::is_some) == Some(true);
         if !is_member {
-            self.node.borrow_mut().set_matrix_at(member_id, matrix);
+            if member_id < self.glyph_count {
+                self.write_glyph_matrices(matrix, member_id, 1);
+            } else {
+                self.node.borrow_mut().set_matrix_at(member_id, matrix);
+            }
             return;
         }
 
@@ -415,13 +409,17 @@ impl BatchedText {
         self.update_bounding_sphere();
     }
 
-    /// `_writeGlyphMatrices( text, info, glyphStart, glyphCount )` — every glyph
-    /// of a member gets the member's plain `matrixWorld`; the quad itself comes
-    /// from `positionNode`.
-    fn write_glyph_matrices(&mut self, world: &Matrix4, start: usize, count: usize) {
+    /// Map the centred unit plane onto the padded glyph rectangle before applying the member transform.
+    fn write_glyph_matrices(&self, world: &Matrix4, start: usize, count: usize) {
         let mut object = self.node.borrow_mut();
-        for g in 0..count {
-            object.set_matrix_at(start + g, world);
+        for g in start..start + count {
+            let b = &self.glyph_bounds[g * 4..g * 4 + 4];
+            let (x0, y0, x1, y1) = (b[0] as f64, b[1] as f64, b[2] as f64, b[3] as f64);
+            let mut quad = Matrix4::identity();
+            quad.make_scale(x1 - x0, y1 - y0, 1.0);
+            quad.set_position((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.0);
+            quad.premultiply(world);
+            object.set_matrix_at(g, &quad);
         }
     }
 
@@ -492,7 +490,6 @@ impl BatchedText {
                 let world = node.borrow().matrix_world;
                 world
             };
-            self.write_glyph_matrices(&world, glyph_start, glyph_count);
 
             for (g, &glyph) in glyphs.iter().enumerate().take(glyph_count) {
                 let gi = glyph_start + g;
@@ -558,6 +555,7 @@ impl BatchedText {
 
                 glyph_index += 1;
             }
+            self.write_glyph_matrices(&world, glyph_start, glyph_count);
         }
 
         if let Some(m) = truncated_from {
@@ -579,7 +577,7 @@ impl BatchedText {
         // from it renders nothing at all (#42).
         self.update_bounding_sphere();
 
-        // The four `needsUpdate = true` flags: the nodes holding the arrays are
+        // The three `needsUpdate = true` flags: the nodes holding the arrays are
         // rebuilt around fresh copies.
         self.build_material();
     }
@@ -589,12 +587,7 @@ impl BatchedText {
     /// / `InstancedMesh.computeBoundingSphere`, which the frustum cull prefers
     /// to the geometry's.
     ///
-    /// `InstancedMesh::compute_bounding_sphere` would spread the *geometry's*
-    /// sphere through the instance matrices; that is the unit
-    /// `PlaneGeometry( 1, 1 )` here, and the quad a glyph actually covers comes
-    /// from `positionNode` over `aGlyphBounds`. So the corners are taken from
-    /// the packed bounds and pushed through the member's `matrixWorld`, which is
-    /// what the instance matrix holds.
+    /// Transform the actual corners to avoid the looser sphere of a scaled unit plane.
     fn update_bounding_sphere(&mut self) {
         let mut points: Vec<Vector3> = Vec::new();
         for member in self.members.iter().flatten() {
@@ -658,7 +651,6 @@ impl BatchedText {
     fn build_material(&mut self) {
         if let Some(built) = &self.built {
             if *built.glyph_uv == self.glyph_uv
-                && *built.glyph_bounds == self.glyph_bounds
                 && *built.colors == self.colors
                 && *built.opacities == self.opacities
                 && built.outline_width == self.outline_width
@@ -670,12 +662,10 @@ impl BatchedText {
         }
 
         let uv_data = Rc::new(self.glyph_uv.clone());
-        let bounds_data = Rc::new(self.glyph_bounds.clone());
         let color_data = Rc::new(self.colors.clone());
         let opacity_data = Rc::new(self.opacities.clone());
         self.built = Some(BuiltInputs {
             glyph_uv: uv_data.clone(),
-            glyph_bounds: bounds_data.clone(),
             colors: color_data.clone(),
             opacities: opacity_data.clone(),
             outline_width: self.outline_width,
@@ -685,7 +675,6 @@ impl BatchedText {
 
         // `attribute( 'aGlyphUV', 'vec4' )` and friends.
         let a_glyph_uv = tsl::instanced_data_attribute(&uv_data, 4, 0, Type::Vec4);
-        let a_glyph_bounds = tsl::instanced_data_attribute(&bounds_data, 4, 0, Type::Vec4);
         let a_color = tsl::instanced_data_attribute(&color_data, 3, 0, Type::Vec3);
         let a_opacity = tsl::instanced_data_attribute(&opacity_data, 1, 0, Type::F32);
 
@@ -702,16 +691,6 @@ impl BatchedText {
         );
 
         let quad_uv = tsl::uv();
-
-        // positionNode = vec3( mix( b.x, b.z, st.x ), mix( b.y, b.w, st.y ), 0 )
-        let position_node = tsl::join(
-            Type::Vec3,
-            vec![
-                tsl::mix(a_glyph_bounds.x(), a_glyph_bounds.z(), quad_uv.x()),
-                tsl::mix(a_glyph_bounds.y(), a_glyph_bounds.w(), quad_uv.y()),
-                tsl::float(0.0),
-            ],
-        );
 
         // The JS builds a `vec4` and swizzles `.xy`; the two zero lanes are
         // dead, so only the `vec2` is built here. The atlas is Y-down, hence the
@@ -762,7 +741,6 @@ impl BatchedText {
             .mesh_mut()
             .and_then(|mesh| mesh.material.as_mut())
             .expect("sdf-text: BatchedText always has a material");
-        material.position_node = Some(position_node);
         material.color_node = Some(color_node);
         // `material.needsUpdate = true`: the nodes above close over fresh
         // copies of the arrays, and the renderer keys the built program on the

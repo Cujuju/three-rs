@@ -60,6 +60,8 @@ pub struct SetupContext {
     pub skin: Option<crate::nodes::skinning::SkinEntry>,
     /// `object.isBatchedMesh`: the three data textures `batch()` reads.
     pub batch: Option<crate::nodes::batch::BatchEntry>,
+    /// Matrix history for a batched velocity draw.
+    pub previous_batch: Option<crate::nodes::batch::PreviousBatch>,
     /// `object.center && object.center.isVector2` — the object is a `Sprite`,
     /// so `SpriteNodeMaterial.setupPositionView()` offsets the quad by
     /// `center - 0.5`. A `SpriteNodeMaterial` on anything else (the
@@ -708,20 +710,13 @@ fn setup_inner(
     // `if ( material.displacementMap )` — third, along the skinned normal.
     material_lightings::displacement(material, &mut pre_vertex);
 
-    // `material.positionNode` is applied *before* the instance transform. three
-    // r186 does the reverse (`NodeMaterial.js:798` instancing, then `:804`
-    // `positionLocal.assign( positionNode )`), which throws the instance matrix
-    // away; lib3's `BatchedText` was written against the order here. On the unit
-    // `PlaneGeometry( 1, 1 )` the two formulations agree vertex for vertex, so
-    // this also reproduces d3-three's baked-matrix workaround exactly. Recorded as a
-    // deviation in `docs/nodes.md` §10 and plan §5.2.
-    if let Some(node) = &material.position_node {
-        pre_vertex.push(position_local().assign(to_vec3(node.clone())));
-    }
     // `if ( object.isBatchedMesh ) batch( object )` — `NodeMaterial.js:792`,
     // after morphing and displacement and before instancing.
     if let Some(entry) = &ctx.batch {
-        pre_vertex.extend(crate::nodes::batch::batch(entry));
+        pre_vertex.extend(crate::nodes::batch::batch_with_previous(
+            entry,
+            ctx.previous_batch.as_ref(),
+        ));
     }
 
     // `builder.needsPreviousData()`.
@@ -733,6 +728,12 @@ fn setup_inner(
             previous.as_ref(),
             !ctx.geometry_missing_normal,
         ));
+    }
+
+    // NodeMaterial.setupPosition(): positionNode sees the transformed locals.
+    if let Some(node) = &material.position_node {
+        let position = sub_build("POSITION", || to_vec3(node.clone()));
+        pre_vertex.push(position_local().assign(position));
     }
 
     // `setupHardwareClipping()` and `setupClipping()`: a `ClippingGroup`'s
@@ -1496,7 +1497,7 @@ fn setup_shadow_flow(
         fragment.push(shadow_mask.clone());
 
         for light in &lights {
-            match light.kind {
+            light.setup(fragment, |fragment| match light.kind {
                 // Non-direct lights still run their `setup()` inside `LightsNode`
                 // and add to `irradiance`, though `ShadowMaskModel` ignores it.
                 LightKind::Ambient | LightKind::Hemisphere | LightKind::Probe => {
@@ -1536,7 +1537,7 @@ fn setup_shadow_flow(
                         fragment.push(shadow_mask.clone().assign(shadow_mask.clone().mul(factor)));
                     }
                 }
-            }
+            });
         }
 
         if has_material_lightings {
@@ -1640,12 +1641,6 @@ fn setup_phong(
         // `materialSpecularStrength`: one node, read by every direct lobe and
         // by the environment blend.
         let specular_strength = material_specular_strength(material);
-        let ambient: Vec<usize> = lights
-            .iter()
-            .filter(|light| light.kind == LightKind::Ambient)
-            .map(|light| light.index)
-            .collect();
-
         // No accumulator is zeroed explicitly. Each is a var with a `vec3( 0
         // )` initialiser (`LightingContextNode.getContext()`'s `vec3().toVar(
         // name )`), and an assign generates its target first, so the zero
@@ -1659,31 +1654,42 @@ fn setup_phong(
         // lands in the first direct light, `directSpecular` after that
         // light's diffuse term, and Lambert's `directSpecular` /
         // `indirectSpecular` in `totalSpecular`'s line.
-        if !ambient.is_empty() {
-            phong::ambient_lights(&ambient, fragment);
+        for light in lights
+            .iter()
+            .filter(|light| light.kind == LightKind::Ambient)
+        {
+            light.setup(fragment, |fragment| {
+                phong::setup_light(
+                    light,
+                    material.received_shadow_position_node.as_ref(),
+                    fragment,
+                );
+            });
         }
 
-        for light in &lights {
-            if light.kind == LightKind::Ambient {
-                continue;
-            }
-            // `ToonLightingModel` is Lambert with its own `direct()`; the
-            // rest of the flow — `indirect()` included — is shared.
-            if material.kind == MaterialKind::Toon {
-                toon::direct_light(
-                    light,
-                    material.received_shadow_position_node.as_ref(),
-                    material.gradient_map.as_ref(),
-                    fragment,
-                );
-            } else {
-                phong::direct_light(
-                    light,
-                    material.received_shadow_position_node.as_ref(),
-                    specular.then_some(&specular_strength),
-                    fragment,
-                );
-            }
+        for light in lights
+            .iter()
+            .filter(|light| light.kind != LightKind::Ambient)
+        {
+            light.setup(fragment, |fragment| {
+                // `ToonLightingModel` is Lambert with its own `direct()`; the
+                // rest of the flow — `indirect()` included — is shared.
+                if material.kind == MaterialKind::Toon {
+                    toon::direct_light(
+                        light,
+                        material.received_shadow_position_node.as_ref(),
+                        material.gradient_map.as_ref(),
+                        fragment,
+                    );
+                } else {
+                    phong::direct_light(
+                        light,
+                        material.received_shadow_position_node.as_ref(),
+                        specular.then_some(&specular_strength),
+                        fragment,
+                    );
+                }
+            });
         }
 
         // `materialLightings`, after the scene's lights and before
@@ -2238,13 +2244,15 @@ fn setup_standard(
         fragment.push(indirect_specular());
 
         for light in &lights {
-            physical::direct_light(
-                &model,
-                light,
-                material.received_shadow_position_node.as_ref(),
-                ctx.float32_filterable,
-                fragment,
-            );
+            light.setup(fragment, |fragment| {
+                physical::direct_light(
+                    &model,
+                    light,
+                    material.received_shadow_position_node.as_ref(),
+                    ctx.float32_filterable,
+                    fragment,
+                )
+            });
         }
 
         // `IrradianceNode( materialLightMap )`, ahead of `indirectDiffuse()`,

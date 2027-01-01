@@ -284,3 +284,15 @@ pub fn compare(actual: &Path, expected: &Path, out: &Path) -> Comparison {
 /// The script [`compare`] runs; written next to the images it produces.
 #[cfg(not(target_arch = "wasm32"))]
 const COMPARE_MJS: &str = include_str!("testing/compare.mjs");
+
+/// Weak witness for disposal tests of ordinary textures.
+pub fn texture_owner(texture: &crate::textures::Texture) -> std::rc::Weak<dyn std::any::Any> {
+    texture.owner()
+}
+
+/// Weak witness for disposal tests. Array textures own their GPU allocation outside the 2D cache.
+pub fn array_texture_owner(
+    texture: &crate::textures::DataArrayTexture,
+) -> std::rc::Weak<dyn std::any::Any> {
+    texture.owner()
+}

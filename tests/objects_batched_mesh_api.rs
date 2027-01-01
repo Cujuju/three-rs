@@ -592,6 +592,28 @@ fn compressed_triangle() -> BufferGeometry {
 }
 
 #[test]
+fn batch_snapshots_live_bounds() {
+    use three_rs::core::{BoundingBox, BoundingSphere};
+    use three_rs::math::{Box3, Vector3};
+    with(&new_batch(), |b| {
+        let geometry = ordinary_triangle();
+        let min = Vector3::new(-2., -3., -4.);
+        let max = Vector3::new(4., 5., 6.);
+        let center = Vector3::new(1., 1., 1.);
+        geometry.set_bounds(Some((
+            BoundingBox { min, max },
+            BoundingSphere { center, radius: 8. },
+        )));
+        let id = b.add_geometry(&geometry);
+        geometry.set_bounds(None);
+        assert_eq!(b.bounding_box_at(id), Some(Box3::new(min, max)));
+        let sphere = b.bounding_sphere_at(id).unwrap();
+        assert_eq!(sphere.center, center);
+        assert_eq!(sphere.radius, 8.);
+    });
+}
+
+#[test]
 fn compressed_bounds_survive_packing_and_reset_on_ordinary_replacement() {
     use three_rs::math::{Box3, Vector3};
     with(&new_batch(), |b| {

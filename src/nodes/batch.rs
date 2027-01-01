@@ -32,6 +32,37 @@ impl std::hash::Hash for BatchEntry {
     }
 }
 
+/// Renderer-owned history shared by all velocity programs for a matrix texture.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub struct PreviousBatch {
+    matrices: DataTexture,
+    copied_version: std::rc::Rc<std::cell::Cell<u32>>,
+}
+
+impl std::hash::Hash for PreviousBatch {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.matrices.id().hash(state);
+    }
+}
+
+impl PreviousBatch {
+    pub(crate) fn new(current: &DataTexture) -> Self {
+        Self {
+            matrices: current.duplicate(),
+            copied_version: std::rc::Rc::new(std::cell::Cell::new(current.borrow().version)),
+        }
+    }
+
+    fn update_after(&self, current: &DataTexture) {
+        let version = current.borrow().version;
+        if self.copied_version.get() != version {
+            current.with_f32(|src| self.matrices.with_f32_mut(|dst| dst.copy_from_slice(src)));
+            self.copied_version.set(version);
+        }
+    }
+}
+
 /// `varyingProperty( 'vec4', 'vBatchColor' )`.
 pub fn batch_color() -> NodeRef {
     varying_property("vBatchColor", Type::Vec4, false)
@@ -62,6 +93,13 @@ fn texture_width(map: &DataTexture) -> NodeRef {
 /// lazy, so the vars are pushed as statements to keep the emitted order the
 /// same as the dump's.
 pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
+    batch_with_previous(entry, None)
+}
+
+pub(crate) fn batch_with_previous(
+    entry: &BatchEntry,
+    previous: Option<&PreviousBatch>,
+) -> Vec<NodeRef> {
     let mut statements = Vec::new();
 
     // --- getIndirectIndex( _indirectTexture, int( instanceIndex ) )
@@ -114,23 +152,20 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
         statements.push(batch_color().assign(color));
     }
 
-    let matrix = join(
-        Type::Mat4,
-        vec![
-            texture_load_texel(&entry.matrices, ivec2(mx.clone(), my.clone()), Type::Vec4),
-            texture_load_texel(
-                &entry.matrices,
-                ivec2(mx.add(int(1)), my.clone()),
-                Type::Vec4,
-            ),
-            texture_load_texel(
-                &entry.matrices,
-                ivec2(mx.add(int(2)), my.clone()),
-                Type::Vec4,
-            ),
-            texture_load_texel(&entry.matrices, ivec2(mx.add(int(3)), my), Type::Vec4),
-        ],
-    );
+    // Both textures have the same dimensions and use the current draw's indirect id.
+    let load_matrix = |texture: &DataTexture| {
+        let column = |x| texture_load_texel(texture, ivec2(x, my.clone()), Type::Vec4);
+        join(
+            Type::Mat4,
+            vec![
+                column(mx.clone()),
+                column(mx.add(int(1))),
+                column(mx.add(int(2))),
+                column(mx.add(int(3))),
+            ],
+        )
+    };
+    let matrix = load_matrix(&entry.matrices);
 
     // `mat3( batchingMatrix )`. WGSL has no `mat3x3<f32>( m4 )` conversion, so
     // the three columns are spelled out — the same shape `InstanceNode` uses.
@@ -151,6 +186,22 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
         ),
     );
 
+    if let Some(previous) = previous {
+        let matrix = load_matrix(&previous.matrices);
+        statements.push(
+            position_previous().assign(
+                matrix
+                    .mul(vec4_join(vec![position_previous(), float(1.0)]))
+                    .xyz(),
+            ),
+        );
+        let previous = previous.clone();
+        let current = entry.matrices.clone();
+        statements.push(on_after_object_update(move |_| {
+            previous.update_after(&current);
+        }));
+    }
+
     // `normalLocal.div( vec3( bm[0].dot(bm[0]), … ) )` then `bm.mul( … )` —
     // the inverse-transpose of a uniformly-scaled rotation done by hand.
     let transformed = normal_local().div(join(
@@ -164,4 +215,30 @@ pub fn batch(entry: &BatchEntry) -> Vec<NodeRef> {
     statements.push(normal_local().assign(bm.mul(transformed).xyz()));
 
     statements
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_history_uploads_only_changed_matrices() {
+        let mut matrix = crate::math::Matrix4::identity();
+        let current = DataTexture::new_f32(matrix.to_f32_array().to_vec(), 4, 1);
+        let previous = PreviousBatch::new(&current);
+        let initial = previous.matrices.borrow().version;
+        previous.update_after(&current);
+        assert_eq!(previous.matrices.borrow().version, initial);
+
+        matrix.make_translation(1.0, 0.0, 0.0);
+        current.with_f32_mut(|dst| dst.copy_from_slice(&matrix.to_f32_array()));
+        previous.clone().update_after(&current);
+        previous
+            .matrices
+            .with_f32(|src| assert_eq!(src, matrix.to_f32_array()));
+        let moved = previous.matrices.borrow().version;
+        assert_ne!(moved, initial);
+        previous.update_after(&current);
+        assert_eq!(previous.matrices.borrow().version, moved);
+    }
 }

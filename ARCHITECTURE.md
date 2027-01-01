@@ -109,8 +109,9 @@ surviving state has named it for the same grace window. The compute-program
 cache is keyed by the address of the kernel's statement nodes and holds a
 `Weak` on each, so an entry is a hit only for those very nodes and dies with
 the kernel; its compiled pipelines go once no live entry names them and they
-have not been dispatched within the window. Only `storage_buffers` is
-permanent, on purpose: a compute kernel's buffer *is* the simulation state.
+have not been dispatched within the window. The `storage_buffers` cache is
+exempt from aging because a compute buffer holds simulation state. Call
+`Renderer::dispose_storage_buffer` to release it before renderer teardown.
 
 `renderer.info()` counts what each frame built. The e2e harness checks it two
 ways (`tests/e2e/main.rs`). `steady_frame_builds_nothing` renders most graded
