@@ -6,6 +6,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- `ObjectRef::update_world_matrix` no longer changes a skinned mesh's
+  `bind_matrix_inverse`. As in three.js, only `update_matrix_world` does.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

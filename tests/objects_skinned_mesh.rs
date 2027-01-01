@@ -39,6 +39,31 @@ fn type_name() {
     );
 }
 
+/// `SkinnedMesh` overrides `updateMatrixWorld()` and not `updateWorldMatrix()`,
+/// so only the first refreshes `bindMatrixInverse`.
+#[test]
+fn only_update_matrix_world_refreshes_the_bind_matrix_inverse() {
+    let object = skinned();
+    let inverse_x = |object: &ObjectRef| {
+        object
+            .borrow()
+            .skinned_mesh()
+            .unwrap()
+            .bind_matrix_inverse
+            .elements[12]
+    };
+    object.update_matrix_world(true);
+    assert_eq!(inverse_x(&object), 0.0);
+
+    object.borrow_mut().position.x = 3.0;
+    object.update_world_matrix(true, true);
+    assert_eq!(object.borrow().matrix_world.elements[12], 3.0);
+    assert_eq!(inverse_x(&object), 0.0);
+
+    object.update_matrix_world(false);
+    assert_eq!(inverse_x(&object), -3.0);
+}
+
 #[test]
 fn bind_mode() {
     let object = skinned();
