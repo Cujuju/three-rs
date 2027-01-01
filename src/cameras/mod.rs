@@ -13,7 +13,7 @@ pub use perspective_camera::{CameraView, PerspectiveCamera};
 pub use stereo_camera::StereoCamera;
 
 use crate::core::Layers;
-use crate::math::{Box3, CoordinateSystem, Matrix4, Vector3};
+use crate::math::{Box3, CoordinateSystem, Matrix4, Quaternion, Vector3};
 
 mod sealed {
     pub trait Sealed {}
@@ -279,6 +279,23 @@ impl RenderCamera for OrthographicCamera {
     fn id(&self) -> u32 {
         self.object.id
     }
+}
+
+/// The `matrixWorldInverse` that `Camera.updateMatrixWorld()` and
+/// `updateWorldMatrix()` derive from `matrixWorld`. As glTF asks, a camera's
+/// scale is left out of its view matrix.
+pub(crate) fn view_matrix(matrix_world: &Matrix4) -> Matrix4 {
+    let one = Vector3::new(1.0, 1.0, 1.0);
+    let (mut position, mut scale) = (Vector3::ZERO, Vector3::ZERO);
+    let mut quaternion = Quaternion::default();
+    matrix_world.decompose(&mut position, &mut quaternion, &mut scale);
+
+    let mut view = *matrix_world;
+    if scale != one {
+        view.compose(&position, &quaternion, &one);
+    }
+    view.invert();
+    view
 }
 
 /// The camera's world basis, for [`PerspectiveCamera::fit`] and

@@ -12,7 +12,8 @@
 mod support;
 
 use three_rs::cameras::PerspectiveCamera;
-use three_rs::math::{CoordinateSystem, Matrix4};
+use three_rs::core::Object3D;
+use three_rs::math::{CoordinateSystem, Matrix4, Vector3};
 
 fn matrix_equals4(a: &Matrix4, b: &Matrix4, tolerance: f64) -> bool {
     a.elements
@@ -138,4 +139,39 @@ fn view_size() {
 
     support::close(size.y, 2.0, 1e-9, "height at distance 1");
     support::close(size.x, 4.0, 1e-9, "width at distance 1");
+}
+
+/// `Camera.updateMatrixWorld()` leaves the camera's own and its parents' scale
+/// out of `matrixWorldInverse`, as glTF asks, and keeps it in `matrixWorld`.
+#[test]
+fn scale_stays_out_of_the_view_matrix() {
+    let parent = Object3D::new_node();
+    parent.borrow_mut().scale.set(2.0, 2.0, 2.0);
+    let mut camera = PerspectiveCamera::new(50.0, 1.0, 0.1, 100.0);
+    parent.add(&camera.node);
+    {
+        let mut node = camera.node.borrow_mut();
+        node.position.set(1.0, 2.0, 3.0);
+        node.scale.set(1.0, 3.0, 5.0);
+    }
+    parent.update_matrix_world(true);
+
+    let mut expected = Matrix4::identity();
+    expected.make_translation(-2.0, -4.0, -6.0);
+    camera.update_matrix_world();
+    assert!(matrix_equals4(
+        &camera.matrix_world_inverse,
+        &expected,
+        1e-12
+    ));
+    assert_eq!(camera.node.borrow().matrix_world.elements[5], 6.0);
+
+    // `lookAt()` refreshes it through `updateWorldMatrix()`, before it turns.
+    camera.matrix_world_inverse = Matrix4::identity();
+    camera.look_at(&Vector3::new(0.0, 0.0, -50.0));
+    assert!(matrix_equals4(
+        &camera.matrix_world_inverse,
+        &expected,
+        1e-12
+    ));
 }

@@ -249,7 +249,6 @@ impl OrthographicCamera {
     /// [`matrix_world_inverse`](Self::matrix_world_inverse) from it.
     pub fn update_matrix_world(&mut self) {
         self.object.update_matrix_world(None);
-        self.matrix_world_inverse = self.object.matrix_world;
-        self.matrix_world_inverse.invert();
+        self.matrix_world_inverse = super::view_matrix(&self.object.matrix_world);
     }
 }
