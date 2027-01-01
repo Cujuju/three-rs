@@ -10,6 +10,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 - `Skeleton::pose` divides out a bone's parent only when the parent is a bone,
   as three.js does.
+- `LightObject::power` and `set_power` use π for a `SpotLight`, `IesSpotLight`
+  and `ProjectorLight`, as three.js does, not the point light's 4π. A spot light
+  given its power in lumens was a quarter as bright as in three.js.
 
 ## [0.5.0] - 2026-12-30
 
