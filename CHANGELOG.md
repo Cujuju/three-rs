@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- `make_clip_additive` multiplies a quaternion key by the reference's conjugate
+  on the left, as three.js does. Additive clips whose rotations do not commute
+  played the wrong rotation.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
