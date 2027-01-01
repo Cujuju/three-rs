@@ -50,6 +50,29 @@ fn bind_mode() {
     );
 }
 
+/// `Skeleton.pose()` divides a bone's parent out only when `parent.isBone`: the
+/// root bone takes its bind-time world matrix as its local one even under a
+/// moved armature, and its child stays relative to it.
+#[test]
+fn pose_ignores_a_parent_that_is_not_a_bone() {
+    let armature = Object3D::new_node();
+    armature.borrow_mut().position.set(10.0, 0.0, 0.0);
+    let (root, tip) = (Bone::new(), Bone::new());
+    armature.add(&root);
+    root.add(&tip);
+    root.borrow_mut().position.set(1.0, 0.0, 0.0);
+    tip.borrow_mut().position.set(0.0, 2.0, 0.0);
+    armature.update_matrix_world(true);
+    let mut skeleton = Skeleton::new(vec![root.clone(), tip.clone()], None);
+
+    root.borrow_mut().position.set(5.0, 5.0, 5.0);
+    tip.borrow_mut().position.set(5.0, 5.0, 5.0);
+    skeleton.pose();
+
+    assert_eq!(root.borrow().position, Vector3::new(11.0, 0.0, 0.0));
+    assert_eq!(tip.borrow().position, Vector3::new(0.0, 2.0, 0.0));
+}
+
 #[test]
 fn is_skinned_mesh() {
     assert!(
