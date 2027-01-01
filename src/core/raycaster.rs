@@ -11,6 +11,7 @@
 
 use crate::cameras::RenderCamera;
 use crate::core::{Layers, ObjectRef};
+use crate::math::math_utils::compare_numbers;
 use crate::math::{Matrix4, Ray, Vector2, Vector3};
 
 /// The camera state `Raycaster.camera` is read for — by `Sprite.raycast()`
@@ -273,14 +274,9 @@ impl Raycaster {
 }
 
 /// `intersects.sort( ascSort )`. `Array.prototype.sort` is stable, and so is
-/// `sort_by`; a `NaN` distance compares equal, where JavaScript's comparator
-/// would return `NaN` and leave the pair alone too.
+/// `sort_by`; a `NaN` distance goes last ([`compare_numbers`]).
 fn sort(intersects: &mut [Intersection]) {
-    intersects.sort_by(|a, b| {
-        a.distance
-            .partial_cmp(&b.distance)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    intersects.sort_by(|a, b| compare_numbers(a.distance, b.distance));
 }
 
 /// `intersect( object, raycaster, intersects, recursive )`.

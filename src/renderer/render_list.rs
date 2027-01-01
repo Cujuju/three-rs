@@ -12,6 +12,7 @@ use std::rc::Rc;
 use crate::cameras::{PerspectiveCamera, RenderCamera};
 use crate::core::{Group, Layers, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
+use crate::math::math_utils::compare_numbers;
 use crate::math::{CoordinateSystem, Frustum, Matrix4, Vector3};
 use crate::nodes::clipping::{ClippingContext, ClippingView};
 use crate::objects::{Lod, Payload};
@@ -105,25 +106,18 @@ impl RenderItem {
 
 /// `painterSortStable( a, b )`.
 fn painter_sort_stable(a: &RenderItem, b: &RenderItem) -> Ordering {
-    compare(a.group_order, b.group_order)
-        .then_with(|| compare(a.render_order, b.render_order))
-        .then_with(|| compare(a.z, b.z))
+    compare_numbers(a.group_order, b.group_order)
+        .then_with(|| compare_numbers(a.render_order, b.render_order))
+        .then_with(|| compare_numbers(a.z, b.z))
         .then_with(|| a.id.cmp(&b.id))
 }
 
 /// `reversePainterSortStable( a, b )` — the same, with `z` reversed.
 fn reverse_painter_sort_stable(a: &RenderItem, b: &RenderItem) -> Ordering {
-    compare(a.group_order, b.group_order)
-        .then_with(|| compare(a.render_order, b.render_order))
-        .then_with(|| compare(b.z, a.z))
+    compare_numbers(a.group_order, b.group_order)
+        .then_with(|| compare_numbers(a.render_order, b.render_order))
+        .then_with(|| compare_numbers(b.z, a.z))
         .then_with(|| a.id.cmp(&b.id))
-}
-
-/// `a - b` as a JS comparator sees it. `z` can be any finite float here, and a
-/// NaN would come from a degenerate projection matrix; JS treats a NaN
-/// comparator result as "equal", so `Ordering::Equal` is the faithful answer.
-fn compare(a: f64, b: f64) -> Ordering {
-    a.partial_cmp(&b).unwrap_or(Ordering::Equal)
 }
 
 /// `class RenderList`, minus the transmissive double pass and the

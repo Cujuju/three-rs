@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- A `NaN` distance, depth, keyframe time or path coordinate no longer makes a
+  sort panic; it sorts last. `slice::sort_by` may panic when a comparator calls
+  `NaN` equal to every number, which the raycaster, the render lists,
+  `get_keyframe_order`, `ShapePath` and the triangulator's hole sort all did.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

@@ -123,3 +123,19 @@ fn flatten_json_appends_nothing_without_data() {
     assert_eq!(times, vec![99.0]);
     assert_eq!(values, vec![99.0]);
 }
+
+#[test]
+fn keyframe_order_puts_nan_times_last() {
+    let times: Vec<f64> = (0..50)
+        .map(|i| {
+            if i % 5 == 0 {
+                f64::NAN
+            } else {
+                f64::from(50 - i)
+            }
+        })
+        .collect();
+    let order = get_keyframe_order(&times);
+    assert!(order[..40].is_sorted_by_key(|&i| times[i]), "{order:?}");
+    assert!(order[40..].iter().all(|&i| times[i].is_nan()));
+}

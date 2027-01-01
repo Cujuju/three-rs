@@ -418,3 +418,37 @@ fn a_ray_through_infinity_matches_three() {
     let (front, _) = front_and_behind();
     assert_eq!(raycaster.intersect_object(&front, true).len(), 19800);
 }
+
+/// JavaScript's sort takes a comparator that returns `NaN`; `slice::sort_by`
+/// may panic on it. A mesh at a `NaN` position is hit at a `NaN` distance.
+#[test]
+fn hits_at_a_nan_distance_sort_last() {
+    let mut triangle = BufferGeometry::new();
+    triangle.set_from_points(&[
+        Vector3::new(-1.0, -1.0, 0.0),
+        Vector3::new(1.0, -1.0, 0.0),
+        Vector3::new(0.0, 1.0, 0.0),
+    ]);
+    let triangle = Rc::new(triangle);
+    // Farthest first, every fifth one at `NaN`.
+    let meshes: Vec<ObjectRef> = (0..50)
+        .map(|i| {
+            let mesh = Mesh::new(triangle.clone(), None);
+            let z = if i % 5 == 0 {
+                f64::NAN
+            } else {
+                f64::from(i) - 60.0
+            };
+            mesh.borrow_mut().position.z = z;
+            mesh.update_matrix_world(false);
+            mesh
+        })
+        .collect();
+
+    let hits = get_raycaster().intersect_objects(&meshes, false);
+    let distances: Vec<f64> = hits.iter().map(|hit| hit.distance).collect();
+
+    assert_eq!(distances.len(), 50);
+    assert!(distances[..40].is_sorted(), "{distances:?}");
+    assert!(distances[40..].iter().all(|distance| distance.is_nan()));
+}
