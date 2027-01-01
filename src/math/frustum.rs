@@ -119,7 +119,17 @@ impl Frustum {
     /// `position` attribute has no bounding sphere at all here, where three.js
     /// would leave `geometry.boundingSphere` `null` and throw. This returns
     /// `false` (nothing to intersect) instead.
+    ///
+    /// An instanced, skinned or batched mesh whose own `bounding_sphere` is
+    /// `None` has it computed first, as in three.js, which borrows `object`
+    /// mutably.
     pub fn intersects_object(&self, object: &ObjectRef) -> bool {
+        if object.borrow().payload.lacks_bounding_sphere() {
+            object
+                .borrow_mut()
+                .payload
+                .compute_missing_bounding_sphere();
+        }
         let object = object.borrow();
         let Some(sphere) = object.payload.bounding_sphere_in(&object.matrix_world) else {
             return false;

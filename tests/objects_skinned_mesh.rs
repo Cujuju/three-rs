@@ -7,8 +7,9 @@ use std::rc::Rc;
 
 use three_rs::core::{BufferAttribute, BufferGeometry, Object3D, ObjectRef, Raycaster};
 use three_rs::geometries::plane_geometry;
-use three_rs::math::{Vector3, Vector4};
+use three_rs::math::{Frustum, Matrix4, Quaternion, Vector3, Vector4};
 use three_rs::objects::{BindMode, Bone, InstancedBufferAttribute, Skeleton, SkinnedMesh};
+use three_rs::OrthographicCamera;
 
 fn skinned() -> three_rs::core::ObjectRef {
     SkinnedMesh::new(Rc::new(plane_geometry(1.0, 1.0, 1, 1)), None)
@@ -273,4 +274,108 @@ fn instance_matrix_makes_a_skin_an_instanced_mesh() {
     assert!(node.is_skinned_mesh(), "it is still a skin");
     assert!(node.payload.is_instanced_mesh());
     assert_eq!(node.payload.instance_matrix().unwrap().count(), 3);
+}
+
+// `computeBoundingBox()`, `computeBoundingSphere()` and the first
+// `Frustum.intersectsObject()`: a two-bone skin with blended weights and a
+// morph target, bound outside the frustum and posed into it. Expected values
+// are three.js r188's for the same scene, run under node.
+#[test]
+fn first_cull_uses_the_posed_bounds() {
+    let mut geometry = plane_geometry(2.0, 2.0, 1, 1);
+    geometry.set_attribute(
+        "skinIndex",
+        BufferAttribute::new([0.0, 1.0, 0.0, 0.0].repeat(4), 4),
+    );
+    #[rustfmt::skip]
+    let weights = vec![
+        1.0, 0.0, 0.0, 0.0,
+        0.5, 0.5, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.25, 0.75, 0.0, 0.0,
+    ];
+    geometry.set_attribute("skinWeight", BufferAttribute::new(weights, 4));
+    #[rustfmt::skip]
+    let morph = vec![
+        0.0, 0.0, 4.0,
+        0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0,
+        0.0, -6.0, 0.0,
+    ];
+    geometry.set_morph_attribute("position", vec![BufferAttribute::new(morph, 3)]);
+    geometry.morph_targets_relative = true;
+
+    let mesh = SkinnedMesh::new(Rc::new(geometry), None);
+    {
+        let mut object = mesh.borrow_mut();
+        object.position.set(-100.0, 0.0, 0.0);
+        object.scale.set(2.0, 2.0, 2.0);
+    }
+    let (root, tip) = (Bone::new(), Bone::new());
+    mesh.add(&root);
+    root.add(&tip);
+    tip.borrow_mut().position.y = 1.0;
+    let skeleton = Skeleton::new(vec![root.clone(), tip.clone()], None);
+    SkinnedMesh::bind(&mesh, Rc::new(RefCell::new(skeleton)), None);
+
+    let mut camera = OrthographicCamera::new(-10.0, 10.0, 10.0, -10.0, 0.1, 100.0);
+    camera.object.position.set(0.0, 0.0, 20.0);
+    camera.update_matrix_world();
+    let mut proj_screen = Matrix4::identity();
+    proj_screen.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
+    let mut frustum = Frustum::default();
+    frustum.set_from_projection_matrix(&proj_screen, camera.coordinate_system, false);
+
+    root.borrow_mut().position.x = 50.0;
+    let mut quarter_turn = Quaternion::default();
+    quarter_turn.set_from_axis_angle(&Vector3::new(0.0, 0.0, 1.0), std::f64::consts::FRAC_PI_2);
+    tip.borrow_mut().quaternion = quarter_turn;
+    {
+        let object = mesh.borrow();
+        let skin = object.skinned_mesh().unwrap();
+        *skin.morph_target_influences.borrow_mut() = vec![0.5];
+        assert!(skin.bounding_sphere.is_none());
+    }
+    mesh.update_matrix_world(true);
+
+    assert!(frustum.intersects_object(&mesh), "posed into view");
+    let sphere = mesh
+        .borrow()
+        .skinned_mesh()
+        .unwrap()
+        .bounding_sphere
+        .expect("the first cull stores the sphere");
+    let bounding_box = {
+        let mut object = mesh.borrow_mut();
+        let skin = object.payload.skinned_mesh_mut().unwrap();
+        skin.compute_bounding_box();
+        skin.bounding_box.unwrap()
+    };
+    for (actual, expected, what) in [
+        (sphere.center.x, 51.194564935683275, "center.x"),
+        (sphere.center.y, 0.8183349733067558, "center.y"),
+        (sphere.center.z, 0.5625896493163794, "center.z"),
+        (sphere.radius, 2.8789425435124523, "radius"),
+        (bounding_box.min.x, 49.0, "min.x"),
+        (bounding_box.min.y, 0.0, "min.y"),
+        (bounding_box.min.z, 0.0, "min.z"),
+        (bounding_box.max.x, 54.0, "max.x"),
+        (bounding_box.max.y, 1.5, "max.y"),
+        (bounding_box.max.z, 2.0, "max.z"),
+    ] {
+        assert!(
+            (actual - expected).abs() < 1e-9,
+            "{what}: {actual} != {expected}"
+        );
+    }
+
+    root.borrow_mut().position.x = 500.0;
+    mesh.update_matrix_world(true);
+    assert!(frustum.intersects_object(&mesh), "the sphere is cached");
+    mesh.borrow_mut()
+        .payload
+        .skinned_mesh_mut()
+        .unwrap()
+        .compute_bounding_sphere();
+    assert!(!frustum.intersects_object(&mesh), "recomputed out of view");
 }

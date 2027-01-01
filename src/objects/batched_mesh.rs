@@ -140,6 +140,11 @@ pub struct BatchedMesh {
     /// `boundingBox` — the object's own bounds, over every active instance.
     /// `None` until [`compute_bounding_box`](Self::compute_bounding_box).
     pub bounding_box: Option<Box3>,
+    /// `boundingSphere` — the object's own sphere, over every active instance,
+    /// which the whole batch is culled by. The first cull computes it when it
+    /// is `None`; as in three.js, moving or adding an instance does not. Call
+    /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) after that.
+    pub bounding_sphere: Option<Sphere>,
 
     instance_info: Vec<InstanceInfo>,
     geometry_info: Vec<GeometryInfo>,
@@ -183,6 +188,7 @@ impl Clone for BatchedMesh {
             sort_objects: self.sort_objects,
             custom_sort: self.custom_sort.clone(),
             bounding_box: self.bounding_box,
+            bounding_sphere: self.bounding_sphere,
             instance_info: self.instance_info.clone(),
             geometry_info: self.geometry_info.clone(),
             next_index_start: self.next_index_start,
@@ -231,6 +237,7 @@ impl BatchedMesh {
             sort_objects: true,
             custom_sort: None,
             bounding_box: None,
+            bounding_sphere: None,
             instance_info: Vec::new(),
             geometry_info: Vec::new(),
             next_index_start: 0,
@@ -537,7 +544,9 @@ impl BatchedMesh {
         info.start = start;
         info.count = count;
         info.bounding_box = None;
-        info.bounding_sphere = None;
+        info.bounding_sphere = geometry
+            .bounding_sphere
+            .map(|sphere| Sphere::new(sphere.center, sphere.radius));
 
         self.visibility_changed = true;
         geometry_id
@@ -676,6 +685,25 @@ impl BatchedMesh {
             bounding_box.union(&box3);
         }
         self.bounding_box = Some(bounding_box);
+    }
+
+    /// `computeBoundingSphere()` — the union of every active instance's sphere,
+    /// invisible ones included. Call it again when instances change.
+    pub fn compute_bounding_sphere(&mut self) {
+        let mut bounding_sphere = Sphere::default();
+        bounding_sphere.make_empty();
+        for i in 0..self.instance_info.len() {
+            let info = self.instance_info[i];
+            if !info.active {
+                continue;
+            }
+            let Some(mut sphere) = self.bounding_sphere_at(info.geometry_index) else {
+                continue;
+            };
+            sphere.apply_matrix4(&self.matrix_at(i));
+            bounding_sphere.union(&sphere);
+        }
+        self.bounding_sphere = Some(bounding_sphere);
     }
 
     /// `BatchedMesh.raycast( raycaster, intersects )` — `Mesh.raycast()` once

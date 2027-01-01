@@ -6,6 +6,21 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- A `SkinnedMesh` is culled by its posed bounds and a `BatchedMesh` by its
+  instances', as in three.js, not by the geometry's. A skin posed away from its
+  bind pose, or a batch whose instances move its geometry into view, could
+  vanish. The first cull computes the sphere and keeps it, as `InstancedMesh`
+  already did: call `compute_bounding_sphere` after moving instances or bones
+  far.
+- `SkinnedMesh::compute_bounding_box` and `compute_bounding_sphere` apply morph
+  targets.
+
+### Added
+
+- `BatchedMesh::bounding_sphere` and `compute_bounding_sphere`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
