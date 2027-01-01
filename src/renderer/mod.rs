@@ -644,8 +644,9 @@ const VARIANT_OVERRIDE: u64 = 9;
 
 /// What `renderObject()` writes into `scene.overrideMaterial` before it draws
 /// an object whose own material is `source`: its `positionNode`, so that the
-/// object lands where it is drawn, its `alphaTest` and `alphaMap`, and whether
-/// it is transparent. Three restores the material afterwards. Here it is a
+/// object lands where it is drawn, its `displacementMap` with its scale and
+/// bias for the same reason, its `alphaTest` and `alphaMap`, and whether it is
+/// transparent. Three restores the material afterwards. Here it is a
 /// clone per draw, whose key persists.
 ///
 /// `overrideMaterial.transparent` is `material.transparent || … || (
@@ -667,12 +668,17 @@ fn override_material(
     }
     material.alpha_test = source.alpha_test;
     material.alpha_map = source.alpha_map.clone();
+    material.displacement_map = source.displacement_map.clone();
+    material.displacement_scale = source.displacement_scale;
+    material.displacement_bias = source.displacement_bias;
     material.transparent = true;
     material.force_single_pass |= !source.in_transparent_list();
 
     // Sources that bring nothing of their own share one key.
-    let brings =
-        source.position_node.is_some() || source.alpha_test > 0.0 || source.alpha_map.is_some();
+    let brings = source.position_node.is_some()
+        || source.alpha_test > 0.0
+        || source.alpha_map.is_some()
+        || source.displacement_map.is_some();
     let source = brings.then_some((source_key.program, source_key.version, source_key.instance));
     let variant = hash_of(&(VARIANT_OVERRIDE, source, side_variant));
     (material, MaterialKey::of(base).variant(variant))

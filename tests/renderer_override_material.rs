@@ -114,6 +114,31 @@ fn it_takes_the_objects_position_node_and_alpha_test() {
     assert_eq!(alphas(&[at(-1.0, plane(moved))], half()), [0, 0]);
 }
 
+#[test]
+fn it_takes_the_objects_displacement_and_not_its_own() {
+    let white = || three_rs::Texture::data_rgba8(1, 1, vec![255; 4]);
+    let sphere = |material| {
+        Mesh::new(
+            Rc::new(three_rs::geometries::sphere_geometry(0.2, 16, 8)),
+            material,
+        )
+    };
+    // Radius 0.2 misses both texels read, at x = -0.625 and 0.625; 0.9 covers
+    // them: 0.2 + 1 * 0.5 + 0.2.
+    let mut displaced = MeshBasicNodeMaterial::new();
+    displaced.displacement_map = Some(white());
+    displaced.displacement_scale = 0.5;
+    displaced.displacement_bias = 0.2;
+    for alpha in alphas(&[sphere(displaced)], half()) {
+        assert!(alpha.abs_diff(128) <= 1, "{alpha}");
+    }
+
+    let mut override_material = half();
+    override_material.displacement_map = Some(white());
+    let plain = sphere(MeshBasicNodeMaterial::new());
+    assert_eq!(alphas(&[plain], override_material), [0, 0]);
+}
+
 /// The page's own mask, the shadow it casts, and the four settings that change
 /// it. The mask texel and the split into controls come from Kam's port of the
 /// page (#367).
