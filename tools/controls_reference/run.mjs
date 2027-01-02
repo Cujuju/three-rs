@@ -9,7 +9,7 @@ const HEIGHT = 500;
 const BUTTONS = { left: 0, middle: 1, right: 2, other: 3 };
 const DELTA_MODES = { pixel: 0, line: 1, page: 2 };
 
-const EVENTS = [ 'start', 'change', 'end', 'lock', 'unlock' ];
+const EVENTS = [ 'start', 'change', 'end', 'lock', 'unlock', 'dragstart', 'drag', 'dragend', 'hoveron', 'hoveroff' ];
 
 function createCamera( THREE, { type = 'perspective', position = [ 3, 4, 5 ], up = [ 0, 1, 0 ], zoom = 1, lookAt, parent } ) {
 
@@ -36,6 +36,40 @@ function createCamera( THREE, { type = 'perspective', position = [ 3, 4, 5 ], up
 
 }
 
+// What `DragControls` drags: a lone box, two boxes in nested, transformed
+// groups, and one in none.
+function createObjects( THREE ) {
+
+	const box = ( name, x, y, z ) => {
+
+		const mesh = new THREE.Mesh( new THREE.BoxGeometry( 1, 1, 1 ), new THREE.MeshBasicMaterial() );
+		mesh.name = name;
+		mesh.position.set( x, y, z );
+		return mesh;
+
+	};
+
+	const scene = new THREE.Scene();
+	const outer = new THREE.Group();
+	outer.name = 'outer';
+	outer.position.set( 1.5, 0.5, - 0.5 );
+	outer.rotation.set( 0.3, 0.4, - 0.2 );
+	outer.scale.set( 1.5, 1.2, 0.8 );
+	const inner = new THREE.Group();
+	inner.name = 'inner';
+	inner.position.set( 0.2, 0.3, 0.1 );
+	const a = box( 'a', - 1.5, 0, 0 );
+	const b = box( 'b', 0, 0, 0 );
+	const c = box( 'c', 0, 1.4, 0 );
+	scene.add( a, outer );
+	outer.add( inner );
+	inner.add( b );
+	b.add( c );
+	scene.updateMatrixWorld();
+	return { scene, all: { a, b, c, inner, outer } };
+
+}
+
 function constant( THREE, field, value ) {
 
 	if ( field.startsWith( 'mouseButtons.' ) ) return THREE.MOUSE[ value ] ?? null;
@@ -59,13 +93,16 @@ export function runScenario( THREE, Class, control, setup, script ) {
 
 	const dom = createDom( WIDTH, HEIGHT );
 	const camera = createCamera( THREE, setup.camera ?? {} );
-	const controls = new Class( camera, dom.element );
+	const objects = control === 'drag' ? createObjects( THREE ) : null;
+	const controls = objects
+		? new Class( ( setup.objects ?? [ 'a', 'outer' ] ).map( ( n ) => objects.all[ n ] ), camera, dom.element )
+		: new Class( camera, dom.element );
 	if ( controls.listenToKeyEvents ) controls.listenToKeyEvents( dom.window );
 
 	const events = [];
 	for ( const type of EVENTS ) {
 
-		controls.addEventListener( type, () => events.push( type ) );
+		controls.addEventListener( type, ( e ) => events.push( e.object ? `${ type }:${ e.object.name }` : type ) );
 
 	}
 
@@ -103,6 +140,7 @@ export function runScenario( THREE, Class, control, setup, script ) {
 		// What a renderer does to the matrices.
 		render: () => {
 
+			objects?.scene.updateMatrixWorld();
 			( camera.parent ?? camera ).updateMatrixWorld();
 
 		}
@@ -135,6 +173,12 @@ export function runScenario( THREE, Class, control, setup, script ) {
 			s.direction = controls.getDirection( new THREE.Vector3() ).toArray();
 			s.locked = controls.isLocked;
 			s.requests = dom.requests.splice( 0 );
+
+		}
+
+		if ( objects ) {
+
+			for ( const [ name, o ] of Object.entries( objects.all ) ) s[ name ] = [ ...o.position.toArray(), ...o.quaternion.toArray() ];
 
 		}
 

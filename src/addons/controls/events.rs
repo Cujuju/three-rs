@@ -32,10 +32,16 @@ pub enum CursorIcon {
     /// `''`: the element's own.
     #[default]
     Unset,
+    /// `'auto'`.
+    Auto,
     /// `'grab'`.
     Grab,
     /// `'grabbing'`.
     Grabbing,
+    /// `'move'`.
+    Move,
+    /// `'pointer'`.
+    Pointer,
 }
 
 impl CursorIcon {
@@ -43,8 +49,11 @@ impl CursorIcon {
     pub fn as_css(self) -> &'static str {
         match self {
             Self::Unset => "",
+            Self::Auto => "auto",
             Self::Grab => "grab",
             Self::Grabbing => "grabbing",
+            Self::Move => "move",
+            Self::Pointer => "pointer",
         }
     }
 }

@@ -18,6 +18,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `examples/jsm/controls/TrackballControls.js`.
 - `addons::controls::PointerLockControls`, a port of
   `examples/jsm/controls/PointerLockControls.js`.
+- `addons::controls::DragControls`, a port of
+  `examples/jsm/controls/DragControls.js`.
 
 ## [0.5.0] - 2026-12-30
 

@@ -4,6 +4,7 @@
 //! and 25 of the 39 graded ones do, [`FirstPersonControls`],
 //! [`FlyControls`] and [`TransformControls`]. See `docs/controls.md`.
 
+mod drag_controls;
 mod events;
 mod first_person_controls;
 mod fly_controls;
@@ -14,6 +15,7 @@ mod pointer_lock_controls;
 mod trackball_controls;
 mod transform_controls;
 
+pub use drag_controls::{DragControls, DragControlsEvent};
 pub use events::{ControlsEvent, CursorIcon};
 pub use first_person_controls::FirstPersonControls;
 pub use fly_controls::{FlyControls, MoveState};
