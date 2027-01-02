@@ -462,27 +462,21 @@ fn project_drawable(
     clipping: &Option<Rc<ClippingContext>>,
     cull: bool,
 ) {
-    // `Frustum.intersectsObject( object )` fills `object.boundingSphere` in the
-    // first time it is asked for it — `if ( object.boundingSphere === null )
-    // object.computeBoundingSphere()`. `InstancedMesh` is the one payload on
-    // the ladder that sets `boundingSphere = null` in its constructor, so
-    // without this an instanced draw is culled against the single geometry
-    // sphere at the object's origin rather than the spread of its instances,
-    // and a `RoomEnvironment` loses all six boxes from four of the six PMREM
-    // faces. Cached, as three.js caches it: later `setMatrixAt` calls do not
-    // invalidate it there either.
-    {
-        let needs_sphere = {
-            let o = object.borrow();
-            cull && o.frustum_culled
-                && matches!(&o.payload, Payload::InstancedMesh(instanced)
-                    if instanced.bounding_sphere.is_none())
-        };
-        if needs_sphere {
-            if let Payload::InstancedMesh(instanced) = &mut object.borrow_mut().payload {
-                instanced.compute_bounding_sphere();
-            }
-        }
+    // `Frustum.intersectsObject( object )` fills `object.boundingSphere` the
+    // first time it is asked for it. Without this an instanced, batched or
+    // skinned draw is culled against its geometry's sphere at the object's
+    // origin and not where its instances or its bones put it, and a
+    // `RoomEnvironment` loses all six boxes from four of the six PMREM faces.
+    // Cached, as three.js caches it.
+    let needs_sphere = {
+        let o = object.borrow();
+        cull && o.frustum_culled && o.payload.lacks_bounding_sphere()
+    };
+    if needs_sphere {
+        object
+            .borrow_mut()
+            .payload
+            .compute_missing_bounding_sphere();
     }
 
     let o = object.borrow();

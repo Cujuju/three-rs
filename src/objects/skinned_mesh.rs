@@ -56,7 +56,9 @@ pub struct SkinnedMesh {
     pub bind_matrix_inverse: Matrix4,
     /// `Mesh.boundingBox` (`SkinnedMesh.computeBoundingBox`).
     pub bounding_box: Option<Box3>,
-    /// `Mesh.boundingSphere` (`SkinnedMesh.computeBoundingSphere`).
+    /// `Mesh.boundingSphere` (`SkinnedMesh.computeBoundingSphere`) — the posed
+    /// skin's sphere, which the mesh is culled by. The first cull or raycast
+    /// computes it when it is `None`; as in three.js, a later pose does not.
     pub bounding_sphere: Option<Sphere>,
     /// `Mesh.morphTargetInfluences`, which glTF morph animation writes into.
     /// Shared, because `SceneResolver` binds a `.morphTargetInfluences` track to
@@ -263,9 +265,7 @@ impl SkinnedMesh {
         bounding_box.make_empty();
 
         for i in 0..count {
-            let mut vertex = Vector3::new(position.get_x(i), position.get_y(i), position.get_z(i));
-            self.apply_bone_transform(i, &mut vertex);
-            bounding_box.expand_by_point(&vertex);
+            bounding_box.expand_by_point(&self.get_vertex_position(i));
         }
 
         self.bounding_box = Some(bounding_box);
@@ -282,9 +282,7 @@ impl SkinnedMesh {
         bounding_sphere.make_empty();
 
         for i in 0..count {
-            let mut vertex = Vector3::new(position.get_x(i), position.get_y(i), position.get_z(i));
-            self.apply_bone_transform(i, &mut vertex);
-            bounding_sphere.expand_by_point(&vertex);
+            bounding_sphere.expand_by_point(&self.get_vertex_position(i));
         }
 
         self.bounding_sphere = Some(bounding_sphere);
