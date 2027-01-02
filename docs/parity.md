@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
-| addons/loaders | 73 | 30 | 10 | 33 | 0 | 41% |
+| addons/loaders | 73 | 31 | 10 | 32 | 0 | 42% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 43 | 5 | 37 | 22 | 51% |
-| **total** | **1340** | **969** | **140** | **116** | **115** | **79%** |
+| **total** | **1340** | **970** | **140** | **115** | **115** | **79%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 30 Present, 10 Partial, 33 Absent, 0 N.A..
+73 rows: 31 Present, 10 Partial, 32 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -694,7 +694,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `HDRCubeTextureLoader` | Present | HdrCubeTextureLoader (src/loaders/hdr_cube_texture_loader.rs:40) | tests/hdr_loader.rs; webgpu_pmrem_cubemap |  |
 | `HDRLoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:76) | tests/hdr_loader.rs (bit-exact oracle); webgpu_pmrem_test |  |
 | `IESLoader` | Present | IesLoader (src/loaders/ies_loader.rs:32) | tests/loaders_ies.rs; webgpu_lights_ies_spotlight (graded) |  |
-| `KMZLoader` | Absent | — | — |  |
+| `KMZLoader` | Present | KmzLoader (src/loaders/kmz_loader.rs:28) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | a file without a model is an error |
 | `KSPLATLoader` | Present | KsplatLoader (src/loaders/ksplat_loader.rs:174) | tests/loaders_exchange (bit oracle against three's parse under node) | GaussianSplat, which draws the geometry, is not ported |
 | `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:107) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed; tests/loader_texture_ktx2_frames.rs | cube/3D results parse but into_texture refuses them (no renderer path) |
 | `KTXLoader` | Partial | KtxLoader (src/loaders/ktx_loader.rs:70) | tests/loaders_exchange (bit oracle against three's parse under node) | a cube map parses but does not load (CubeTexture has no compressed form) |

@@ -216,6 +216,7 @@ mod implementations {
         GcodeLoader => ObjectRef,
         HdrLoader => Texture,
         IesLoader => Texture,
+        KmzLoader => Collada,
         KsplatLoader => BufferGeometry,
         Ktx2Loader => Ktx2Texture,
         KtxLoader => Texture,

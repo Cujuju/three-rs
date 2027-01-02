@@ -92,6 +92,7 @@ have their own sections after the release they ship with. The format follows [Ke
   textures, colours, metallic properties and beam lattices, and extensions.
 - `ColladaLoader`, for COLLADA files: meshes, lines, materials, skins, cameras,
   lights, animations and kinematics.
+- `KmzLoader`, for zipped Google Earth files with a COLLADA model.
 
 ### Changed
 
