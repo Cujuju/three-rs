@@ -1815,7 +1815,6 @@ dependencies = [
  "js-sys",
  "ktx2",
  "meshopt-rs",
- "miniz_oxide 0.8.9",
  "png",
  "pollster",
  "ruzstd",

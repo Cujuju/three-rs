@@ -3,11 +3,13 @@
 //
 //     node tests/exr/gen.mjs            # THREE_JS_DIR, or ~/src/vendor/three.js
 //
-// Two kinds of case. `matcap` is the vendor's `040full.exr` (ZIP, half), read
+// Three kinds of case. `matcap` is the vendor's `040full.exr` (ZIP, half), read
 // from the three.js tree and hashed. `made` are small files this script
 // writes, carried in the oracle as hex, for the layouts no vendor file
 // has: the other codecs, FLOAT channels, tiles, luminance and chroma. What
-// they decode to is still three's answer, not this script's.
+// they decode to is still three's answer, not this script's. `files` are the
+// vendor's `memorial.exr` and `piz_compressed.exr` and what `files.mjs` writes
+// to `files/`, for the other compressions, deep data and several parts.
 //
 // `EXRLoader.js` imports the bare specifier 'three' and a relative fflate, so
 // it is copied to a temp file with those imports made absolute.
@@ -16,7 +18,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { exrFiles } from './files.mjs';
 
 const THREE = process.env.THREE_JS_DIR || path.join( os.homedir(), 'src/vendor/three.js' );
 const build = pathToFileURL( path.join( THREE, 'build/three.module.js' ) ).href;
@@ -29,7 +32,7 @@ fs.writeFileSync( patched, fs.readFileSync( path.join( THREE, 'examples/jsm/load
 	.replaceAll( "from '../", `from '${ jsm }` ) );
 
 const { EXRLoader } = await import( pathToFileURL( patched ).href );
-const { DataUtils, FloatType, HalfFloatType, REVISION } = await import( build );
+const { DataUtils, FloatType, HalfFloatType, RGBAFormat, RGFormat, RedFormat, REVISION } = await import( build );
 
 const arrayBuffer = b => b.buffer.slice( b.byteOffset, b.byteOffset + b.byteLength );
 
@@ -224,6 +227,50 @@ out.made = Object.entries( made ).map( ( [ name, options ] ) => {
 		half: fnv1a64( half.data ), float: fnv1a64( float.data ),
 		first: Array.from( half.data.slice( 0, 4 ) ), last: Array.from( half.data.slice( - 4 ) ),
 	};
+
+} );
+
+// Deterministic, so `files/` only changes when `files.mjs` does.
+let state = 1;
+const random = () => ( state = Math.imul( state, 48271 ) >>> 0 ) / 2 ** 32;
+
+// The bits of a NaN are the engine's choice, so each counts as the same one.
+function quiet( data ) {
+
+	if ( data instanceof Uint16Array ) return data.map( ( half ) => ( half & 0x7fff ) > 0x7c00 ? 0x7e00 : half );
+	const words = new Uint32Array( data.slice().buffer );
+	return words.map( ( word, i ) => Number.isNaN( data[ i ] ) ? 0x7fc00000 : word );
+
+}
+
+const files = fileURLToPath( new URL( 'files/', import.meta.url ) );
+fs.mkdirSync( files, { recursive: true } );
+const names = Object.entries( exrFiles( random ) ).map( ( [ name, bytes ] ) => {
+
+	fs.writeFileSync( path.join( files, `${ name }.exr` ), bytes );
+	return `${ name }.exr`;
+
+} );
+const formats = { Rgba: RGBAFormat, Rg: RGFormat, Red: RedFormat };
+out.files = [ 'examples/textures/memorial.exr', 'examples/textures/piz_compressed.exr', ...names ].flatMap( file => {
+
+	const bytes = fs.readFileSync( file.startsWith( 'examples/' ) ? path.join( THREE, file ) : path.join( files, file ) );
+	// 9 is past the end, which is the last part.
+	const parts = file.startsWith( 'multipart' ) ? [ 0, 1, 9 ] : [ 0 ];
+	const asked = /^(zip|zip_y|zip_yc|deep)\.exr$/.test( file ) ? Object.keys( formats ) : [ 'Rgba' ];
+	return parts.flatMap( part => asked.map( outputFormat => {
+
+		const parse = type => new EXRLoader().setDataType( type ).setOutputFormat( formats[ outputFormat ] ).setPart( part ).parse( arrayBuffer( bytes ) );
+		const { header, width, height, format, data } = parse( HalfFloatType );
+		return {
+			file, part, outputFormat, width, height,
+			format: Object.keys( formats ).find( name => formats[ name ] === format ),
+			attributes: Object.keys( header ).filter( name => ! [ 'version', 'spec', '_chunkOffsets' ].includes( name ) ),
+			first: Array.from( data.slice( 0, 4 ) ),
+			half: fnv1a64( quiet( data ) ), float: fnv1a64( quiet( parse( FloatType ).data ) ),
+		};
+
+	} ) );
 
 } );
 

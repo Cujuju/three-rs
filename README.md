@@ -155,7 +155,7 @@ diffuse roughness, emissive strength, unlit); not cameras,
 `KHR_lights_punctual`, cubic-spline animation (linearised) or AVIF. Textures
 from PNG, JPEG, GIF and WebP (an AVIF image is refused with an error), cube
 textures, KTX2, `HdrLoader`, `HdrCubeTextureLoader`, `UltraHdrLoader`,
-`ExrLoader` (uncompressed, RLE, ZIP), `IesLoader`, `BufferGeometryLoader`,
+`ExrLoader`, `IesLoader`, `BufferGeometryLoader`,
 `ObjectLoader` (the objects the ported pages load), `ObjLoader` with
 `MtlLoader`, `StlLoader`, `PlyLoader`, `XyzLoader`, `GcodeLoader`,
 `BvhLoader`, `MddLoader`, `Md2Loader`, `VoxLoader`, `TdsLoader`, `PcdLoader`,
