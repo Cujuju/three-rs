@@ -362,6 +362,18 @@ impl Payload {
         }
     }
 
+    /// `object.material`, or `object.material[ index ]` of an array.
+    pub(crate) fn material_at_mut(
+        &mut self,
+        index: Option<usize>,
+    ) -> Option<&mut MeshBasicNodeMaterial> {
+        match (index, self) {
+            (Some(index), Payload::Mesh(mesh)) => mesh.materials.get_mut(index),
+            (Some(_), _) => None,
+            (None, payload) => payload.material_mut(),
+        }
+    }
+
     /// `Frustum.intersectsObject( object )`' geometry half, for a mesh or a
     /// line.
     ///

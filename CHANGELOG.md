@@ -149,6 +149,7 @@ have their own sections after the release they ship with. The format follows [Ke
   instead of becoming it, as in three.js.
 - `GltfLoader` & `math`: port `GltfCubicSplineInterpolant` and `GltfCubicSplineQuaternionInterpolant` and preserve glTF `CUBICSPLINE` animation tangents across `KeyframeTrack`, `AnimationMixer` and `AnimationUtils`.
 - `BatchedMesh`: add `add_geometry_reserved`, `delete_geometry`, `delete_instance`, `optimize`, `set_instance_count`, `set_geometry_size`, `set_visible_at`/`visible_at`, `set_geometry_id_at`/`geometry_id_at`, `set_color_alpha_at`/`color_at`/`color_alpha_at`, `unused_vertex_count`/`unused_index_count`, `validate_instance_id`/`validate_geometry_id`, and `compute_bounding_sphere`.
+- `animation`: bind material, light, bone, texture, named morph target, child and string properties in `SceneResolver`; port `SkeletonUtils`, `MorphAnimMesh` and `MorphBlendMesh`.
 
 ### Changed
 

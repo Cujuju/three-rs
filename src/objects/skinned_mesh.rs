@@ -86,16 +86,11 @@ impl SkinnedMesh {
     /// The payload on its own, for a caller that already has the node —
     /// `GLTFLoader`, which builds the node from the glTF node definition first.
     pub fn of(geometry: Rc<BufferGeometry>, material: Option<MeshBasicNodeMaterial>) -> Self {
+        let mesh = Mesh::of(geometry, material);
+        let morph_target_influences = Rc::new(RefCell::new(mesh.morph_target_influences.clone()));
+        let morph_target_dictionary = mesh.morph_target_dictionary.clone();
         Self {
-            mesh: Mesh {
-                geometry,
-                material,
-                materials: Vec::new(),
-                morph_target_influences: Vec::new(),
-                line_segments: None,
-                count: None,
-                is_sky_mesh: false,
-            },
+            mesh,
             instance_matrix: None,
             skeleton: None,
             bind_mode: BindMode::Attached,
@@ -103,8 +98,8 @@ impl SkinnedMesh {
             bind_matrix_inverse: Matrix4::identity(),
             bounding_box: None,
             bounding_sphere: None,
-            morph_target_influences: Rc::new(RefCell::new(Vec::new())),
-            morph_target_dictionary: Vec::new(),
+            morph_target_influences,
+            morph_target_dictionary,
         }
     }
 

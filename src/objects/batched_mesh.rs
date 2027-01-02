@@ -234,6 +234,7 @@ impl BatchedMesh {
                 material: Some(material),
                 materials: Vec::new(),
                 morph_target_influences: Vec::new(),
+                morph_target_dictionary: Vec::new(),
                 line_segments: None,
                 count: None,
                 is_sky_mesh: false,

@@ -33,6 +33,9 @@ pub struct Mesh {
     /// `Mesh.morphTargetInfluences` — one weight per `morphAttributes.position`
     /// entry, filled in by `updateMorphTargets()` from the constructor.
     pub morph_target_influences: Vec<f64>,
+    /// `Mesh.morphTargetDictionary` — each morph target's name and its index
+    /// in [`morph_target_influences`](Self::morph_target_influences).
+    pub morph_target_dictionary: Vec<(String, usize)>,
     /// `Some` when this mesh is a
     /// [`LineSegments2`](crate::addons::lines::LineSegments2): the object's
     /// own state (its `_resolution`), which also routes `raycast()` to the
@@ -75,22 +78,7 @@ impl Mesh {
             object_type: "Mesh",
             ..Default::default()
         };
-        // `this.updateMorphTargets()`: `morphTargetInfluences` gets one 0 per
-        // morph attribute of the first key in `geometry.morphAttributes`.
-        let morph_target_influences = match geometry.morph_attributes().next() {
-            Some((_, attributes)) => vec![0.0; attributes.len()],
-            None => Vec::new(),
-        };
-
-        object.payload = Payload::Mesh(Self {
-            geometry,
-            material: material.into(),
-            materials: Vec::new(),
-            morph_target_influences,
-            line_segments: None,
-            count: None,
-            is_sky_mesh: false,
-        });
+        object.payload = Payload::Mesh(Self::of(geometry, material.into()));
         object.into_node()
     }
 
@@ -115,20 +103,37 @@ impl Mesh {
     /// [`SkinnedMesh::of`](crate::objects::SkinnedMesh::of) serves the skinned
     /// half.
     pub fn of(geometry: Rc<BufferGeometry>, material: Option<MeshBasicNodeMaterial>) -> Self {
-        let morph_target_influences = match geometry.morph_attributes().next() {
-            Some((_, attributes)) => vec![0.0; attributes.len()],
-            None => Vec::new(),
-        };
-
-        Self {
+        let mut mesh = Self {
             geometry,
             material,
             materials: Vec::new(),
-            morph_target_influences,
+            morph_target_influences: Vec::new(),
+            morph_target_dictionary: Vec::new(),
             line_segments: None,
             count: None,
             is_sky_mesh: false,
-        }
+        };
+        mesh.update_morph_targets();
+        mesh
+    }
+
+    /// `Mesh.updateMorphTargets()` — one zero influence per morph attribute of
+    /// the first key in `geometry.morphAttributes`, named after the attribute
+    /// or, when it has no name, its index. Leaves both fields alone when the
+    /// geometry has no morph attributes, as three.js does.
+    pub fn update_morph_targets(&mut self) {
+        let Some((_, attributes)) = self.geometry.morph_attributes().next() else {
+            return;
+        };
+        self.morph_target_influences = vec![0.0; attributes.len()];
+        self.morph_target_dictionary = attributes
+            .iter()
+            .enumerate()
+            .map(|(index, attribute)| match attribute.name.as_str() {
+                "" => (index.to_string(), index),
+                name => (name.to_string(), index),
+            })
+            .collect();
     }
 
     /// `Mesh.intersectsFrustum( frustum )` needs the world matrix, which lives on

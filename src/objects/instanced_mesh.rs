@@ -289,14 +289,12 @@ impl InstancedMesh {
         count: usize,
     ) -> Self {
         let mut instanced = Self {
+            // `InstancedMesh.updateMorphTargets()` is empty: each instance has
+            // its own weights, and the mesh none.
             mesh: Mesh {
-                geometry,
-                material,
-                materials: Vec::new(),
                 morph_target_influences: Vec::new(),
-                line_segments: None,
-                count: None,
-                is_sky_mesh: false,
+                morph_target_dictionary: Vec::new(),
+                ..Mesh::of(geometry, material)
             },
             count,
             instance_matrix: InstancedBufferAttribute::new(vec![0.0; count * 16], 16),
