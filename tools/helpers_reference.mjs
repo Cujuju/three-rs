@@ -32,7 +32,7 @@ if ( THREE.REVISION !== '188' ) throw new Error( `expected three.js r188, ${ thr
 
 const {
 	Object3D, Group, Bone, Mesh, SkinnedMesh, Skeleton, Vector3, Box3, Plane, Color,
-	BoxGeometry, SphereGeometry, MeshBasicMaterial,
+	BoxGeometry, SphereGeometry, BufferAttribute, MeshBasicMaterial,
 	DirectionalLight, HemisphereLight, PointLight, SpotLight,
 	AxesHelper, ArrowHelper, BoxHelper, Box3Helper, PlaneHelper, PolarGridHelper,
 	DirectionalLightHelper, HemisphereLightHelper, PointLightHelper, SpotLightHelper, SkeletonHelper,
@@ -552,5 +552,31 @@ scenarios.skeleton_skinned = ( () => {
 	return { built, colored, posed: dump( helper ) };
 
 } )();
+
+// VertexNormalsHelper and VertexTangentsHelper, from the addons ------------
+
+for ( const [ name, attribute ] of [ [ 'VertexNormalsHelper', 'normal' ], [ 'VertexTangentsHelper', 'tangent' ] ] ) {
+
+	const { [ name ]: Helper } = await import( pathToFileURL( path.join( threeDir, `examples/jsm/helpers/${ name }.js` ) ).href );
+
+	const root = transformedRoot();
+	const box = new BoxGeometry( 1, 2, 3 );
+	const tangents = new Float32Array( box.attributes.position.count * 4 );
+	for ( let i = 0; i < tangents.length; i += 4 ) tangents.set( [ 0.6, 0, 0.8, 1 ], i );
+	box.setAttribute( 'tangent', new BufferAttribute( tangents, 4 ) );
+	const mesh = new Mesh( box, new MeshBasicMaterial() );
+	mesh.position.set( 1, 2, 3 );
+	root.add( mesh );
+	root.updateMatrixWorld();
+	const defaults = new Helper( mesh );
+	const helper = new Helper( mesh, 0.5, 0x336699 );
+	const built = dump( helper );
+
+	mesh.rotation.set( 0.3, 0.4, 0.5 );
+	mesh.scale.set( 1, 2, 0.5 );
+	helper.update();
+	scenarios[ `vertex_${ attribute }s` ] = { defaults: dump( defaults ), built, moved: dump( helper ) };
+
+}
 
 process.stdout.write( JSON.stringify( scenarios ) + '\n' );

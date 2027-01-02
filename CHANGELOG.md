@@ -13,6 +13,12 @@ have their own sections after the release they ship with. The format follows [Ke
   making `Box3Helper`, `PlaneHelper` and `SkeletonHelper` self-updating during
   scene world-matrix traversal.
 
+### Changed
+
+- Breaking: `Box3Helper::box3`, `PlaneHelper::plane` and `PlaneHelper::size`
+  are shared (`Rc<RefCell<_>>` and `Rc<Cell<f64>>`), as three.js shares the
+  caller's object, so that the traversal can read them.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

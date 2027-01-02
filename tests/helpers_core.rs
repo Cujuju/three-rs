@@ -12,10 +12,8 @@
 //! rather than skipping it: without them there is no gate.
 //!
 //! Each scenario below mirrors the one of the same name in the script; a
-//! change to one is a change to both. Where three's `root.updateMatrixWorld()`
-//! runs a helper's `updateMatrixWorld` override, the port calls the scene's
-//! update and then the helper's `update_matrix_world` (see
-//! `three_rs::helpers`).
+//! change to one is a change to both. `VertexNormalsHelper` and
+//! `VertexTangentsHelper`, from `examples/jsm/helpers/`, are checked here too.
 //!
 //! Tolerances: geometry arrays are `Float32Array`s on both sides, filled from
 //! `f64` arithmetic whose order may differ, so they get a relative 1e-6;
@@ -28,9 +26,11 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::process::Command;
+use std::rc::Rc;
 
 use serde_json::{json, Map, Value};
-use three_rs::core::{Index, Object3D, ObjectRef};
+use three_rs::addons::helpers::{VertexNormalsHelper, VertexTangentsHelper};
+use three_rs::core::{BufferAttribute, Index, Object3D, ObjectRef};
 use three_rs::geometries::{box_geometry, sphere_geometry};
 use three_rs::helpers::{
     ArrowHelper, AxesHelper, Box3Helper, BoxHelper, DirectionalLightHelper, HemisphereLightHelper,
@@ -325,7 +325,7 @@ fn box_helper() -> Value {
     let group = Group::new();
     group.borrow_mut().position.set(-1.0, 0.0, 0.0);
     let mesh = Mesh::new(
-        std::rc::Rc::new(box_geometry(1.0, 2.0, 3.0, 1, 1, 1)),
+        Rc::new(box_geometry(1.0, 2.0, 3.0, 1, 1, 1)),
         MeshBasicNodeMaterial::new(),
     );
     {
@@ -348,7 +348,7 @@ fn box_helper() -> Value {
     let moved = dump(&helper.node);
 
     let sphere = Mesh::new(
-        std::rc::Rc::new(sphere_geometry(1.0, 32, 16)),
+        Rc::new(sphere_geometry(1.0, 32, 16)),
         MeshBasicNodeMaterial::new(),
     );
     sphere.borrow_mut().position.set(0.0, 3.0, 0.0);
@@ -369,7 +369,7 @@ fn box_helper_no_object() -> Value {
     // measured. Measure one here, so the scenario does not depend on the
     // ones before it.
     let seed = Mesh::new(
-        std::rc::Rc::new(box_geometry(2.0, 1.0, 0.5, 1, 1, 1)),
+        Rc::new(box_geometry(2.0, 1.0, 0.5, 1, 1, 1)),
         MeshBasicNodeMaterial::new(),
     );
     seed.borrow_mut().position.set(1.0, -1.0, 2.0);
@@ -379,7 +379,7 @@ fn box_helper_no_object() -> Value {
     let built = dump(&helper.node);
 
     let sphere = Mesh::new(
-        std::rc::Rc::new(sphere_geometry(0.5, 32, 16)),
+        Rc::new(sphere_geometry(0.5, 32, 16)),
         MeshBasicNodeMaterial::new(),
     );
     sphere.borrow_mut().position.set(-2.0, 0.0, 1.0);
@@ -697,7 +697,7 @@ fn skeleton_bone_root() -> Value {
 fn skeleton_skinned() -> Value {
     let root = transformed_root();
     let mesh = SkinnedMesh::new(
-        std::rc::Rc::new(box_geometry(1.0, 3.0, 1.0, 1, 1, 1)),
+        Rc::new(box_geometry(1.0, 3.0, 1.0, 1, 1, 1)),
         MeshBasicNodeMaterial::new(),
     );
     {
@@ -721,7 +721,7 @@ fn skeleton_skinned() -> Value {
     b1.add(&b2);
     mesh.add(&b0);
     let skeleton = Skeleton::new(vec![b0, b1.clone(), b2], None);
-    SkinnedMesh::bind(&mesh, std::rc::Rc::new(RefCell::new(skeleton)), None);
+    SkinnedMesh::bind(&mesh, Rc::new(RefCell::new(skeleton)), None);
 
     let helper = SkeletonHelper::new(&mesh);
     root.add(&helper.node);
@@ -738,6 +738,54 @@ fn skeleton_skinned() -> Value {
         ("built", built),
         ("colored", colored),
         ("posed", dump(&helper.node)),
+    ])
+}
+
+/// A box with tangents under [`transformed_root`], which must outlive it.
+fn tangent_box() -> (ObjectRef, ObjectRef) {
+    let mut geometry = box_geometry(1.0, 2.0, 3.0, 1, 1, 1);
+    let count = geometry.position().unwrap().count();
+    let tangents = [0.6, 0.0, 0.8, 1.0].repeat(count);
+    geometry.set_attribute("tangent", BufferAttribute::new(tangents, 4));
+    let mesh = Mesh::new(Rc::new(geometry), MeshBasicNodeMaterial::new());
+    mesh.borrow_mut().position.set(1.0, 2.0, 3.0);
+    let root = transformed_root();
+    root.add(&mesh);
+    root.update_matrix_world(false);
+    (root, mesh)
+}
+
+fn move_box(mesh: &ObjectRef) {
+    let mut mesh = mesh.borrow_mut();
+    mesh.set_rotation(0.3, 0.4, 0.5);
+    mesh.scale.set(1.0, 2.0, 0.5);
+}
+
+fn vertex_normals() -> Value {
+    let (_root, mesh) = tangent_box();
+    let defaults = VertexNormalsHelper::new(&mesh, 1.0, hex(0xff0000)).unwrap();
+    let helper = VertexNormalsHelper::new(&mesh, 0.5, hex(0x336699)).unwrap();
+    let built = dump(&helper.node);
+    move_box(&mesh);
+    helper.update();
+    stages(vec![
+        ("defaults", dump(&defaults.node)),
+        ("built", built),
+        ("moved", dump(&helper.node)),
+    ])
+}
+
+fn vertex_tangents() -> Value {
+    let (_root, mesh) = tangent_box();
+    let defaults = VertexTangentsHelper::new(&mesh, 1.0, hex(0x00ffff)).unwrap();
+    let helper = VertexTangentsHelper::new(&mesh, 0.5, hex(0x336699)).unwrap();
+    let built = dump(&helper.node);
+    move_box(&mesh);
+    helper.update();
+    stages(vec![
+        ("defaults", dump(&defaults.node)),
+        ("built", built),
+        ("moved", dump(&helper.node)),
     ])
 }
 
@@ -774,6 +822,8 @@ fn core_helpers_match_three() {
         ("skeleton", skeleton_scenario),
         ("skeleton_bone_root", skeleton_bone_root),
         ("skeleton_skinned", skeleton_skinned),
+        ("vertex_normals", vertex_normals),
+        ("vertex_tangents", vertex_tangents),
     ];
 
     // Every scenario the script runs is checked here, and the other way round.
