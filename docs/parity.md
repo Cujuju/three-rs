@@ -62,7 +62,7 @@ Three's own `test/e2e/puppeteer.js` still screenshots 9 of the 12 (it excepts on
 | `webgpu_tsl_transpiler` | N.A. | a Monaco editor page: GLSL in, TSL out, no renderer frame | the editor page | the transpiler addon has no row yet |
 | `webgpu_tsl_graph` | N.A. | an `Inspector` TSL-graph panel (`three/addons/inspector`) over a glTF scene, with the panel in the viewport; three excepts it | not graded by three | the scene itself is the ordinary glTF + HDR path the graded loader pages cover; the inspector is DOM |
 | `webgpu_test_memory` | N.A. | a leak test: every frame creates, renders and disposes random spheres and lights, and the point is `renderer.info.memory` after N frames, not any one frame | one frame of random spheres | the `Renderer` row's `info` counters |
-| `webgpu_compile_async` | N.A. | a wall-clock comparison of `compileAsync` against synchronous compilation, written to the DOM on a `setTimeout`; the frame is a plain scene | the scene after compilation | `compileAsync` belongs to the `Renderer` row |
+| `webgpu_compile_async` | N.A. | a wall-clock comparison of `compileAsync` against synchronous compilation, written to the DOM on a `setTimeout`; the frame is a plain scene | the scene after compilation | `Renderer::compile` is in the `Renderer` row |
 | `webgpu_multiple_canvas` | N.A. | one renderer drawing into a scrolled list of `<canvas>` elements through `CanvasTarget` and `renderer.setCanvasTarget()`; the output is DOM layout, and each canvas is a separate swap chain | the list of per-canvas views at their page positions | the `CanvasTarget` row (Partial: private) |
 | `webgpu_multiple_elements` | N.A. | one page-sized renderer with `setScissor`/`setViewport` per `<div>` from `getBoundingClientRect`; the output is DOM layout | the scrolled list of per-element views | `setScissor`/`setViewport` are exercised by `webgpu_camera` (ignored, below) |
 | `webgpu_compute_audio` | N.A. | needs an `AudioContext` and a decoded sound buffer; the compute shader processes samples and the frame is a waveform of them; three excepts it from its own e2e | not graded by three | compute storage rows; the `webgpu_compute_*` pages grade the compute path |
@@ -476,7 +476,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs (all graded examples) | native backend fixed to Vulkan, no backend/powerPreference choice (#48) |
 | `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:1231) | tests/e2e/main.rs | no separate backend object; wgpu is the backend |
 | `WebGLBackend` | N.A. | — | — | WebGL-only; comment only: src/renderer/mod.rs |
-| `Renderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture, compileAsync; caches never evict (#237) |
+| `Renderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture; caches never evict (#237) |
 | `Backend` | N.A. | — | — | single backend |
 | `WebGLCapabilities` | N.A. | — | — | WebGL-only |
 | `Lighting` | Partial | Renderer.lighting (src/renderer/mod.rs:1313), lighting_enabled | webgpu_deferred, webgpu_lights_selective; tests/renderer_dynamic_lighting.rs, webgpu_lights_dynamic (graded) | `Renderer::lighting` takes a `DynamicLighting` and nothing else: no TiledLighting or ClusteredLighting |
@@ -1802,6 +1802,5 @@ Every graded example passes, so graded examples cannot rank the gaps. The rankin
 16 of the 29 pages also import `LoadingScreen`, a DOM overlay a port leaves out.
 
 **Runners-up, and why they rank lower:**
-- `compileAsync` (7 pages call it). It changes when work happens and not the picture, so a graded frame does not need it.
 - The TSL long tail: 33 absent `three/tsl` names. They port cheaply in batches against WGSL dump gates.
 - One Partial matters more than its page count suggests: `GLTFLoader` has no `KHR_lights_punctual` and no cameras. No r188 page needs the lights, but arbitrary glTF assets from users will.

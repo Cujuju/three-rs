@@ -617,6 +617,10 @@ buffers and bind groups. `steady_frame_builds_nothing` cannot see it,
 because it renders every frame; `renderer.info().build` can, by counting
 what the render built.
 
+One exception: what `Renderer::compile()` builds ahead of time is kept until
+the scene it was built for is rendered or dropped. A loading screen outlasts
+any window, and a scene that is not drawn yet is why `compile()` was called.
+
 Why not zero: a consumer that renders two scenes, or one scene from two
 cameras, in alternating frames would evict each one's materials on the
 other's frame and rebuild them every time. Why four: it tolerates a handful

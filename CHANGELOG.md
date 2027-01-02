@@ -6,6 +6,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`Renderer::compile`, `compile_object` and `compile_compute`, and
+  `PassNode::compile`** (`compileAsync`, `compileComputeAsync`): build what a
+  scene, an object about to join one, or a kernel needs before the frame that
+  first shows it. What is built is kept until its scene renders, however long
+  a loading screen runs. They block, as wgpu has no asynchronous pipeline
+  creation.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

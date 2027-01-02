@@ -767,6 +767,20 @@ impl PassNode {
         &self.render_target
     }
 
+    /// `passNode.compileAsync( renderer )`: [`Renderer::compile`] for the
+    /// pass's scene, into the pass's target. Call it once the pass is
+    /// configured: `set_mrt()`, `texture_node()` and the contexts decide what
+    /// is built. A pass with no scene has nothing to build.
+    pub fn compile(&self, renderer: &mut Renderer) {
+        let Some((scene, camera)) = self.0.scene.borrow().clone() else {
+            return;
+        };
+        self.0.setup_render_target(renderer);
+        self.0.with_state(renderer, |renderer| {
+            renderer.compile(&scene.borrow(), &camera);
+        });
+    }
+
     /// The render a pass's explicit `render()` used to do, before it was
     /// removed in 0.2.0 (`docs/api.md` decision 10): for the passes that
     /// wrap a `PassNode` and render it themselves (`SsaaPassNode`'s samples,
@@ -841,6 +855,24 @@ impl PassState {
         far: f64,
         render: impl FnOnce(&mut Renderer),
     ) {
+        self.setup_render_target(renderer);
+
+        // `for ( const name in this._previousTextures ) this.toggleTexture(
+        // name );` — before the render, not after.
+        for name in self.previous_texture_nodes.borrow().keys() {
+            self.render_target.toggle_texture(name);
+        }
+
+        // `this._cameraNear.value = camera.near; this._cameraFar.value =
+        // camera.far;`
+        self.camera_near.1.set(vec![near]);
+        self.camera_far.1.set(vec![far]);
+
+        self.with_state(renderer, render);
+    }
+
+    /// `PassNode._setupRenderTarget()` and the `setSize()` that follows it.
+    fn setup_render_target(&self, renderer: &mut Renderer) {
         let (width, height) = renderer.drawing_buffer_size();
         // `PixelationPassNode.setSize()`: `Math.floor( size / pixelSize )`
         // before `PassNode.setSize()` — a divisor of 1 is `PassNode`'s own.
@@ -873,18 +905,10 @@ impl PassState {
         }
         self.sync_samples(renderer.samples());
         self.check_shared_depth();
+    }
 
-        // `for ( const name in this._previousTextures ) this.toggleTexture(
-        // name );` — before the render, not after.
-        for name in self.previous_texture_nodes.borrow().keys() {
-            self.render_target.toggle_texture(name);
-        }
-
-        // `this._cameraNear.value = camera.near; this._cameraFar.value =
-        // camera.far;`
-        self.camera_near.1.set(vec![near]);
-        self.camera_far.1.set(vec![far]);
-
+    /// `render` with the renderer set up for this pass.
+    fn with_state(&self, renderer: &mut Renderer, render: impl FnOnce(&mut Renderer)) {
         // `const currentRenderTarget = renderer.getRenderTarget()` and the
         // rest of the save, restored when the scope drops.
         let mut renderer = renderer.save_state();
