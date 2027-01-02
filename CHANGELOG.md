@@ -296,6 +296,8 @@ have their own sections after the release they ship with. The format follows [Ke
   three's is. It was round, and the renderer warned so.
 - A two-channel normal map (`Rg8Unorm`, `Bc5RgUnorm`, `EacRg11Unorm`) derives
   the normal's z, as three.js' `NormalRGPacking` does.
+- `renderer`: tone mapping and dithering apply to a canvas whose output colour
+  space is `LinearSrgb`.
 
 ## [0.5.0] - 2026-12-30
 

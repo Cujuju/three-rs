@@ -6308,12 +6308,14 @@ impl Renderer {
         let key = MaterialKey::of(&self.output_material).variant(hash_of(&(
             texture.id(),
             self.tone_mapping,
+            self.output_color_space,
             self.dithering,
         )));
         let mut material = self.output_material.clone();
-        material.fragment_node = Some(materials::dithered_output_fragment_node(
+        material.fragment_node = Some(materials::output_fragment_node_to(
             &texture,
             self.tone_mapping,
+            self.output_color_space,
             self.dithering,
         ));
 
@@ -10020,13 +10022,13 @@ impl Renderer {
     // -- targets ---------------------------------------------------------
 
     /// `Renderer.needsFrameBufferTarget` — true when the output needs tone
-    /// mapping or a colour-space conversion: `isOutputTarget && ( toneMapping
-    /// !== NoToneMapping || outputColorSpace !== workingColorSpace )`.
-    /// The port has no `toneMapping` on the renderer, so the first term is
-    /// always false and the predicate is the second: the output space differs
-    /// from the working space, and `neutral_output` has not zeroed both.
+    /// mapping, a colour-space conversion or dithering, and `neutral_output`
+    /// has not zeroed all three.
     fn needs_frame_buffer_target(&self) -> bool {
-        !self.neutral_output && self.output_color_space != crate::math::ColorSpace::LinearSrgb
+        !self.neutral_output
+            && (self.tone_mapping != crate::materials::ToneMapping::None
+                || self.output_color_space != crate::math::ColorSpace::LinearSrgb
+                || self.dithering)
     }
 
     /// `renderer.outputColorSpace = …`. Setting it to the working space,

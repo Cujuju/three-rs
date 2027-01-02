@@ -1358,19 +1358,21 @@ pub fn output_fragment_node(
     framebuffer: &crate::textures::Texture,
     tone_mapping: ToneMapping,
 ) -> NodeRef {
-    dithered_output_fragment_node(framebuffer, tone_mapping, false)
+    output_fragment_node_to(framebuffer, tone_mapping, ColorSpace::Srgb, false)
 }
 
-/// [`output_fragment_node`] with `renderer.dithering` given.
+/// [`output_fragment_node`] with `renderer.outputColorSpace` and
+/// `renderer.dithering` given.
 #[doc(hidden)]
-pub fn dithered_output_fragment_node(
+pub fn output_fragment_node_to(
     framebuffer: &crate::textures::Texture,
     tone_mapping: ToneMapping,
+    output_color_space: ColorSpace,
     dithering: bool,
 ) -> NodeRef {
     let coord = frag_coord().xy().div(viewport_size());
     let color = texture_uv(framebuffer, coord);
-    render_output_with_dithering(color, tone_mapping, true, dithering)
+    render_output_to(color, tone_mapping, output_color_space, true, dithering)
 }
 
 /// `RenderOutputNode.setup()` with an sRGB output space: the alpha clamp and
