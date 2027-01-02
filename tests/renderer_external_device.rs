@@ -202,6 +202,16 @@ fn adopted_device_external_texture_and_in_place_update() {
     assert_rgb(&pixels, 2, 2, BLUE, "external, texel (0, 1)");
     assert_rgb(&pixels, W - 3, 2, WHITE, "external, texel (1, 1)");
 
+    // `ExternalTexture.copy()` keeps the source texture, so a clone samples it
+    // too, with a transform of its own.
+    let flipped = external.clone_texture();
+    flipped.set_repeat(-1.0, 1.0);
+    flipped.set_offset(1.0, 0.0);
+    renderer.render(&scene_with(flipped), &mut camera);
+    let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_rgb(&pixels, 2, H - 3, GREEN, "clone, texel (1, 0)");
+    assert_rgb(&pixels, W - 3, H - 3, RED, "clone, texel (0, 0)");
+
     // -- the in-place update ---------------------------------------------
 
     let map = Texture::new(4, 4, Some(solid(4, 4, RED)));

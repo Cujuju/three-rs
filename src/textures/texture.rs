@@ -619,7 +619,9 @@ impl Texture {
                 matrix: inner.matrix,
                 channel: inner.channel,
                 own_gpu: inner.own_gpu,
-                gpu: None,
+                // `ExternalTexture.copy()`: a texture the renderer does not
+                // upload has only the handle it was given.
+                gpu: inner.gpu.clone().filter(|_| !inner.own_gpu),
                 format: inner.format,
                 version: inner.version,
                 depth: inner.depth,

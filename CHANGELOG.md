@@ -249,6 +249,8 @@ have their own sections after the release they ship with. The format follows [Ke
   light to whatever was blended over it or showed through behind it.
 - A basic material's reflection follows the geometry's normal, as in three.js.
   Its `normal_map`, `bump_map` or `normal_node` bent it.
+- `clone_texture` of a `Texture::external` samples the same GPU texture, as in
+  three.js. Drawing with the clone panicked.
 
 ## [0.5.0] - 2026-12-30
 
