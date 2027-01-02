@@ -175,3 +175,17 @@ fn clear_view_offset_without_a_view() {
     assert!(cam.view.is_none());
     assert_eq!(cam.projection_matrix, plain);
 }
+
+/// `Camera.updateMatrixWorld()` leaves scale out of `matrixWorldInverse`.
+#[test]
+fn scale_stays_out_of_the_view_matrix() {
+    let mut camera = OrthographicCamera::new(-2.0, 2.0, 1.5, -1.5, 0.1, 100.0);
+    camera.object.position.set(1.0, 2.0, 3.0);
+    camera.object.scale.set(2.0, 4.0, 8.0);
+    camera.update_matrix_world();
+
+    let mut expected = three_rs::math::Matrix4::identity();
+    expected.make_translation(-1.0, -2.0, -3.0);
+    assert_eq!(camera.matrix_world_inverse, expected);
+    assert_eq!(camera.object.matrix_world.elements[0], 2.0);
+}

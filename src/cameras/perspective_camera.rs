@@ -334,14 +334,12 @@ impl PerspectiveCamera {
     /// temporal effect reads what it cloned.
     pub fn look_at(&mut self, target: &Vector3) {
         self.node.look_at(target);
-        self.matrix_world_inverse = self.node.borrow().matrix_world;
-        self.matrix_world_inverse.invert();
+        self.matrix_world_inverse = super::view_matrix(&self.node.borrow().matrix_world);
     }
 
     /// `Camera.updateMatrixWorld()`.
     pub fn update_matrix_world(&mut self) {
         self.node.update_matrix_world(false);
-        self.matrix_world_inverse = self.node.borrow().matrix_world;
-        self.matrix_world_inverse.invert();
+        self.matrix_world_inverse = super::view_matrix(&self.node.borrow().matrix_world);
     }
 }

@@ -21,6 +21,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Scene::override_material` is drawn with each object's `displacement_map`,
   scale and bias, as in three.js, so a displaced mesh keeps its shape in an
   override pass.
+- A camera's scale, its own or a parent's, stays out of its view matrix, as in
+  three.js and glTF. A camera under a scaled node drew a distorted scene.
 
 ## [0.5.0] - 2026-12-30
 
