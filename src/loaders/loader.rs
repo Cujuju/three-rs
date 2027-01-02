@@ -206,6 +206,7 @@ mod implementations {
         AnimationLoader => Vec<AnimationClip>,
         BufferGeometryLoader => BufferGeometry,
         BvhLoader => Bvh,
+        ColladaLoader => Collada,
         DdsLoader => Texture,
         DracoLoader => BufferGeometry,
         ExrLoader => Texture,

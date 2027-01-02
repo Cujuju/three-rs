@@ -51,6 +51,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `unzip_sync` reads Zip64 archives.
 - `ThreeMfLoader`, for 3D Manufacturing Format files: components, materials,
   textures, colours, metallic properties and beam lattices, and extensions.
+- `ColladaLoader`, for COLLADA files: meshes, lines, materials, skins, cameras,
+  lights, animations and kinematics.
 
 ### Changed
 

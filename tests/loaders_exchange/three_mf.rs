@@ -3,7 +3,7 @@ use three_rs::loaders::{ThreeMfExtension, ThreeMfLoader, ThreeMfMesh, XmlElement
 
 use crate::check;
 use crate::describe::object;
-use crate::materials::all_materials;
+use crate::materials::Requests;
 
 /// The extension of `cases/three_mf.mjs`: raises every vertex by what the
 /// model says in an attribute of its namespace.
@@ -29,6 +29,8 @@ fn three_mf_matches_three() {
         let mut loader = ThreeMfLoader::new();
         loader.add_extension(Lift);
         let scene = loader.parse(bytes)?;
-        Ok(json!({ "scene": object(&scene), "materials": all_materials(&scene) }))
+        Ok(
+            json!({ "scene": object(&scene), "materials": Requests::default().all_materials(&scene) }),
+        )
     });
 }

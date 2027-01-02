@@ -22,6 +22,21 @@ use crate::animation::property_binding::ParsedTrackName;
 use crate::core::ObjectRef;
 use crate::objects::{Payload, Skeleton};
 
+const NODE_ID_KEY: &str = "__three_rs_node_id_";
+
+/// The track name of a node that may share its name with others, where three
+/// has `node.uuid`.
+pub(crate) fn node_id_key(id: u32) -> String {
+    format!("{NODE_ID_KEY}{id}")
+}
+
+/// `node.name === nodeName || node.uuid === nodeName`.
+fn is_called(node: &ObjectRef, name: &str) -> bool {
+    let node = node.borrow();
+    let id = name.strip_prefix(NODE_ID_KEY);
+    node.name == name || id.is_some_and(|id| id.parse() == Ok(node.id))
+}
+
 /// Which `Object3D` property a [`NodeTarget`] is bound to. Three picks one of
 /// sixteen closures by binding type and versioning; these are the three
 /// `HasFromToArray` cases plus the `EntireArray` case, all with
@@ -165,7 +180,7 @@ impl SceneResolver {
             // `nodeName === undefined || nodeName === '' || nodeName === '.' ||
             //  nodeName === - 1 || nodeName === root.name`
             None | Some("") | Some(".") | Some("-1") => return Some(self.root.clone()),
-            Some(name) if name == self.root.borrow().name => return Some(self.root.clone()),
+            Some(name) if is_called(&self.root, name) => return Some(self.root.clone()),
             Some(name) => name,
         };
 
@@ -185,7 +200,7 @@ impl SceneResolver {
 /// test the root itself, and does not look at nested skeletons.
 fn search_node_subtree(children: &[ObjectRef], name: &str) -> Option<ObjectRef> {
     for child in children {
-        if child.borrow().name == name {
+        if is_called(child, name) {
             return Some(child.clone());
         }
 
@@ -229,5 +244,27 @@ impl TargetResolver for SceneResolver {
         };
 
         Some(Box::new(NodeTarget::new(node, property)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::objects::Group;
+
+    #[test]
+    fn an_id_finds_the_node_whatever_its_name() {
+        let root = Group::new();
+        let twins = [Group::new(), Group::new()];
+        for twin in &twins {
+            twin.borrow_mut().name = "twin".to_string();
+            root.add(twin);
+        }
+        let resolver = SceneResolver::new(root.clone());
+        for node in twins.iter().chain([&root]) {
+            let found = resolver.find_node(Some(&node_id_key(node.borrow().id)));
+            assert!(ObjectRef::ptr_eq(&found.unwrap(), node));
+        }
+        assert!(resolver.find_node(Some(NODE_ID_KEY)).is_none());
     }
 }

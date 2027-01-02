@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 29 | 10 | 34 | 0 | 40% |
+| addons/loaders | 73 | 30 | 10 | 33 | 0 | 41% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 28 | 8 | 49 | 22 | 33% |
-| **total** | **1340** | **938** | **146** | **141** | **115** | **77%** |
+| **total** | **1340** | **939** | **146** | **140** | **115** | **77%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 29 Present, 10 Partial, 34 Absent, 0 N.A..
+73 rows: 30 Present, 10 Partial, 33 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -681,7 +681,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `3MFLoader` | Present | ThreeMfLoader (src/loaders/three_mf/mod.rs:50) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept |
 | `AMFLoader` | Present | AmfLoader (src/loaders/amf_loader.rs:30) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept |
 | `BVHLoader` | Present | BvhLoader (src/loaders/bvh_loader.rs:35) | tests/loaders_exchange (bit oracle against three's parse under node) | a malformed file is an error where three logs and carries on |
-| `ColladaLoader` | Absent | — | — |  |
+| `ColladaLoader` | Present | ColladaLoader (src/loaders/collada/mod.rs:72) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept; the parsed library is not returned |
 | `DDSLoader` | Partial | DdsLoader (src/loaders/dds_loader.rs:56) | tests/loaders_exchange (bit oracle against three's parse under node) | a cube map parses but does not load (CubeTexture has no compressed form) |
 | `DRACOLoader` | Present | DracoLoader (src/loaders/draco_loader.rs:20) | tests/loaders_exchange (bit oracle against three's parse under node); tests/gltf_draco.rs | the decoder is built in |
 | `EXRLoader` | Partial | ExrLoader (src/loaders/exr_loader.rs:49) | tests/exr_loader.rs; webgpu_materials_matcap (ungraded) | uncompressed, RLE, ZIPS and ZIP only |
