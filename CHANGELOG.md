@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- A translucent clear colour is premultiplied by its alpha, as three does.
+  `set_clear_color( white, 0.0 )` cleared to white with no alpha, which added
+  light to whatever was blended over it or showed through behind it.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
