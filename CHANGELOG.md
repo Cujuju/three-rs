@@ -31,6 +31,7 @@ have their own sections after the release they ship with. The format follows [Ke
   formats share.
 - `KsplatLoader`, for `.ksplat` Gaussian splats.
 - `SpzLoader`, for `.spz` Gaussian splats, and `fflate::gunzip_sync`.
+- `NrrdLoader`, for NRRD volumes, and `addons::misc::Volume`.
 
 ### Changed
 

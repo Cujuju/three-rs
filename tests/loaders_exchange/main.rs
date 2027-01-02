@@ -12,6 +12,7 @@ mod describe;
 mod ksplat;
 mod md2;
 mod mdd;
+mod nrrd;
 mod pcd;
 mod pdb;
 mod splat;

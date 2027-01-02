@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 23 | 8 | 42 | 0 | 32% |
+| addons/loaders | 73 | 24 | 8 | 41 | 0 | 33% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 28 | 7 | 50 | 22 | 33% |
-| **total** | **1340** | **931** | **141** | **153** | **115** | **76%** |
+| addons/other | 107 | 28 | 8 | 49 | 22 | 33% |
+| **total** | **1340** | **932** | **142** | **151** | **115** | **76%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 23 Present, 8 Partial, 42 Absent, 0 N.A..
+73 rows: 24 Present, 8 Partial, 41 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -707,7 +707,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MDDLoader` | Present | MddLoader (src/loaders/mdd_loader.rs:31) | tests/loaders_exchange (bit oracle against three's parse under node) | morph target names are returned beside the attributes, which have no `name` |
 | `MTLLoader` | Partial | MtlLoader, MaterialCreator (src/loaders/mtl_loader.rs:74) | tests/loaders_text.rs (bit oracle against three's parse under node) | MTL names not carried onto materials (Material.name is a &'static str); a texture that cannot be read is an error |
 | `MaterialXLoader` | Absent | — | — | mx_* TSL library exists (src/nodes/materialx), loader does not |
-| `NRRDLoader` | Absent | — | — |  |
+| `NRRDLoader` | Present | NrrdLoader (src/loaders/nrrd_loader.rs:26) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `OBJLoader` | Partial | ObjLoader (src/loaders/obj_loader.rs:65) | tests/loaders_obj.rs (byte oracle against three's parse under node); webgpu_postprocessing_outline (graded) | an object of lines or points with several materials is refused; usemtl names not carried onto materials |
 | `PCDLoader` | Present | PcdLoader (src/loaders/pcd_loader.rs:40) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `PDBLoader` | Present | PdbLoader (src/loaders/pdb_loader.rs:44) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 28 Present, 7 Partial, 50 Absent, 22 N.A..
+107 rows: 28 Present, 8 Partial, 49 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -867,7 +867,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SculptorUtils` | Absent | — | — |  |
 | `TileCreasedNormalsPlugin` | N.A. | — | — | JS-library plugin (3d-tiles-renderer) |
 | `TubePainter` | Absent | — | — |  |
-| `Volume` | Absent | — | — | raw hit webgpu_volume_perlin does not use Volume |
+| `Volume` | Partial | addons::misc::Volume (src/addons/misc/volume.rs:114) | tests/loaders_exchange | no extractSlice, sliceList or repaintAllSlices, which need VolumeSlice |
 | `VolumeSlice` | Absent | — | — |  |
 | `AnimationPathHelper` | Absent | — | — |  |
 | `LightProbeGridHelper` | Present | LightProbeGridHelper (src/addons/helpers.rs) | webgpu_lightprobes (graded) |  |

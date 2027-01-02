@@ -32,6 +32,7 @@ mod mdd_loader;
 #[doc(hidden)]
 pub mod meshopt;
 mod mtl_loader;
+mod nrrd_loader;
 mod obj_loader;
 mod object_loader;
 mod pcd_loader;
@@ -71,6 +72,7 @@ pub use lut_image_loader::{LutImage, LutImageLoader};
 pub use md2_loader::{Md2, Md2Loader};
 pub use mdd_loader::{Mdd, MddLoader};
 pub use mtl_loader::{MaterialCreator, MtlLoader, MtlMaterialOptions};
+pub use nrrd_loader::{Nrrd, NrrdHeader, NrrdLoader};
 pub use obj_loader::{Obj, ObjLoader};
 pub use object_loader::ObjectLoader;
 pub use pcd_loader::PcdLoader;
