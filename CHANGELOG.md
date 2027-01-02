@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `RenderTarget::set_store_multisampled_color_buffer` and
+  `set_store_multisampled_depth_buffer`, which drop the multisampled data after
+  a pass, and `set_resolve_color_buffer`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

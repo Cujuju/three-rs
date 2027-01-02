@@ -1,6 +1,6 @@
 //! Port of `three.js/src/core/RenderTarget.js` (the subset rungs 1–2 need).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::DEPTH_ATTACHMENT;
@@ -175,6 +175,15 @@ pub(crate) struct RenderTargetInner {
     /// `renderTarget.depth` — the layers of an array target
     /// ([`RenderTarget::set_depth`]) or the slices of a 3D one; 1 otherwise.
     pub depth_layers: u32,
+    /// `renderTarget.resolveColorBuffer`.
+    pub resolve_color_buffer: bool,
+    /// `renderTarget.storeMultisampledColorBuffer`.
+    pub store_multisampled_color_buffer: bool,
+    /// `renderTarget.storeMultisampledDepthBuffer`.
+    pub store_multisampled_depth_buffer: bool,
+    /// `renderContext.clearColorValue`: what a pass that discards its colour
+    /// starts from when it does not clear.
+    pub clear_color_value: Rc<Cell<[f64; 4]>>,
     /// `renderTarget.texture` of a `RenderTarget3D`: the volume
     /// [`RenderTarget::texture_3d`] hands out. `texture` then stands for the
     /// attachment inside the renderer, over the same GPU texture.
@@ -182,6 +191,22 @@ pub(crate) struct RenderTargetInner {
 }
 
 impl RenderTargetInner {
+    /// `discardColor`, and `useTransientColorAttachment`.
+    pub fn discards_color(&self) -> bool {
+        self.samples > 1 && !self.store_multisampled_color_buffer
+    }
+
+    /// `discardDepth`.
+    pub fn discards_depth(&self) -> bool {
+        self.samples > 1 && !self.store_multisampled_depth_buffer
+    }
+
+    /// `useTransientDepthAttachment`: the stencil shares the texture and is
+    /// always stored.
+    pub fn transient_depth(&self) -> bool {
+        self.discards_depth() && !self.stencil_buffer
+    }
+
     /// `Textures.getMipLevels( texture )` for attachment 0:
     /// `texture.mipmaps.length` when [`RenderTarget::set_mip_level_count`]
     /// gave one, otherwise the full chain when the texture has
@@ -294,6 +319,10 @@ impl RenderTarget {
             copy_destination: false,
             mip_level_count: 1,
             depth_layers: 1,
+            resolve_color_buffer: true,
+            store_multisampled_color_buffer: true,
+            store_multisampled_depth_buffer: true,
+            clear_color_value: Rc::new(Cell::new([0.0, 0.0, 0.0, 1.0])),
             texture_3d: None,
         }))))
     }
@@ -400,7 +429,13 @@ impl RenderTarget {
         )
         .expect("three-rs: the source target's texture type is already a colour type");
         clone.0.borrow().texture.set_format(inner.texture.format());
-        clone.0.borrow_mut().texture_name = inner.texture_name.clone();
+        {
+            let mut clone = clone.0.borrow_mut();
+            clone.texture_name = inner.texture_name.clone();
+            clone.resolve_color_buffer = inner.resolve_color_buffer;
+            clone.store_multisampled_color_buffer = inner.store_multisampled_color_buffer;
+            clone.store_multisampled_depth_buffer = inner.store_multisampled_depth_buffer;
+        }
         if let Some(volume) = &inner.texture_3d {
             let mut clone = clone.0.borrow_mut();
             let copy = Data3DTexture::render_target(
@@ -848,6 +883,59 @@ impl RenderTarget {
     /// `renderTarget.samples`.
     pub fn samples(&self) -> u32 {
         self.0.borrow().samples
+    }
+
+    /// `renderTarget.resolveColorBuffer`.
+    pub fn resolve_color_buffer(&self) -> bool {
+        self.0.borrow().resolve_color_buffer
+    }
+
+    /// `renderTarget.resolveColorBuffer = value`, `true` by default. With
+    /// `false` a multisampled pass leaves the sampleable textures untouched.
+    pub fn set_resolve_color_buffer(&self, resolve: bool) {
+        self.0.borrow_mut().resolve_color_buffer = resolve;
+    }
+
+    /// `renderTarget.storeMultisampledColorBuffer`.
+    pub fn store_multisampled_color_buffer(&self) -> bool {
+        self.0.borrow().store_multisampled_color_buffer
+    }
+
+    /// `renderTarget.storeMultisampledColorBuffer = value`, `true` by default.
+    ///
+    /// `false` discards the multisampled colour once it is resolved, and lets
+    /// the GPU keep it in tile memory only. Every pass into the target then
+    /// starts from a clear, whatever `auto_clear` says. Keep it `true` when a
+    /// pass must add to earlier contents or reads the framebuffer midway.
+    ///
+    /// No effect on a target with `samples <= 1`.
+    pub fn set_store_multisampled_color_buffer(&self, store: bool) {
+        let mut inner = self.0.borrow_mut();
+        // A texture's usage is fixed when it is made.
+        if inner.store_multisampled_color_buffer != store {
+            inner.store_multisampled_color_buffer = store;
+            inner.msaa = None;
+            inner.msaa_extra.clear();
+        }
+    }
+
+    /// `renderTarget.storeMultisampledDepthBuffer`.
+    pub fn store_multisampled_depth_buffer(&self) -> bool {
+        self.0.borrow().store_multisampled_depth_buffer
+    }
+
+    /// `renderTarget.storeMultisampledDepthBuffer = value`, `true` by default:
+    /// [`set_store_multisampled_color_buffer`](Self::set_store_multisampled_color_buffer)
+    /// for depth. Keep it `true` when a shader samples the depth texture,
+    /// which reads the multisampled data directly.
+    pub fn set_store_multisampled_depth_buffer(&self, store: bool) {
+        let mut inner = self.0.borrow_mut();
+        if inner.store_multisampled_depth_buffer != store {
+            inner.store_multisampled_depth_buffer = store;
+            if inner.depth.take().is_some() {
+                inner.depth_initialized = false;
+            }
+        }
     }
 
     /// Update the target's sample count. A shared depth attachment follows
