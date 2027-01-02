@@ -7,6 +7,7 @@
 //!
 //! Regenerate with `node tests/exchange/gen.mjs` after a vendor bump.
 
+mod animation;
 mod bvh;
 mod compressed;
 mod damaged;

@@ -195,11 +195,13 @@ macro_rules! impl_loader {
 
 mod implementations {
     use super::{Error, Loader, LoaderSettings, Path};
+    use crate::animation::AnimationClip;
     use crate::core::{BufferGeometry, ObjectRef};
     use crate::loaders::*;
     use crate::textures::Texture;
 
     impl_loader! {
+        AnimationLoader => Vec<AnimationClip>,
         BufferGeometryLoader => BufferGeometry,
         BvhLoader => Bvh,
         DdsLoader => Texture,

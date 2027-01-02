@@ -41,6 +41,7 @@ have their own sections after the release they ship with. The format follows [Ke
   they parse but do not load.
 - `TiffLoader`, for TIFF images, and `fflate::unzlib_sync`.
 - `TiffLoader` reads JPEG strips and tiles.
+- `AnimationLoader`, for a JSON file of animation clips.
 
 ### Changed
 
