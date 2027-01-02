@@ -759,6 +759,8 @@ fn setup_overridden(
             &material.normal_map,
             &material.bump_map,
         ) {
+            // `MeshBasicNodeMaterial.setupNormal()`: the geometry's normal.
+            _ if material.kind == MaterialKind::Basic => None,
             (Some(node), _, _) => Some(node.clone()),
             (None, Some(map), _) => Some(normal_map_scaled(
                 material_texture("normalMap", map),

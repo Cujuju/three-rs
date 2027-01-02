@@ -25,6 +25,8 @@ use std::rc::Rc;
 
 use three_rs::geometries::plane_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
+use three_rs::nodes::tsl::vec3;
+use three_rs::textures::{CubeTexture, Image};
 use three_rs::{
     Color, Mesh, MinFilter, OrthographicCamera, Renderer, RendererParameters, Scene, Texture,
     TextureFilter,
@@ -132,4 +134,41 @@ fn an_unlit_phong_material_samples_its_map() {
     assert_texel(&pixels, 1, 0, GREEN, "phong");
     assert_texel(&pixels, 0, 1, BLUE, "phong");
     assert_texel(&pixels, 1, 1, WHITE, "phong");
+}
+
+/// `MeshBasicNodeMaterial.setupNormal()` is the geometry's own normal: a basic
+/// material's reflection ignores its normal map, bump map and normal node.
+#[test]
+fn a_basic_material_reflects_along_the_geometry_normal() {
+    // +x, -x, +y, -y, +z, -z: the quad faces +z, and each normal below would
+    // turn the reflection to another face.
+    let faces = [GREEN, GREEN, GREEN, GREEN, RED, BLUE];
+    let cube = CubeTexture::new(
+        faces
+            .iter()
+            .map(|face| Image::rgba8(1, 1, face.to_vec()))
+            .collect(),
+    );
+    let material = || {
+        let mut material = MeshBasicNodeMaterial::new();
+        material.env_map = Some(cube.clone());
+        material
+    };
+    let plain = render(material());
+    let centre = (W / 2, H / 2);
+    assert_eq!(rgb(&plain, centre.0, centre.1), [255, 0, 0], "the +z face");
+
+    // A tangent-space normal along +x.
+    let mut mapped = material();
+    mapped.normal_map = Some(Texture::new(1, 1, Some(vec![255, 128, 128, 255])));
+    assert_eq!(render(mapped), plain, "normal_map");
+
+    let mut bumped = material();
+    bumped.bump_map = Some(checker());
+    bumped.bump_scale = 100.0;
+    assert_eq!(render(bumped), plain, "bump_map");
+
+    let mut noded = material();
+    noded.normal_node = Some(vec3(1.0, 0.0, 0.0));
+    assert_eq!(render(noded), plain, "normal_node");
 }

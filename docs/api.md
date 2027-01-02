@@ -354,12 +354,6 @@ Loud:
 | `anisotropy` | Physical, lit by a point, spot or directional light (a draw rule) | The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`, `D_GGX_Anisotropic`) is not ported, so the direct highlight would be the isotropic one. The indirect bent normal is ported, which is why an unlit anisotropic page such as `webgpu_loader_gltf_anisotropy` is quiet. |
 | `size_attenuation`, `size` without `size_node` | Points, drawn on a `Sprite` (a draw rule) | `PointsNodeMaterial.setupVertexSprite()` is ported for a `sizeNode` without size attenuation only. |
 
-The table also records one known gap the other way. Three's
-`MeshBasicNodeMaterial.setupNormal()` returns the geometry normal, so a Basic
-material's normal and bump maps and `normal_node` never reach its env-map
-reflect vector; the port's Basic flow reads the material normal there, so
-they do. Basic's row declares them, with the deviation noted beside it.
-
 Not fields, so nothing to be loud about: three.js properties the struct does
 not have at all — `clippingPlanes` (`WebGLRenderer`-only in three; planes
 come from a `ClippingGroup`), `sheenColorMap` / `sheenRoughnessMap`,
