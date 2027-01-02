@@ -214,6 +214,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Renderer::copy_framebuffer_to_texture` and
   `copy_framebuffer_to_depth_texture`, for what the last render left in the
   canvas or the render target, and `Texture::framebuffer` to copy it into.
+- `RenderTarget::set_store_multisampled_color_buffer` and
+  `set_store_multisampled_depth_buffer`, which drop the multisampled data after
+  a pass, and `set_resolve_color_buffer`.
 
 ### Changed
 

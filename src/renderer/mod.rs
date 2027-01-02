@@ -1129,6 +1129,34 @@ struct PassTarget {
     /// The `renderContext.textures` with `generateMipmaps` set, whose chains
     /// `WebGPUBackend.finishRender()` regenerates once the pass is submitted.
     mipmapped: Vec<wgpu::Texture>,
+    discard: Discard,
+}
+
+/// `WebGPUBackend.beginRender()`'s `discardColor` and `discardDepth`: the
+/// attachments a pass clears first and discards last.
+#[derive(Clone, Default)]
+struct Discard {
+    color: bool,
+    depth: bool,
+    /// The target's `renderContext.clearColorValue`.
+    clear_color_value: Rc<std::cell::Cell<[f64; 4]>>,
+}
+
+fn store_op(discard: bool) -> wgpu::StoreOp {
+    match discard {
+        true => wgpu::StoreOp::Discard,
+        false => wgpu::StoreOp::Store,
+    }
+}
+
+/// The usage of a multisampled attachment, `stored` being what it needs
+/// besides `RENDER_ATTACHMENT` when it outlives its pass.
+fn attachment_usage(transient: bool, stored: wgpu::TextureUsages) -> wgpu::TextureUsages {
+    wgpu::TextureUsages::RENDER_ATTACHMENT
+        | match transient {
+            true => wgpu::TextureUsages::TRANSIENT_ATTACHMENT,
+            false => stored,
+        }
 }
 
 /// What a pass clears before its first draw — `RenderContext.clearColor` /
@@ -1140,6 +1168,9 @@ struct PassTarget {
 #[derive(Clone, Copy, Debug, Default)]
 struct ClearOps {
     color: Option<[f64; 4]>,
+    /// What this render makes of `renderContext.clearColorValue`, whether or
+    /// not it clears the colour.
+    color_value: Option<[f64; 4]>,
     depth: bool,
     /// `RenderContext.clearStencil`, to `clearStencilValue` 0. Read only on a
     /// pass whose depth buffer has a stencil aspect
@@ -1152,6 +1183,7 @@ impl ClearOps {
     fn all(color: [f64; 4]) -> Self {
         Self {
             color: Some(color),
+            color_value: Some(color),
             depth: true,
             stencil: true,
         }
@@ -2541,6 +2573,7 @@ impl Renderer {
 
         let clear = ClearOps {
             color: color.then_some(self.clear_color),
+            color_value: Some(self.clear_color),
             depth,
             stencil,
         };
@@ -3621,6 +3654,7 @@ impl Renderer {
         let mut clear = if self.auto_clear || force_clear {
             ClearOps {
                 color: self.auto_clear_color.then_some(clear_color),
+                color_value: Some(clear_color),
                 depth: self.auto_clear_depth,
                 // `renderer.autoClearStencil`, which the port keeps at its
                 // default of true.
@@ -4797,6 +4831,7 @@ impl Renderer {
                     &pass_target,
                     ClearOps {
                         color: Some([0.0, 0.0, 0.0, 0.0]),
+                        color_value: None,
                         depth: false,
                         stencil: false,
                     },
@@ -5115,6 +5150,7 @@ impl Renderer {
                 viewport_depth: FULL_DEPTH_RANGE,
                 scissor: None,
                 mipmapped: Vec::new(),
+                discard: Discard::default(),
             };
 
             let uniforms = UniformContext {
@@ -5269,6 +5305,7 @@ impl Renderer {
         let clear = if self.auto_clear {
             ClearOps {
                 color: self.auto_clear_color.then_some(self.clear_color),
+                color_value: Some(self.clear_color),
                 depth: self.auto_clear_depth,
                 stencil: true,
             }
@@ -5895,6 +5932,13 @@ impl Renderer {
             .collect();
         copies.sort_by_key(|(index, _)| *index);
         let first_copy = copies.first().map_or(draws.len(), |(index, _)| *index);
+        // Each segment after a copy loads what the one before it stored. Three
+        // documents the flags as `true` for these passes and does not check.
+        assert!(
+            copies.is_empty() || !(target.discard.color || target.discard.depth),
+            "three-rs: a pass that copies the framebuffer midway (transmission, \
+             viewport_texture()) needs the render target's store_multisampled_* flags to be true"
+        );
 
         // `WebGPUBackend.beginRender()`: a query set when any draw of this
         // scene pass has an `occlusionTest`. Only the first segment records
@@ -5999,26 +6043,33 @@ impl Renderer {
         // which `OITPassNode` sets on both of its targets).
         // `webgpu_multiple_rendertargets` shows the default: its `normal` half
         // is black where the knot is not, not the scene's `0x222222`.
-        let load_for = |index: usize, default: [f64; 4]| match clear.color {
-            Some(_) => {
-                let color = target
-                    .clear_colors
-                    .get(index)
-                    .copied()
-                    .flatten()
-                    .unwrap_or(default);
-                wgpu::LoadOp::Clear(wgpu::Color {
-                    r: color[0],
-                    g: color[1],
-                    b: color[2],
-                    a: color[3],
-                })
-            }
-            None => wgpu::LoadOp::Load,
-        };
+        let discard = &target.discard;
+        if let Some(value) = clear.color_value {
+            discard.clear_color_value.set(value);
+        }
+        let load_for =
+            |index: usize, default: [f64; 4]| match clear.color.is_some() || discard.color {
+                true => {
+                    let color = target
+                        .clear_colors
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(default);
+                    wgpu::LoadOp::Clear(wgpu::Color {
+                        r: color[0],
+                        g: color[1],
+                        b: color[2],
+                        a: color[3],
+                    })
+                }
+                false => wgpu::LoadOp::Load,
+            };
         // `Background.update()` and `WebGPUBackend.getClearColor()` premultiply
         // the clear colour; an MRT's own clear colours are used as they are.
-        let [r, g, b, a] = clear.color.unwrap_or_default();
+        let [r, g, b, a] = clear
+            .color
+            .unwrap_or_else(|| discard.clear_color_value.get());
         let load = load_for(0, [r * a, g * a, b * a, a]);
         let mut color_attachments: Vec<_> = target
             .color
@@ -6030,7 +6081,7 @@ impl Renderer {
                     resolve_target: target.resolve.as_ref(),
                     ops: wgpu::Operations {
                         load,
-                        store: wgpu::StoreOp::Store,
+                        store: store_op(discard.color),
                     },
                 })
             })
@@ -6042,7 +6093,7 @@ impl Renderer {
                 resolve_target: resolve.as_ref(),
                 ops: wgpu::Operations {
                     load: load_for(index + 1, [0.0, 0.0, 0.0, 1.0]),
-                    store: wgpu::StoreOp::Store,
+                    store: store_op(discard.color),
                 },
             }));
         }
@@ -6061,12 +6112,12 @@ impl Renderer {
                     depth_ops: Some(wgpu::Operations {
                         // `Renderer.getClearDepth()`: `_clearDepth` is 1,
                         // and `1 - _clearDepth` a reversed buffer's.
-                        load: if clear.depth {
+                        load: if clear.depth || discard.depth {
                             wgpu::LoadOp::Clear(if self.reversed_depth_buffer { 0.0 } else { 1.0 })
                         } else {
                             wgpu::LoadOp::Load
                         },
-                        store: wgpu::StoreOp::Store,
+                        store: store_op(discard.depth),
                     }),
                     // `WebGPUBackend.beginRender()`: a stencil aspect gets
                     // `stencilLoadOp` from `clearStencil` and is stored.
@@ -10220,7 +10271,10 @@ impl Renderer {
         });
 
         let (color, resolve) = match &inner.msaa {
-            Some(msaa) => (Some(msaa.create_view(&Default::default())), single),
+            Some(msaa) => (
+                Some(msaa.create_view(&Default::default())),
+                single.filter(|_| inner.resolve_color_buffer),
+            ),
             None => (single, None),
         };
 
@@ -10239,7 +10293,10 @@ impl Renderer {
                     })
                 });
                 match inner.msaa_extra.get(index) {
-                    Some(msaa) => (msaa.create_view(&Default::default()), Some(single)),
+                    Some(msaa) => (
+                        msaa.create_view(&Default::default()),
+                        inner.resolve_color_buffer.then_some(single),
+                    ),
                     None => (single, None),
                 }
             })
@@ -10357,6 +10414,11 @@ impl Renderer {
                 })
                 .map(|texture| texture.with_gpu(|gpu| gpu.clone()))
                 .collect(),
+            discard: Discard {
+                color: inner.discards_color(),
+                depth: inner.discards_depth(),
+                clear_color_value: inner.clear_color_value.clone(),
+            },
         }
     }
 
@@ -10407,6 +10469,7 @@ impl Renderer {
                 .scissor_test
                 .then(|| Rect::of(state.scissor, pixel_ratio, canvas.width, canvas.height)),
             mipmapped: Vec::new(),
+            discard: Discard::default(),
         }
     }
 
@@ -10432,8 +10495,9 @@ impl Renderer {
                     .color
                     .is_none()
                     .then(|| self.canvas_color_texture(width, height));
-                let depth = (needs_depth && canvas.depth.is_none())
-                    .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
+                let depth = (needs_depth && canvas.depth.is_none()).then(|| {
+                    self.create_depth_buffer(width, height, sample_count, self.stencil, false)
+                });
                 let canvas = self
                     .canvas
                     .as_mut()
@@ -10464,7 +10528,7 @@ impl Renderer {
         });
 
         let depth = needs_depth
-            .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
+            .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil, false));
 
         self.canvas = Some(CanvasFramebuffer {
             width,
@@ -10506,6 +10570,7 @@ impl Renderer {
         height: u32,
         sample_count: u32,
         stencil: bool,
+        transient: bool,
     ) -> wgpu::Texture {
         self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs depth buffer"),
@@ -10519,7 +10584,7 @@ impl Renderer {
             dimension: wgpu::TextureDimension::D2,
             format: depth_buffer_format(stencil, self.reversed_depth_buffer),
             // `COPY_SRC` for `viewportDepthTexture()`'s copy.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            usage: attachment_usage(transient, wgpu::TextureUsages::COPY_SRC),
             view_formats: &[],
         })
     }
@@ -10615,7 +10680,7 @@ impl Renderer {
                 sample_count,
                 dimension: wgpu::TextureDimension::D2,
                 format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                usage: attachment_usage(inner.discards_color(), wgpu::TextureUsages::empty()),
                 view_formats: &[],
             }));
         }
@@ -10640,7 +10705,10 @@ impl Renderer {
                         sample_count,
                         dimension: wgpu::TextureDimension::D2,
                         format: texture.format(),
-                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        usage: attachment_usage(
+                            inner.discards_color(),
+                            wgpu::TextureUsages::empty(),
+                        ),
                         view_formats: &[],
                     })
                 })
@@ -10648,8 +10716,13 @@ impl Renderer {
         }
 
         if inner.depth_texture.is_none() && inner.depth_buffer && inner.depth.is_none() {
-            inner.depth =
-                Some(self.create_depth_buffer(width, height, sample_count, inner.stencil_buffer));
+            inner.depth = Some(self.create_depth_buffer(
+                width,
+                height,
+                sample_count,
+                inner.stencil_buffer,
+                inner.transient_depth(),
+            ));
         }
 
         // `_previousTextures.depth` is the same descriptor again, and like the
