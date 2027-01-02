@@ -1,5 +1,6 @@
 //! Ports of `three.js/src/loaders`.
 
+mod amf_loader;
 mod animation_loader;
 mod buffer_geometry_loader;
 mod bvh_loader;
@@ -55,8 +56,10 @@ mod tga_loader;
 mod tiff;
 mod ultra_hdr_loader;
 mod vox_loader;
+mod xml;
 mod xyz_loader;
 
+pub use amf_loader::AmfLoader;
 pub use animation_loader::AnimationLoader;
 pub use buffer_geometry_loader::BufferGeometryLoader;
 pub use bvh_loader::{Bvh, BvhLoader};

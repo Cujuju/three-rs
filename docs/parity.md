@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 27 | 10 | 36 | 0 | 37% |
+| addons/loaders | 73 | 28 | 10 | 35 | 0 | 38% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 28 | 8 | 49 | 22 | 33% |
-| **total** | **1340** | **936** | **146** | **143** | **115** | **76%** |
+| **total** | **1340** | **937** | **146** | **142** | **115** | **76%** |
 
 TSL by family:
 
@@ -673,13 +673,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 27 Present, 10 Partial, 36 Absent, 0 N.A..
+73 rows: 28 Present, 10 Partial, 35 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `3DMLoader` | Absent | — | — |  |
 | `3MFLoader` | Absent | — | — |  |
-| `AMFLoader` | Absent | — | — |  |
+| `AMFLoader` | Present | AmfLoader (src/loaders/amf_loader.rs:30) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept |
 | `BVHLoader` | Present | BvhLoader (src/loaders/bvh_loader.rs:35) | tests/loaders_exchange (bit oracle against three's parse under node) | a malformed file is an error where three logs and carries on |
 | `ColladaLoader` | Absent | — | — |  |
 | `DDSLoader` | Partial | DdsLoader (src/loaders/dds_loader.rs:56) | tests/loaders_exchange (bit oracle against three's parse under node) | a cube map parses but does not load (CubeTexture has no compressed form) |

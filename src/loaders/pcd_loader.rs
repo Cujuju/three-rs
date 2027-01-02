@@ -480,7 +480,7 @@ impl Cloud {
 }
 
 /// The bits of JavaScript's `ToInt32( value )`.
-fn to_uint32(value: f64) -> u32 {
+pub(super) fn to_uint32(value: f64) -> u32 {
     if value.is_finite() {
         value.trunc().rem_euclid(2f64.powi(32)) as u32
     } else {

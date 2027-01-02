@@ -46,6 +46,7 @@ have their own sections after the release they ship with. The format follows [Ke
   materials with. Both read `ShadowMaterial`, and a `PointsMaterial` is no
   longer transparent unless its JSON says so.
 - `DracoLoader`, for `.drc` files. `GltfLoader` already read Draco.
+- `AmfLoader`, for Additive Manufacturing Files, zipped or not.
 
 ### Changed
 

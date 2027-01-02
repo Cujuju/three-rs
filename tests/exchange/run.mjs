@@ -1,4 +1,4 @@
-// Runs one format's cases.
+// Runs one format's cases, under node or in a page.
 
 const hex = ( bytes ) => Array.from( bytes, ( b ) => b.toString( 16 ).padStart( 2, '0' ) ).join( '' );
 const decode = ( bytes ) => new TextDecoder( 'utf-8', { ignoreBOM: true } ).decode( bytes );
@@ -51,5 +51,14 @@ export async function run( { binary, cases }, vendor ) {
 	}
 
 	return { oracle, reasons };
+
+}
+
+// ZIP stores local time. Pin the calendar date so regenerating a case is stable.
+export async function archiveTools( addon ) {
+
+	const { zipSync, strToU8 } = await addon( 'libs/fflate.module.js' );
+	const mtime = new Date( 2000, 0, 1 );
+	return { strToU8, zipSync: ( files, options ) => zipSync( files, { mtime, ...options } ) };
 
 }

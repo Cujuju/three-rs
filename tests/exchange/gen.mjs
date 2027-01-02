@@ -13,7 +13,7 @@
 //
 // `parse()` runs under node, where a resolve hook maps the bare specifier
 // 'three' the loaders import to the built module; the vendor tree is
-// untouched.
+// untouched. A format whose `cases` module exports `browser` runs in a page.
 
 import fs from 'node:fs';
 import { registerHooks } from 'node:module';
@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { openPage } from './page.mjs';
 import { run } from './run.mjs';
 
 const THREE = process.env.THREE_JS_DIR || path.join( os.homedir(), 'src/vendor/three.js' );
@@ -46,10 +47,12 @@ const formats = process.argv.length > 2
 	? process.argv.slice( 2 )
 	: fs.readdirSync( path.join( here, 'cases' ) ).map( ( file ) => path.basename( file, '.mjs' ) );
 
+let page = null;
 for ( const format of formats ) {
 
 	const module = await import( `./cases/${ format }.mjs` );
-	const { oracle, reasons } = await run( module, vendor );
+	if ( module.browser ) page ??= await openPage( THREE );
+	const { oracle, reasons } = await ( module.browser ? page.run( format ) : run( module, vendor ) );
 	if ( process.env.WHY ) console.log( reasons );
 
 	const file = path.join( here, `${ format }.json` );
@@ -60,3 +63,5 @@ for ( const format of formats ) {
 	console.log( `${ format }: ${ Object.keys( oracle ).length } cases, rejected: ${ rejected.join( ', ' ) || 'none' }` );
 
 }
+
+await page?.close();
