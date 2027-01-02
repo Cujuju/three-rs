@@ -217,6 +217,7 @@ mod implementations {
         MddLoader => Mdd,
         MtlLoader => MaterialCreator,
         ObjLoader => Obj,
+        PcdLoader => ObjectRef,
         PlyLoader => BufferGeometry,
         StlLoader => Stl,
         TdsLoader => ObjectRef,
