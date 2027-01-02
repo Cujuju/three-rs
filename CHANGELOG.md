@@ -12,6 +12,11 @@ have their own sections after the release they ship with. The format follows [Ke
 - `addons::math`: `Obb`, `MeshSurfaceSampler`, `Lut` and `ColorConverter`, ports
   of `examples/jsm/math`.
 
+### Fixed
+
+- A geometry without vertices or indices draws nothing, as in three.js. It
+  panicked in wgpu, which cannot bind an empty buffer.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
