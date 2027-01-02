@@ -9,8 +9,8 @@
 //! type, `normalized`, `byteStride`, `sparse`), meshes/primitives into
 //! [`BufferGeometry`] with three.js' attribute renaming, nodes into the
 //! `Object3D` tree, skins into [`Skeleton`], animations into [`AnimationClip`],
-//! and perspective and orthographic cameras into [`GltfCamera`] (on
-//! [`Gltf::cameras`] and as camera nodes in the scene graph).
+//! cameras into [`GltfCamera`], and punctual lights via `KHR_lights_punctual` (point, spot and directional
+//! lights, with directional/spot targets attached as `(0, 0, -1)` children).
 //! Each primitive's material is built as `GLTFParser.loadMaterial` builds it
 //! (standard, physical or basic), and the parsed records stay on [`Gltf`] as
 //! [`GltfMaterial`], [`GltfTexture`] and [`GltfImage`].
@@ -46,12 +46,12 @@
 //! that merely uses it loads without it, as in three.
 //!
 //! Not ported (explicit TODOs): every other extension (among them
-//! `KHR_lights_punctual`, `EXT_texture_avif` and
-//! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
-//! `GLTFCubicSplineInterpolant`), primitive-key geometry
-//! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
-//! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
-//! which load as if they were `TRIANGLES`.
+//! `EXT_texture_avif` and `EXT_mesh_gpu_instancing`), `CUBICSPLINE`
+//! interpolation (needs `GLTFCubicSplineInterpolant`), primitive-key
+//! geometry deduplication and the `groups` it implies,
+//! `GLTFMeshStandardSGMaterial`, and the primitive modes other than
+//! `TRIANGLES`, `LINES` and `LINE_STRIP`, which load as if they were
+//! `TRIANGLES`.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -64,6 +64,7 @@ use crate::animation::{AnimationClip, InterpolationMode, KeyframeTrack, SceneRes
 use crate::cameras::{OrthographicCamera, PerspectiveCamera};
 use crate::core::{BufferAttribute, BufferGeometry, Index, Object3D, ObjectRef};
 use crate::error::{Error, GltfError};
+use crate::lights::{DirectionalLight, PointLight, SpotLight};
 use crate::loaders::draco::{
     self, DracoArray, DracoArrayType, DracoAttribute, DracoPrimitive, Request as DracoRequest,
 };
@@ -72,8 +73,13 @@ use crate::loaders::{Ktx2Loader, TextureLoader};
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::ColorSpace;
 use crate::math::{Color, Matrix4, Vector2, RAD2DEG};
-use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
+use crate::objects::{Bone, Group, Line, Mesh, Skeleton, SkinnedMesh};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
+
+/// Default `KHR_lights_punctual` spot `outerConeAngle` (`Math.PI / 4.0`).
+const DEFAULT_SPOT_OUTER_CONE_ANGLE: f64 = std::f64::consts::FRAC_PI_4;
+/// Local Z offset of a glTF directional/spot light's target child (`(0, 0, -1)`).
+const LIGHT_TARGET_LOCAL_Z: f64 = -1.0;
 
 /// Default perspective `aspectRatio` when glTF omits or zeroes it (`params.aspectRatio || 1`).
 const DEFAULT_PERSPECTIVE_ASPECT: f64 = 1.0;
@@ -82,26 +88,42 @@ const DEFAULT_PERSPECTIVE_NEAR: f64 = 1.0;
 /// Default perspective `zfar` when glTF omits or zeroes it (`params.zfar || 2e6`).
 const DEFAULT_PERSPECTIVE_FAR: f64 = 2e6;
 
-/// Reference/use counter matching `GLTFParser._addNodeRef` / `_getNodeRef`.
-#[derive(Default)]
-struct NodeRefCache {
+/// `parser.meshCache` and its siblings: objects that several nodes may share.
+struct NodeRefCache<T> {
+    /// How many nodes reference each index.
     refs: HashMap<usize, usize>,
+    /// How many clones of each index exist.
     uses: HashMap<usize, usize>,
+    /// The loaded original of each index.
+    loaded: HashMap<usize, T>,
 }
 
-impl NodeRefCache {
+impl<T> Default for NodeRefCache<T> {
+    fn default() -> Self {
+        Self {
+            refs: HashMap::new(),
+            uses: HashMap::new(),
+            loaded: HashMap::new(),
+        }
+    }
+}
+
+impl<T> NodeRefCache<T> {
+    /// `GLTFParser._addNodeRef`.
     fn add_ref(&mut self, index: usize) {
         *self.refs.entry(index).or_insert(0) += 1;
     }
 
-    fn is_shared(&self, index: usize) -> bool {
-        self.refs.get(&index).copied().unwrap_or(0) > 1
-    }
-
-    fn next_use(&mut self, index: usize) -> usize {
-        let count = self.uses.entry(index).or_insert(0);
-        *count += 1;
-        *count
+    /// The suffix of the clone `GLTFParser._getNodeRef` hands out, or `None`
+    /// when one node alone uses the object and gets the original.
+    fn next_instance_suffix(&mut self, index: usize) -> Option<String> {
+        if self.refs.get(&index).copied().unwrap_or(0) <= 1 {
+            return None;
+        }
+        let uses = self.uses.entry(index).or_insert(0);
+        let suffix = format!("_instance_{uses}");
+        *uses += 1;
+        Some(suffix)
     }
 }
 
@@ -559,6 +581,16 @@ impl GltfCamera {
         }
     }
 
+    /// `camera.clone()`: the same camera on a node of its own.
+    fn clone_with_node(&self) -> Self {
+        let mut clone = self.clone();
+        match &mut clone {
+            Self::Perspective(camera) => camera.node = self.node().borrow().clone().into_node(),
+            Self::Orthographic { node, .. } => *node = self.node().borrow().clone().into_node(),
+        }
+        clone
+    }
+
     /// `Camera.updateMatrixWorld()`.
     pub fn update_matrix_world(&mut self) {
         match self {
@@ -580,11 +612,10 @@ pub struct Gltf {
     pub scene: ObjectRef,
     /// `gltf.scenes`.
     pub scenes: Vec<ObjectRef>,
-    /// `gltf.cameras` — one [`GltfCamera`] per valid `json.cameras` entry, in
-    /// index order.
+    /// `gltf.cameras`, in `json.cameras` order. Unlike three.js, an entry
+    /// without the parameters of its type is left out.
     pub cameras: Vec<GltfCamera>,
-    /// Cloned cameras attached to scene nodes when one `json.cameras` entry is
-    /// shared by multiple nodes (`_getNodeRef`).
+    /// The clones of cameras that several nodes share.
     camera_instances: Vec<GltfCamera>,
     /// One [`ObjectRef`] per glTF node index, in glTF order.
     pub nodes: Vec<ObjectRef>,
@@ -1141,7 +1172,21 @@ impl GltfLoader {
             }
         }
 
+        // `GLTFParser._markDefs`, `GLTFLightsExtension._markDefs`
+        let mut camera_cache = NodeRefCache::default();
+        let mut camera_instances = Vec::new();
+        let mut lights = NodeRefCache::default();
+        for node_def in &node_defs {
+            if let Some(camera) = json_usize(node_def, "camera") {
+                camera_cache.add_ref(camera);
+            }
+            if let Some(light) = node_light_index(node_def)? {
+                lights.add_ref(light);
+            }
+        }
+
         let mut nodes = Vec::with_capacity(node_defs.len());
+        let mut attachments = Vec::with_capacity(node_defs.len());
         for (index, node_def) in node_defs.iter().enumerate() {
             // `_loadNodeShallow`: `nodeDef.name ? createUniqueName( nodeDef.name
             // ) : ''`. An unnamed node keeps `''` *and does not reserve a name*,
@@ -1152,33 +1197,42 @@ impl GltfLoader {
                 _ => String::new(),
             };
 
+            // what the node holds besides its mesh
+            let mut node_attachments: Vec<ObjectRef> = Vec::new();
+            if let Some(index) = json_usize(node_def, "camera") {
+                let camera = self.node_camera(index, &mut camera_cache, &mut camera_instances)?;
+                node_attachments.extend(camera);
+            }
+            if let Some(light) = node_light_index(node_def)? {
+                node_attachments.push(self.node_light(light, &mut lights)?);
+            }
+
+            // A bone keeps its own object. Any other node *is* the one object
+            // it holds, or a `Group` of several.
+            let has_mesh = json_usize(node_def, "mesh").is_some();
             let node = if joints[index] {
                 Bone::new()
             } else {
-                Object3D::new_node()
+                match node_attachments.as_slice() {
+                    [] => Object3D::new_node(),
+                    [object] if !has_mesh => object.clone(),
+                    _ => Group::new(),
+                }
             };
 
             {
                 let mut object = node.borrow_mut();
-                object.name = name;
+                if !name.is_empty() {
+                    let original = node_def["name"].clone();
+                    object.user_data.insert("name".to_string(), original);
+                    object.name = name;
+                }
                 apply_node_transform(&mut object, node_def);
             }
+            assign_extras_to_user_data(&node, node_def);
 
             nodes.push(node);
-        }
-
-        // parent/child wiring
-        for (index, node_def) in node_defs.iter().enumerate() {
-            for child in node_def
-                .get("children")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-            {
-                if let Some(child) = child.as_u64() {
-                    nodes[index].add(&nodes[child as usize]);
-                }
-            }
+            attachments.push(node_attachments);
         }
 
         // skins
@@ -1229,90 +1283,39 @@ impl GltfLoader {
             ))));
         }
 
-        // Count camera references per camera index (`_markDefs`).
-        let mut camera_refs = NodeRefCache::default();
-        for node_def in &node_defs {
-            if let Some(camera_idx) = json_usize(node_def, "camera") {
-                camera_refs.add_ref(camera_idx);
-            }
-        }
-
-        // meshes and cameras
+        // meshes, then the node's other objects, then its children
         let mut primitives = Vec::new();
-        let mut cameras_cache: HashMap<usize, Option<GltfCamera>> = HashMap::new();
-        let mut camera_instances: Vec<GltfCamera> = Vec::new();
         for (index, node_def) in node_defs.iter().enumerate() {
-            let mesh = json_usize(node_def, "mesh");
-            let camera_idx = json_usize(node_def, "camera");
-            let is_joint = joints[index];
-
-            let camera_obj = match camera_idx {
-                Some(c_idx) => {
-                    self.ensure_camera(c_idx, &mut cameras_cache)?;
-                    match cameras_cache.get(&c_idx).and_then(Option::as_ref) {
-                        Some(template) if camera_refs.is_shared(c_idx) => {
-                            let cloned = clone_camera_instance(template);
-                            let use_idx = camera_refs.next_use(c_idx);
-                            cloned
-                                .node()
-                                .borrow_mut()
-                                .name
-                                .push_str(&format!("_instance_{use_idx}"));
-                            Some((cloned, true))
-                        }
-                        Some(template) => Some((template.clone(), false)),
-                        None => None,
-                    }
-                }
-                None => None,
-            };
-
-            let has_multi_attachment = mesh.is_some() && camera_obj.is_some();
-            if let Some(mesh_idx) = mesh {
+            let node = &nodes[index];
+            if let Some(mesh) = json_usize(node_def, "mesh") {
                 let skin = json_usize(node_def, "skin");
-                primitives.extend(self.load_mesh(
-                    mesh_idx,
-                    &nodes[index],
-                    skin,
-                    has_multi_attachment || is_joint,
-                )?);
-            }
-
-            if let Some((mut camera, is_cloned)) = camera_obj {
-                if mesh.is_none() && !is_joint {
-                    install_camera_on_node(&nodes[index], &mut camera);
-                    if is_cloned {
-                        camera_instances.push(camera);
-                    } else if let Some(c_idx) = camera_idx {
-                        cameras_cache.insert(c_idx, Some(camera));
-                    }
+                let target = if joints[index] || !attachments[index].is_empty() {
+                    let target = Object3D::new_node();
+                    node.add(&target);
+                    target
                 } else {
-                    if !is_joint {
-                        nodes[index].borrow_mut().object_type = "Group";
-                    }
-                    nodes[index].add(camera.node());
-                    if is_cloned {
-                        camera_instances.push(camera);
-                    } else if let Some(c_idx) = camera_idx {
-                        cameras_cache.insert(c_idx, Some(camera));
-                    }
+                    node.clone()
+                };
+                primitives.extend(self.load_mesh(mesh, &target, skin)?);
+            }
+            for object in &attachments[index] {
+                if !ObjectRef::ptr_eq(object, node) {
+                    node.add(object);
                 }
             }
         }
 
-        // `getDependencies( 'camera' )`: every valid `json.cameras` entry in
-        // index order, including cameras not referenced by any node.
-        let camera_count = self
-            .json
-            .get("cameras")
-            .and_then(Value::as_array)
-            .map_or(0, Vec::len);
-        let mut cameras = Vec::new();
-        for c_idx in 0..camera_count {
-            self.ensure_camera(c_idx, &mut cameras_cache)?;
-            if let Some(Some(mut camera)) = cameras_cache.remove(&c_idx) {
-                camera.update_matrix_world();
-                cameras.push(camera);
+        // parent/child wiring
+        for (index, node_def) in node_defs.iter().enumerate() {
+            for child in node_def
+                .get("children")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+            {
+                if let Some(child) = child.as_u64() {
+                    nodes[index].add(&nodes[child as usize]);
+                }
             }
         }
 
@@ -1322,10 +1325,18 @@ impl GltfLoader {
         for scene in &scenes {
             scene.update_matrix_world(true);
         }
-        for camera in &mut cameras {
-            camera.update_matrix_world();
+
+        // `getDependencies( 'camera' )`
+        let camera_count = self
+            .json
+            .get("cameras")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        let mut cameras = Vec::new();
+        for index in 0..camera_count {
+            cameras.extend(self.cached_camera(index, &mut camera_cache)?);
         }
-        for camera in &mut camera_instances {
+        for camera in cameras.iter_mut().chain(&mut camera_instances) {
             camera.update_matrix_world();
         }
 
@@ -1487,7 +1498,6 @@ impl GltfLoader {
         index: usize,
         node: &ObjectRef,
         skin: Option<usize>,
-        force_child: bool,
     ) -> Result<Vec<GltfPrimitive>, Error> {
         let mesh_def = self
             .json
@@ -1525,22 +1535,17 @@ impl GltfLoader {
         // GLTFParser.loadMesh gives a single primitive its mesh name before
         // _loadNodeShallow applies the optional node name. An empty name
         // would bind a weights track to the animation root instead.
-        let single_direct = primitive_defs.len() == 1 && !force_child;
-        let mesh_fallback = format!("mesh_{index}");
-        let raw_mesh_name = mesh_def
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&mesh_fallback);
-        if single_direct && node.borrow().name.is_empty() {
-            node.borrow_mut().name = self.create_unique_name(Some(raw_mesh_name));
+        if primitive_defs.len() == 1 && node.borrow().name.is_empty() {
+            let fallback = format!("mesh_{index}");
+            let name = mesh_def
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&fallback);
+            node.borrow_mut().name = self.create_unique_name(Some(name));
         }
         let mut out = Vec::new();
-        let mesh_name = if force_child {
-            self.create_unique_name(Some(raw_mesh_name))
-        } else {
-            node.borrow().name.clone()
-        };
+        let mesh_name = node.borrow().name.clone();
 
         for (i, primitive) in primitive_defs.iter().enumerate() {
             let mut geometry = BufferGeometry::new();
@@ -1626,16 +1631,12 @@ impl GltfLoader {
                 }
             }
 
-            // the node itself for a single direct primitive, a named child otherwise
-            let primitive_node = if single_direct {
+            // the node itself for a single primitive, a named child otherwise
+            let primitive_node = if primitive_defs.len() == 1 {
                 node.clone()
             } else {
                 let child = Object3D::new_node();
-                child.borrow_mut().name = if primitive_defs.len() == 1 {
-                    mesh_name.clone()
-                } else {
-                    format!("{mesh_name}_{i}")
-                };
+                child.borrow_mut().name = format!("{mesh_name}_{i}");
                 node.add(&child);
                 child
             };
@@ -1777,16 +1778,43 @@ impl GltfLoader {
         Ok(out)
     }
 
-    /// `GLTFParser.loadCamera`, cached by camera index.
-    fn ensure_camera(
+    /// The camera of a node: the camera itself, or a clone of it, kept in
+    /// `instances`, when several nodes share it.
+    fn node_camera(
         &mut self,
         index: usize,
-        cache: &mut HashMap<usize, Option<GltfCamera>>,
-    ) -> Result<(), Error> {
-        if cache.contains_key(&index) {
-            return Ok(());
-        }
+        cameras: &mut NodeRefCache<Option<GltfCamera>>,
+        instances: &mut Vec<GltfCamera>,
+    ) -> Result<Option<ObjectRef>, Error> {
+        let Some(camera) = self.cached_camera(index, cameras)? else {
+            return Ok(None);
+        };
+        let Some(suffix) = cameras.next_instance_suffix(index) else {
+            return Ok(Some(camera.node().clone()));
+        };
+        let clone = camera.clone_with_node();
+        let node = clone.node().clone();
+        node.borrow_mut().name.push_str(&suffix);
+        instances.push(clone);
+        Ok(Some(node))
+    }
 
+    /// `getDependency( 'camera', index )`.
+    fn cached_camera(
+        &mut self,
+        index: usize,
+        cameras: &mut NodeRefCache<Option<GltfCamera>>,
+    ) -> Result<Option<GltfCamera>, Error> {
+        if let Some(camera) = cameras.loaded.get(&index) {
+            return Ok(camera.clone());
+        }
+        let camera = self.load_camera(index)?;
+        cameras.loaded.insert(index, camera.clone());
+        Ok(camera)
+    }
+
+    /// `GLTFParser.loadCamera`.
+    fn load_camera(&mut self, index: usize) -> Result<Option<GltfCamera>, Error> {
         let camera_def = self
             .json
             .pointer(&format!("/cameras/{index}"))
@@ -1798,8 +1826,7 @@ impl GltfLoader {
 
         let Some(camera) = build_camera(&camera_def) else {
             eprintln!("THREE.GLTFLoader: Missing camera parameters.");
-            cache.insert(index, None);
-            return Ok(());
+            return Ok(None);
         };
 
         if let Some(name) = camera_def
@@ -1809,11 +1836,124 @@ impl GltfLoader {
         {
             camera.node().borrow_mut().name = self.create_unique_name(Some(name));
         }
-
         assign_extras_to_user_data(camera.node(), &camera_def);
 
-        cache.insert(index, Some(camera));
-        Ok(())
+        Ok(Some(camera))
+    }
+
+    /// `GLTFLightsExtension.createNodeAttachment`: the light itself, or a clone
+    /// of it when several nodes share it.
+    fn node_light(
+        &mut self,
+        index: usize,
+        lights: &mut NodeRefCache<ObjectRef>,
+    ) -> Result<ObjectRef, Error> {
+        let light = match lights.loaded.get(&index) {
+            Some(light) => light.clone(),
+            None => {
+                let light = self.load_light(index)?;
+                lights.loaded.insert(index, light.clone());
+                light
+            }
+        };
+        let Some(suffix) = lights.next_instance_suffix(index) else {
+            return Ok(light);
+        };
+
+        // As in three.js, the clone's `target` is its own copy and not the
+        // child, which `Object3D.copy` clones separately.
+        let clone = light.borrow().clone().into_node();
+        for child in light.children() {
+            clone.add(&child.borrow().clone().into_node());
+        }
+        clone.borrow_mut().name.push_str(&suffix);
+        Ok(clone)
+    }
+
+    /// `GLTFLightsExtension._loadLight`.
+    fn load_light(&mut self, index: usize) -> Result<ObjectRef, Error> {
+        let light_def = self
+            .json
+            .pointer(&format!("/extensions/KHR_lights_punctual/lights/{index}"))
+            .ok_or(GltfError::MissingIndex {
+                kind: "light",
+                index,
+            })?
+            .clone();
+
+        // `color.setRGB( r, g, b, LinearSRGBColorSpace )`: glTF light colours
+        // are already linear sRGB, matching `Color::new`.
+        let color = light_def
+            .get("color")
+            .and_then(Value::as_array)
+            .and_then(|c| {
+                Some(Color::new(
+                    c.first()?.as_f64()?,
+                    c.get(1)?.as_f64()?,
+                    c.get(2)?.as_f64()?,
+                ))
+            })
+            .unwrap_or_else(|| Color::new(1.0, 1.0, 1.0));
+
+        let intensity = light_def
+            .get("intensity")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0);
+        let range = light_def
+            .get("range")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+
+        let light_type = light_def.get("type").and_then(Value::as_str).unwrap_or("");
+
+        let light_node = match light_type {
+            "directional" => {
+                let node = DirectionalLight::new(color, intensity);
+                attach_light_target(&node);
+                node
+            }
+            "point" => PointLight::new(color, intensity, range),
+            "spot" => {
+                let node = SpotLight::new(color, intensity);
+                let spot = light_def.get("spot");
+                let inner = spot
+                    .and_then(|s| s.get("innerConeAngle"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0);
+                let outer = spot
+                    .and_then(|s| s.get("outerConeAngle"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(DEFAULT_SPOT_OUTER_CONE_ANGLE);
+                {
+                    let mut object = node.borrow_mut();
+                    let light = object
+                        .light_mut()
+                        .expect("three-rs: SpotLight::new builds a light");
+                    light.distance = range;
+                    light.angle = outer;
+                    light.penumbra = 1.0 - inner / outer;
+                }
+                attach_light_target(&node);
+                node
+            }
+            other => return Err(GltfError::UnsupportedLightType(other.to_string()).into()),
+        };
+
+        // Reset default `(0, 1, 0)` on `DirectionalLight` / `SpotLight` to the
+        // origin so node-level transforms apply cleanly.
+        light_node.borrow_mut().position.set(0.0, 0.0, 0.0);
+
+        assign_extras_to_user_data(&light_node, &light_def);
+
+        let fallback = format!("light_{index}");
+        let raw_name = light_def
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&fallback);
+        light_node.borrow_mut().name = self.create_unique_name(Some(raw_name));
+
+        Ok(light_node)
     }
 
     /// `GLTFParser.loadMaterial`, as a data record.
@@ -2944,6 +3084,20 @@ fn draco_buffer_attribute(attribute: &DracoAttribute) -> BufferAttribute {
     }
 }
 
+/// `nodeDef.extensions.KHR_lights_punctual.light`.
+fn node_light_index(node_def: &Value) -> Result<Option<usize>, Error> {
+    let Some(value) = node_def.pointer("/extensions/KHR_lights_punctual/light") else {
+        return Ok(None);
+    };
+    let Some(index) = value.as_u64() else {
+        return Err(GltfError::MissingField {
+            what: "KHR_lights_punctual.light",
+        }
+        .into());
+    };
+    Ok(Some(index as usize))
+}
+
 /// Reads an optional `f64` matching JS `params[key] || default` (treats
 /// missing, `0.0`, and `NaN` as absent).
 fn nonzero_f64(value: &Value, key: &str) -> Option<f64> {
@@ -2977,8 +3131,12 @@ fn build_camera(camera_def: &Value) -> Option<GltfCamera> {
             let near = params_val.get("znear").and_then(Value::as_f64)?;
             let far = params_val.get("zfar").and_then(Value::as_f64)?;
             let camera = OrthographicCamera::new(-xmag, xmag, ymag, -ymag, near, far);
-            let node = Object3D::new_node();
-            node.borrow_mut().object_type = "OrthographicCamera";
+            let node = Object3D {
+                object_type: "OrthographicCamera",
+                is_camera: true,
+                ..Default::default()
+            }
+            .into_node();
             Some(GltfCamera::Orthographic {
                 camera: Box::new(camera),
                 node,
@@ -2999,39 +3157,19 @@ fn assign_extras_to_user_data(node: &ObjectRef, def: &Value) {
     }
 }
 
-/// Clones a cached [`GltfCamera`] for `_getNodeRef` with a fresh [`ObjectRef`]
-/// rather than aliasing the template's `Rc`.
-fn clone_camera_instance(template: &GltfCamera) -> GltfCamera {
-    match template {
-        GltfCamera::Perspective(camera) => {
-            let mut cloned = camera.clone();
-            cloned.node = camera.node.borrow().clone().into_node();
-            GltfCamera::Perspective(cloned)
-        }
-        GltfCamera::Orthographic { camera, node } => GltfCamera::Orthographic {
-            camera: camera.clone(),
-            node: node.borrow().clone().into_node(),
-        },
-    }
-}
-
-/// Installs a single-attachment camera onto its existing scene-graph node
-/// without replacing the `ObjectRef` identity.
-fn install_camera_on_node(node: &ObjectRef, camera: &mut GltfCamera) {
-    {
-        let mut dst = node.borrow_mut();
-        let src = camera.node().borrow();
-        dst.object_type = src.object_type;
-        for (k, v) in &src.user_data {
-            dst.user_data.entry(k.clone()).or_insert_with(|| v.clone());
-        }
-        if dst.name.is_empty() {
-            dst.name = src.name.clone();
-        }
-    }
-    match camera {
-        GltfCamera::Perspective(c) => c.node = node.clone(),
-        GltfCamera::Orthographic { node: cam_node, .. } => *cam_node = node.clone(),
+/// Places a directional or spot light's `target` at `(0, 0, -1)` and adds it
+/// as a child of the light node so the light aims along local `-Z`.
+fn attach_light_target(light_node: &ObjectRef) {
+    let target = light_node
+        .borrow()
+        .light()
+        .and_then(|light| light.target.clone());
+    if let Some(target) = target {
+        target
+            .borrow_mut()
+            .position
+            .set(0.0, 0.0, LIGHT_TARGET_LOCAL_Z);
+        light_node.add(&target);
     }
 }
 
@@ -3048,6 +3186,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
     "EXT_meshopt_compression",
     "EXT_texture_webp",
     "KHR_draco_mesh_compression",
+    "KHR_lights_punctual",
     "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
     "KHR_materials_diffuse_roughness",

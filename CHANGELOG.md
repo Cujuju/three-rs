@@ -9,6 +9,9 @@ have their own sections after the release they ship with. The format follows [Ke
 ### Added
 
 - `GltfLoader`: load perspective and orthographic cameras into `Gltf::cameras` (`GltfCamera` implementing `RenderCamera`), with shared camera instancing, mesh+camera and bone+camera attachment, and camera `extras` in `user_data`.
+- `GltfLoader`: `KHR_lights_punctual`, and the `extras` and names of nodes and
+  lights in `user_data`. A bone that holds a mesh now keeps the mesh as a child
+  instead of becoming it, as in three.js.
 
 ## [0.5.0] - 2026-12-30
 
