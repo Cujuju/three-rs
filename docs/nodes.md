@@ -262,7 +262,7 @@ which sections describe it.
 | lights themselves | the same pages, `webgpu_lights_selective` | `lights_node()` in §40, `lights( [ … ] )` in §78 |
 | shadow maps | `webgpu_shadowmap` (rung 7), `webgpu_shadowmap_vsm`, `webgpu_shadowmap_pointlight`, `webgpu_shadowmap_opacity`, `webgpu_shadowmap_csm`, `webgpu_shadowmap_array`; `webgpu_shadow_contact` without a light | §32 (the filters, `filterNode` / `shadowNode`, VSM, `alphaMap` and `alphaTest` in the shadow pass), §43 (transmitted shadows), §71 (`builtinShadowContext`), §102 (`ShadowBaseNode`, cascades, tiles), §103 (the override material) |
 | morph targets, skinning, batching | `webgpu_morphtargets` (rung 6), `webgpu_skinning` (rung 10), `webgpu_mesh_batch` (rung 11) | `setup_position`, at the hook this table named; their divergences in §8; compute skinning in §49 (`webgpu_skinning_points`) |
-| tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon); three's `CustomToneMapping` is not ported |
+| tone mapping | `webgpu_shadowmap` (rung 7) and most lit pages after it | §24.4 (`.toneMapping()` on a node), §43 (AgX), §68 (Cineon and `CustomToneMapping`) |
 | post-processing `pass()` | `webgpu_postprocessing_masking` (rung 9) and every `webgpu_postprocessing_*` page | `docs/postprocessing.md` |
 | compute | `webgpu_compute_points` (rung 12) | §11; indirect draws, struct storage and atomics in §33 |
 | `SpriteNodeMaterial` | `webgpu_tsl_galaxy` (rung 13), `webgpu_sprites` | §10, §41 |
@@ -6837,8 +6837,13 @@ replaces both the map and the intensity. The specular strength scales Phong's
 highlight and Basic's environment reflection.
 
 `ToneMapping::Cineon` is new as well, so `cineonToneMapping` can be a
-material's or a pass's tone mapping (`tone_mapping_node`). Three's
-`CustomToneMapping` is still not ported.
+material's or a pass's tone mapping (`tone_mapping_node`).
+
+`ToneMapping::Custom` is three's `CustomToneMapping`. Three looks the operator
+up in `renderer.library`, where `addToneMapping( fn, CustomToneMapping )` put
+it. The port has no library, so the mode carries the function:
+`ToneMapping::Custom( CustomToneMapping::new( fn ) )`. Two modes are the same
+program when they are the same function.
 
 ### 68.8 Test rewrites
 

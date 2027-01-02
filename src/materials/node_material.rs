@@ -1481,6 +1481,10 @@ pub fn tone_mapping_node(mode: ToneMapping, exposure: NodeRef, color: NodeRef) -
             cineon_tone_mapping(color.clone().rgb(), exposure),
             color.a(),
         ]),
+        ToneMapping::Custom(operator) => vec4_join(vec![
+            operator.apply(color.clone().rgb(), exposure),
+            color.a(),
+        ]),
     }
 }
 

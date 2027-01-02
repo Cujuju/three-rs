@@ -188,6 +188,49 @@ pub enum ToneMapping {
     /// `CineonToneMapping` — Hejl and Burgess-Dawson's filmic operator,
     /// [`cineon_tone_mapping`](crate::nodes::tsl::cineon_tone_mapping).
     Cineon,
+    /// `CustomToneMapping` — an operator of the application's. Three looks it
+    /// up in the renderer's library, where `addToneMapping()` put it; the
+    /// port's mode carries it.
+    Custom(CustomToneMapping),
+}
+
+/// The operator behind [`ToneMapping::Custom`]: the linear `rgb` colour and
+/// the exposure to the mapped `rgb`. Two compare equal when they are one
+/// function.
+///
+/// ```
+/// use three_rs::{materials::{CustomToneMapping, ToneMapping}, nodes::NodeRef};
+/// fn halve(color: NodeRef, exposure: NodeRef) -> NodeRef {
+///     color.mul(exposure).mul(0.5)
+/// }
+/// let mode = ToneMapping::Custom(CustomToneMapping::new(halve));
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct CustomToneMapping(fn(NodeRef, NodeRef) -> NodeRef);
+
+impl CustomToneMapping {
+    /// Wraps `operator( color, exposure )`.
+    pub fn new(operator: fn(NodeRef, NodeRef) -> NodeRef) -> Self {
+        Self(operator)
+    }
+
+    pub(crate) fn apply(self, color: NodeRef, exposure: NodeRef) -> NodeRef {
+        (self.0)(color, exposure)
+    }
+}
+
+impl PartialEq for CustomToneMapping {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::fn_addr_eq(self.0, other.0)
+    }
+}
+
+impl Eq for CustomToneMapping {}
+
+impl std::hash::Hash for CustomToneMapping {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.0 as usize).hash(state);
+    }
 }
 
 /// Which `NodeMaterial` subclass this is — i.e. which `setupLightingModel()`
