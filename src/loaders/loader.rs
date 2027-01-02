@@ -206,6 +206,7 @@ mod implementations {
         BufferGeometryLoader => BufferGeometry,
         BvhLoader => Bvh,
         DdsLoader => Texture,
+        DracoLoader => BufferGeometry,
         ExrLoader => Texture,
         FbxLoader => ObjectRef,
         FileLoader => Vec<u8>,

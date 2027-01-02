@@ -10,6 +10,7 @@ mod cube_texture_loader;
 mod dds_loader;
 #[doc(hidden)]
 pub mod draco;
+mod draco_loader;
 mod exr_loader;
 mod fbx_loader;
 mod file_loader;
@@ -63,6 +64,7 @@ pub use cache::Cache;
 pub use compressed_texture_loader::CompressedTexData;
 pub use cube_texture_loader::CubeTextureLoader;
 pub use dds_loader::DdsLoader;
+pub use draco_loader::DracoLoader;
 pub use exr_loader::{ExrLoader, ExrTexData};
 pub use fbx_loader::FbxLoader;
 pub use file_loader::FileLoader;
