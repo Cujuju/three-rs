@@ -689,7 +689,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `FontLoader` | Present | FontLoader, Font (src/loaders/font_loader.rs:14) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
 | `GCodeLoader` | Absent | — | — |  |
 | `GLTFGaussianSplatLoaderExtension` | Absent | — | — |  |
-| `GLTFLoader` | Partial | GltfLoader (src/loaders/gltf_loader.rs:537) | tests/gltf_loader.rs, gltf_shared_meshes.rs, gltf_draco.rs, gltf_meshopt.rs; webgpu_loader_gltf | no cameras, KHR_lights_punctual, CUBICSPLINE (linearised), AVIF, primitive modes, instancing ext. Shared primitive geometries: tests/gltf_shared_meshes.rs; KHR_materials_dispersion: tests/gltf_loader.rs dispersion_test_materials, webgpu_loader_gltf_dispersion; KHR_materials_iridescence: tests/gltf_loader.rs iridescence_lamp_materials, webgpu_loader_gltf_iridescence; KHR_materials_unlit is a basic material (build_unlit_material, src/loaders/gltf_loader.rs:447,2168; tests/gltf_loader.rs coffee_mug_unlit_material) |
+| `GLTFLoader` | Partial | GltfLoader (src/loaders/gltf_loader.rs:537) | tests/gltf_loader.rs, gltf_cameras.rs, gltf_lights.rs, gltf_shared_meshes.rs, gltf_draco.rs, gltf_meshopt.rs; webgpu_loader_gltf | no CUBICSPLINE (linearised), AVIF, primitive modes, instancing ext. KHR_lights_punctual: tests/gltf_lights.rs; shared primitive geometries: tests/gltf_shared_meshes.rs; KHR_materials_dispersion: tests/gltf_loader.rs dispersion_test_materials, webgpu_loader_gltf_dispersion; KHR_materials_iridescence: tests/gltf_loader.rs iridescence_lamp_materials, webgpu_loader_gltf_iridescence; KHR_materials_unlit is a basic material (build_unlit_material, src/loaders/gltf_loader.rs:447,2168; tests/gltf_loader.rs coffee_mug_unlit_material) |
 | `GaussianSplatPLYLoader` | Absent | — | — |  |
 | `HDRCubeTextureLoader` | Present | HdrCubeTextureLoader (src/loaders/hdr_cube_texture_loader.rs:38) | tests/hdr_loader.rs; webgpu_pmrem_cubemap |  |
 | `HDRLoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:75) | tests/hdr_loader.rs (bit-exact oracle); webgpu_pmrem_test |  |
@@ -1804,4 +1804,3 @@ Every graded example passes, so graded examples cannot rank the gaps. The rankin
 **Runners-up, and why they rank lower:**
 - `compileAsync` (7 pages call it). It changes when work happens and not the picture, so a graded frame does not need it.
 - The TSL long tail: 33 absent `three/tsl` names. They port cheaply in batches against WGSL dump gates.
-- One Partial matters more than its page count suggests: `GLTFLoader` has no `KHR_lights_punctual` and no cameras. No r188 page needs the lights, but arbitrary glTF assets from users will.
