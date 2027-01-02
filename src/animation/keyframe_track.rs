@@ -15,9 +15,11 @@ use crate::animation::animation_utils;
 use crate::error::Error;
 use crate::math::interpolant::{Interpolant, InterpolantData};
 use crate::math::interpolants::{
-    bezier_interpolant, cubic_interpolant, discrete_interpolant, linear_interpolant,
-    quaternion_linear_interpolant, BezierHandles, BezierInterpolation, CubicInterpolation,
-    DiscreteInterpolation, LinearInterpolation, QuaternionLinearInterpolation,
+    bezier_interpolant, cubic_interpolant, discrete_interpolant, gltf_cubic_spline_interpolant,
+    gltf_cubic_spline_quaternion_interpolant, linear_interpolant, quaternion_linear_interpolant,
+    BezierHandles, BezierInterpolation, CubicInterpolation, DiscreteInterpolation,
+    GltfCubicSplineInterpolation, GltfCubicSplineQuaternionInterpolation, LinearInterpolation,
+    QuaternionLinearInterpolation,
 };
 
 /// `constants.js`' interpolation modes.
@@ -142,6 +144,10 @@ pub enum TrackInterpolant {
     Smooth(Interpolant<CubicInterpolation>),
     /// `QuaternionKeyframeTrack`'s `InterpolantFactoryMethodLinear`.
     QuaternionLinear(Interpolant<QuaternionLinearInterpolation>),
+    /// `GLTFLoader`'s `InterpolantFactoryMethodGLTFCubicSpline` for non-quaternion tracks.
+    GltfCubicSpline(Interpolant<GltfCubicSplineInterpolation>),
+    /// `GLTFLoader`'s `InterpolantFactoryMethodGLTFCubicSpline` for quaternion tracks.
+    GltfCubicSplineQuaternion(Interpolant<GltfCubicSplineQuaternionInterpolation>),
 }
 
 impl TrackInterpolant {
@@ -153,6 +159,8 @@ impl TrackInterpolant {
             Self::Bezier(i) => i.evaluate(t),
             Self::Smooth(i) => i.evaluate(t),
             Self::QuaternionLinear(i) => i.evaluate(t),
+            Self::GltfCubicSpline(i) => i.evaluate(t),
+            Self::GltfCubicSplineQuaternion(i) => i.evaluate(t),
         }
     }
 
@@ -165,6 +173,8 @@ impl TrackInterpolant {
             Self::Bezier(i) => &mut i.data,
             Self::Smooth(i) => &mut i.data,
             Self::QuaternionLinear(i) => &mut i.data,
+            Self::GltfCubicSpline(i) => &mut i.data,
+            Self::GltfCubicSplineQuaternion(i) => &mut i.data,
         }
     }
 
@@ -176,6 +186,8 @@ impl TrackInterpolant {
             Self::Bezier(i) => i.reset_cached_index(),
             Self::Smooth(i) => i.reset_cached_index(),
             Self::QuaternionLinear(i) => i.reset_cached_index(),
+            Self::GltfCubicSpline(i) => i.reset_cached_index(),
+            Self::GltfCubicSplineQuaternion(i) => i.reset_cached_index(),
         }
     }
 
@@ -187,6 +199,8 @@ impl TrackInterpolant {
             Self::Bezier(i) => i.result_buffer(),
             Self::Smooth(i) => i.result_buffer(),
             Self::QuaternionLinear(i) => i.result_buffer(),
+            Self::GltfCubicSpline(i) => i.result_buffer(),
+            Self::GltfCubicSplineQuaternion(i) => i.result_buffer(),
         }
     }
 }
@@ -209,6 +223,8 @@ pub struct KeyframeTrack {
     pub bezier_handles: Vec<BezierHandles>,
     value_type: TrackValueType,
     interpolation: InterpolationMode,
+    /// `track.createInterpolant.isInterpolantFactoryMethodGLTFCubicSpline`.
+    gltf_cubic_spline: bool,
 }
 
 impl KeyframeTrack {
@@ -237,6 +253,7 @@ impl KeyframeTrack {
             bezier_handles: Vec::new(),
             value_type,
             interpolation: value_type.default_interpolation(),
+            gltf_cubic_spline: false,
         };
 
         track.set_interpolation(
@@ -317,6 +334,10 @@ impl KeyframeTrack {
     /// unsupported.
     pub fn set_interpolation(&mut self, interpolation: InterpolationMode) -> Result<(), Error> {
         if !self.value_type.supports(interpolation) {
+            if self.gltf_cubic_spline {
+                return Ok(());
+            }
+
             let error = Error::UnsupportedInterpolation {
                 value_type: self.value_type.value_type_name(),
                 track: self.name.clone(),
@@ -334,8 +355,33 @@ impl KeyframeTrack {
         }
 
         self.interpolation = interpolation;
+        self.gltf_cubic_spline = false;
 
         Ok(())
+    }
+
+    /// `track.createInterpolant.isInterpolantFactoryMethodGLTFCubicSpline` —
+    /// true when `values` stores glTF `CUBICSPLINE` triplets
+    /// (`[inTangent, splineVertex, outTangent]` per keyframe).
+    pub fn is_gltf_cubic_spline(&self) -> bool {
+        self.gltf_cubic_spline
+    }
+
+    /// Marks this track as a glTF `CUBICSPLINE` track, matching
+    /// `GLTFParser._createCubicSplineTrackInterpolant`.
+    pub(crate) fn set_gltf_cubic_spline(&mut self) {
+        self.gltf_cubic_spline = true;
+    }
+
+    /// Number of scalars produced per sample: `get_value_size() / 3` for glTF
+    /// `CUBICSPLINE` tracks, otherwise `get_value_size()`.
+    pub(crate) fn sample_value_size(&self) -> usize {
+        let size = self.get_value_size();
+        if self.gltf_cubic_spline {
+            size / 3
+        } else {
+            size
+        }
     }
 
     /// `getInterpolation()`.
@@ -354,6 +400,22 @@ impl KeyframeTrack {
         let times = self.times.clone();
         let values = self.values.clone();
         let size = self.get_value_size();
+
+        if self.gltf_cubic_spline {
+            let sample_size = size / 3;
+            return Some(if self.value_type == TrackValueType::Quaternion {
+                TrackInterpolant::GltfCubicSplineQuaternion(
+                    gltf_cubic_spline_quaternion_interpolant(times, values, sample_size, result),
+                )
+            } else {
+                TrackInterpolant::GltfCubicSpline(gltf_cubic_spline_interpolant(
+                    times,
+                    values,
+                    sample_size,
+                    result,
+                ))
+            });
+        }
 
         Some(match self.interpolation {
             InterpolationMode::Discrete => {
@@ -502,6 +564,8 @@ impl KeyframeTrack {
 
         if n_keys == 0 {
             // 'KeyframeTrack: Track is empty.'
+            valid = false;
+        } else if self.gltf_cubic_spline && !self.values.len().is_multiple_of(n_keys * 3) {
             valid = false;
         }
 

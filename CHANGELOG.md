@@ -147,6 +147,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `GltfLoader`: `KHR_lights_punctual`, and the `extras` and names of nodes and
   lights in `user_data`. A bone that holds a mesh now keeps the mesh as a child
   instead of becoming it, as in three.js.
+- `GltfLoader` & `math`: port `GltfCubicSplineInterpolant` and `GltfCubicSplineQuaternionInterpolant` and preserve glTF `CUBICSPLINE` animation tangents across `KeyframeTrack`, `AnimationMixer` and `AnimationUtils`.
 
 ### Changed
 

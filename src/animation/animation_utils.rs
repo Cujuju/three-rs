@@ -212,12 +212,6 @@ pub fn subclip(
 /// frame, and flips its blend mode to additive.
 ///
 /// `reference_clip` of `None` is Three's `referenceClip = targetClip` default.
-///
-/// DEFERRED: the two `createInterpolant.isInterpolantFactoryMethodGLTFCubicSpline`
-/// branches. That flag is set by `GLTFLoader`'s cubic-spline interpolant, which
-/// is not ported; until it is, both offsets are necessarily `0`, exactly as they
-/// are for every non-glTF clip in Three. Nothing else of the function is
-/// missing — it never touches `PropertyBinding` or the object tree.
 #[allow(clippy::needless_range_loop)]
 pub fn make_clip_additive(
     target_clip: &mut AnimationClip,
@@ -261,12 +255,19 @@ pub fn make_clip_additive(
             continue;
         };
 
-        // `referenceOffset` / `targetOffset` — see DEFERRED above.
-        let reference_offset = 0usize;
         let reference_value_size = reference_track.get_value_size();
+        let reference_offset = if reference_track.is_gltf_cubic_spline() {
+            reference_value_size / 3
+        } else {
+            0
+        };
 
-        let target_offset = 0usize;
         let target_value_size = target_clip.tracks[target_index].get_value_size();
+        let target_offset = if target_clip.tracks[target_index].is_gltf_cubic_spline() {
+            target_value_size / 3
+        } else {
+            0
+        };
 
         let last_index = reference_track.times.len() - 1;
         let mut reference_value: Vec<f64>;
@@ -280,16 +281,17 @@ pub fn make_clip_additive(
         } else if reference_time >= reference_track.times[last_index] {
             // Reference frame is after the last keyframe, so just use the last keyframe
             let start_index = last_index * reference_value_size + reference_offset;
-            let end_index = start_index + reference_value_size - reference_offset;
+            let end_index = start_index + reference_value_size - reference_offset * 2;
             reference_value = reference_track.values[start_index..end_index].to_vec();
         } else {
-            // Interpolate to the reference value
+            // Interpolate to the reference value. The interpolant's result buffer
+            // already holds `sample_size` elements without cubic-spline tangents.
             let start_index = reference_offset;
             let end_index = reference_value_size - reference_offset;
             reference_value = match reference_track.create_interpolant(None) {
                 Some(mut interpolant) => {
                     interpolant.evaluate(reference_time);
-                    interpolant.result_buffer()[start_index..end_index].to_vec()
+                    interpolant.result_buffer().to_vec()
                 }
                 // Non-numeric tracks were filtered out above.
                 None => reference_track.values[start_index..end_index].to_vec(),
