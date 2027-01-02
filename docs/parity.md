@@ -22,12 +22,12 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | loaders | 20 | 3 | 3 | 11 | 3 | 18% |
 | renderers | 41 | 12 | 7 | 4 | 18 | 52% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
-| tsl | 702 | 589 | 55 | 33 | 25 | 87% |
+| tsl | 702 | 592 | 55 | 30 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **917** | **138** | **170** | **115** | **75%** |
 
 TSL by family:
 
@@ -42,7 +42,7 @@ TSL by family:
 | display/postprocessing | 81 | 70 | 6 | 5 | 0 |
 | compute/storage | 54 | 46 | 8 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
-| utils | 87 | 55 | 17 | 3 | 12 |
+| utils | 87 | 58 | 17 | 0 | 12 |
 
 Graded examples: 165 (the rows of the README's graded table). 46 more are ported but `#[ignore]`d because three.js fails its own reference on this machine; a row whose only check is one of those is Partial, except where its symbol is also gated by a test named in the row.
 
@@ -1694,9 +1694,7 @@ Partial: none.
 
 ### utils
 
-55 of 75 applicable present (17 Partial, 3 Absent, 12 N.A.).
-
-Missing (Absent): `uniformGroup`, `sharedUniformGroup`, `frameGroup`.
+58 of 75 applicable present (17 Partial, 0 Absent, 12 N.A.).
 
 Partial: `NodeShaderStage`, `cache`, `overrideNode`, `overrideNodes`, `replaceDefaultUV`, `sample`, `OnObjectUpdate`, `OnMaterialUpdate`, `OnFrameUpdate`, `OnAfterObjectUpdate`, `OnBeforeObjectUpdate`, `OnBeforeMaterialUpdate`, `OnBeforeFrameUpdate`, `OnBeforeRenderPipeline`, `OnAfterRenderPipeline`, `subBuild`, `builtinIndirectSpecularContext`.
 
@@ -1729,9 +1727,9 @@ Partial: `NodeShaderStage`, `cache`, `overrideNode`, `overrideNodes`, `replaceDe
 | `invocationLocalIndex` | Present | invocation_local_index (src/nodes/tsl.rs) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `drawIndex` | N.A. | — | — | WebGL-only: three's `WGSLNodeBuilder.getDrawIndex()` returns `null` |
 | `struct` | Present | struct_type, instanced_struct_array (src/nodes/tsl.rs:6557,6677) | webgpu_struct_drawindirect (graded) |  |
-| `uniformGroup` | Absent | — | — | UniformGroup is a closed enum mapped onto fixed bind groups; named user groups need renderer bind-group work |
-| `sharedUniformGroup` | Absent | — | — | as `uniformGroup`; only the internal `cameraIndex` shared group exists (UniformGroup::CameraIndex) |
-| `frameGroup` | Absent | — | — | as `uniformGroup`: no per-frame bind group; frame values live in the render group |
+| `uniformGroup` | Present | uniform_group (src/nodes/tsl.rs:639) | tests/nodes_tsl_batch.rs; tests/renderer_uniform_groups.rs | `NodeRef::set_group` puts a uniform in it |
+| `sharedUniformGroup` | Present | shared_uniform_group (src/nodes/tsl.rs:651) | tests/nodes_tsl_batch.rs | one buffer per draw, with the same contents, where three has one for all |
+| `frameGroup` | Present | frame_group (src/nodes/tsl.rs:661) | tests/nodes_tsl_batch.rs; tests/renderer_uniform_groups.rs | `time` and the other built-in frame values stay in the render group |
 | `renderGroup` | Present | UniformGroup::Render (src/nodes/node.rs) | tests/nodes_tsl_batch.rs, tests/nodes_fog.rs | an enum variant passed to `uniform()`, not a node |
 | `objectGroup` | Present | UniformGroup::Object (src/nodes/node.rs) | tests/nodes_tsl_batch.rs | an enum variant passed to `uniform()`, not a node |
 | `uniform` | Present | uniform_value (src/nodes/tsl.rs:491) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |

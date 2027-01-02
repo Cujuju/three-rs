@@ -916,6 +916,8 @@ struct FnScope {
 
 #[derive(Default)]
 struct GroupState {
+    /// How many groups were made before it: `sortBindingGroups()` is stable.
+    created: usize,
     bindings: Vec<BindingDesc>,
     uniform_slot: Option<usize>,
 }
@@ -1636,9 +1638,19 @@ impl NodeBuilder {
 
     // -- slots -----------------------------------------------------------
 
-    #[allow(dead_code)]
     fn group(&mut self, group: UniformGroup) -> &mut GroupState {
-        self.groups.entry(group).or_default()
+        let created = self.groups.len();
+        self.groups.entry(group).or_insert_with(|| GroupState {
+            created,
+            ..GroupState::default()
+        })
+    }
+
+    /// `this.uniformGroups[ groupName ]`: a group is found by its name, so two
+    /// made with one name are one block, the first one's.
+    fn canonical_group(&self, group: UniformGroup) -> UniformGroup {
+        let same_name = |known: &&UniformGroup| known.struct_name() == group.struct_name();
+        self.groups.keys().find(same_name).copied().unwrap_or(group)
     }
 
     fn uniform_snippet(&mut self, u: &Rc<UniformNode>, key: usize) -> String {
@@ -1646,9 +1658,10 @@ impl NodeBuilder {
         // `this.name || builder.context.nodeName`, and the context's name is
         // consumed whether or not this uniform was new.
         let context_name = take_context_node_name();
+        let group = self.canonical_group(u.group);
         if let Some(name) = self.uniform_names.get(&key).cloned() {
-            self.touch_uniform_group(u.group, stage);
-            return format!("{}.{}", u.group.struct_name(), name);
+            self.touch_uniform_group(group, stage);
+            return format!("{}.{}", group.struct_name(), name);
         }
 
         let name = match u.name.get().or(context_name) {
@@ -1662,11 +1675,11 @@ impl NodeBuilder {
         self.uniform_names.insert(key, name.clone());
 
         let update = u.source.update_type();
-        let g = self.groups.entry(u.group).or_default();
+        let g = self.group(group);
         if g.uniform_slot.is_none() {
             g.uniform_slot = Some(g.bindings.len());
             g.bindings.push(BindingDesc::Uniforms {
-                group: u.group,
+                group,
                 members: Vec::new(),
                 size: 0,
                 update,
@@ -1698,7 +1711,7 @@ impl NodeBuilder {
             visibility.add(stage);
         }
 
-        format!("{}.{}", u.group.struct_name(), name)
+        format!("{}.{}", group.struct_name(), name)
     }
 
     fn touch_uniform_group(&mut self, group: UniformGroup, stage: Stage) {
@@ -1956,7 +1969,7 @@ impl NodeBuilder {
     /// buffers `stage` reads, `\n` + the structs + `\n` when there are any.
     fn struct_declarations(&self, stage: Stage) -> String {
         let mut structs: Vec<String> = Vec::new();
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             let Some(g) = self.groups.get(&group) else {
                 continue;
             };
@@ -4440,7 +4453,7 @@ impl NodeBuilder {
         let wgsl = self.assemble_compute(flow.workgroup_size);
 
         let mut groups: Vec<Vec<BindingDesc>> = Vec::new();
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             if let Some(g) = self.groups.get(&group) {
                 if !g.bindings.is_empty() {
                     groups.push(g.bindings.clone());
@@ -4721,7 +4734,7 @@ impl NodeBuilder {
         let attributes = self.stages[Stage::Vertex.index()].attributes.clone();
 
         let mut groups: Vec<Vec<BindingDesc>> = Vec::new();
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             if let Some(g) = self.groups.get(&group) {
                 if !g.bindings.is_empty() {
                     groups.push(g.bindings.clone());
@@ -4833,11 +4846,31 @@ impl NodeBuilder {
         }
     }
 
-    /// The group index a uniform group ended up at: the groups take their
-    /// indices in [`UniformGroup::ORDER`], each only when it is used at all —
-    /// render, then `cameraIndex`, then object.
+    /// `sortBindingGroups()`: the groups by `order`. Of equal ones, the
+    /// built-in come first (render, `cameraIndex`), then the named ones as
+    /// they were made.
+    fn ordered_groups(&self) -> Vec<UniformGroup> {
+        let mut groups: Vec<_> = self
+            .groups
+            .iter()
+            .map(|(group, state)| {
+                let rank = match group {
+                    UniformGroup::Render | UniformGroup::Object => 0,
+                    UniformGroup::CameraIndex => 1,
+                    UniformGroup::Named(_) => 2 + state.created,
+                };
+                ((group.order(), rank), *group)
+            })
+            .collect();
+        groups.sort_by_key(|(key, _)| *key);
+        groups.into_iter().map(|(_, group)| group).collect()
+    }
+
+    /// The group index a uniform group ended up at: they are counted in
+    /// [`ordered_groups`](Self::ordered_groups), each only when it is used at
+    /// all.
     fn group_index(&self, group: UniformGroup) -> u32 {
-        UniformGroup::ORDER
+        self.ordered_groups()
             .iter()
             .take_while(|g| **g != group)
             .filter(|g| self.groups.get(g).is_some_and(|g| !g.bindings.is_empty()))
@@ -4894,7 +4927,7 @@ impl NodeBuilder {
         // `WGSLNodeBuilder.getUniforms()` collects `bufferSnippets` and
         // `structSnippets` separately and writes every buffer before any
         // uniform struct, whichever group each is in.
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             let Some(g) = self.groups.get(&group) else {
                 continue;
             };
@@ -4949,7 +4982,7 @@ impl NodeBuilder {
             }
         }
 
-        for group in UniformGroup::ORDER {
+        for group in self.ordered_groups() {
             let Some(g) = self.groups.get(&group) else {
                 continue;
             };

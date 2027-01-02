@@ -165,6 +165,10 @@ struct SlotBuffer {
     buffer: Serial<wgpu::Buffer>,
     usage: wgpu::BufferUsages,
     last_used: u64,
+    /// For a named uniform group, the program and the
+    /// [`UniformGroupNode::stamp`](crate::nodes::UniformGroupNode::stamp) its
+    /// contents were written for.
+    group_stamp: Option<(u64, (u64, u64))>,
 }
 
 /// `NodeMaterialObserver.renderObjects.get( renderObject )` for an
@@ -6256,7 +6260,9 @@ impl Renderer {
             delta_time: self.node_frame.delta_time,
             ..Default::default()
         };
+        let previous = self.node_frame.enter_call();
         let bind_groups = self.compute_bind_groups(program.cache_key, &program, &uniforms);
+        self.node_frame.render_id = previous;
         let indirect = match size {
             DispatchSize::Indirect(attribute) => Some(self.indirect_buffer(attribute).gpu),
             _ => None,
@@ -6306,18 +6312,29 @@ impl Renderer {
             let mut resources = Vec::with_capacity(descs.len());
             for desc in descs {
                 resources.push(match desc {
-                    BindingDesc::Uniforms { members, size, .. } => {
-                        let bytes = uniforms.bytes(members, *size);
-                        Resource::Buffer(self.slot_buffer(
-                            SlotKey {
-                                owner: SlotOwner::Compute(program_key),
-                                group: group_index as u32,
-                                binding: resources.len() as u32,
-                            },
-                            "three-rs compute uniforms",
-                            &bytes,
-                            wgpu::BufferUsages::UNIFORM,
-                        ))
+                    BindingDesc::Uniforms {
+                        group,
+                        members,
+                        size,
+                        ..
+                    } => {
+                        let slot = SlotKey {
+                            owner: SlotOwner::Compute(program_key),
+                            group: group_index as u32,
+                            binding: resources.len() as u32,
+                        };
+                        let bytes = || uniforms.bytes(members, *size);
+                        Resource::Buffer(match group {
+                            crate::nodes::UniformGroup::Named(group) => {
+                                self.named_group_buffer(slot, program_key, *group, bytes)
+                            }
+                            _ => self.slot_buffer(
+                                slot,
+                                "three-rs compute uniforms",
+                                &bytes(),
+                                wgpu::BufferUsages::UNIFORM,
+                            ),
+                        })
                     }
                     BindingDesc::Buffer {
                         id,
@@ -7176,6 +7193,15 @@ impl Renderer {
                         size,
                         ..
                     } => {
+                        if let crate::nodes::UniformGroup::Named(group) = group {
+                            resources.push(Resource::Buffer(self.named_group_buffer(
+                                slot,
+                                program_key,
+                                *group,
+                                || uniforms.bytes(members, *size),
+                            )));
+                            continue;
+                        }
                         if *group == crate::nodes::UniformGroup::Object && !self.refresh_object {
                             if let Some(buffer) = self.kept_slot_buffer(slot, *size as u64) {
                                 resources.push(Resource::Buffer(buffer));
@@ -9582,6 +9608,7 @@ impl Renderer {
             if entry.usage == usage && entry.buffer.gpu.size() >= bytes.len() as u64 {
                 entry.last_used = frames;
                 self.queue.write_buffer(&entry.buffer.gpu, 0, &bytes);
+                entry.group_stamp = None;
                 return entry.buffer.clone();
             }
         }
@@ -9593,8 +9620,40 @@ impl Renderer {
                 buffer: buffer.clone(),
                 usage,
                 last_used: frames,
+                group_stamp: None,
             },
         );
+        buffer
+    }
+
+    /// The buffer of a named uniform group: `Bindings._update()`, which writes
+    /// a block only when `nodes.updateGroup( binding )` says so.
+    fn named_group_buffer(
+        &mut self,
+        slot: SlotKey,
+        program_key: u64,
+        group: crate::nodes::UniformGroupNode,
+        contents: impl FnOnce() -> Vec<u8>,
+    ) -> Serial<wgpu::Buffer> {
+        let stamp = group
+            .stamp(self.node_frame.frame_id, self.node_frame.render_id)
+            .map(|stamp| (program_key, stamp));
+        let kept = self
+            .slot_buffers
+            .get_mut(&slot)
+            .filter(|entry| match stamp {
+                Some(_) => entry.group_stamp == stamp,
+                None => false,
+            });
+        if let Some(entry) = kept {
+            entry.last_used = self.node_frame.frame_id;
+            return entry.buffer.clone();
+        }
+        let usage = wgpu::BufferUsages::UNIFORM;
+        let buffer = self.slot_buffer(slot, "three-rs uniforms", &contents(), usage);
+        if let Some(entry) = self.slot_buffers.get_mut(&slot) {
+            entry.group_stamp = stamp;
+        }
         buffer
     }
 

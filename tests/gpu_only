@@ -78,6 +78,7 @@ three-rs/renderer_storage_buffer
 three-rs/renderer_textures
 three-rs/renderer_tsl_wood
 three-rs/renderer_typed_attributes
+three-rs/renderer_uniform_groups
 three-rs/renderer_vertex_colors
 three-rs/renderer_vfx_tornado
 three-rs/renderer_viewport

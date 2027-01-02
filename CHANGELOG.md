@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- TSL `uniform_group`, `shared_uniform_group` and `frame_group`: a uniform
+  block of its own, written once, once a frame or once a render. Put a uniform
+  in one with `set_group`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

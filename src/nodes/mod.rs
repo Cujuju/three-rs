@@ -29,6 +29,6 @@ pub use frame::{NodeFrameState, NodeUpdate, NodeUpdateType};
 pub use mrt::{mrt, MrtNode};
 pub use node::{
     BufferSource, ContextValue, CustomNode, DebugCallback, DebugInfo, LoopUpdate, Node, NodeFrame,
-    NodeRef, Object3DScope, StorageAccess, TextureSource, Type, UniformGroup, UniformSource,
-    UpdateType,
+    NodeRef, Object3DScope, StorageAccess, TextureSource, Type, UniformGroup, UniformGroupNode,
+    UniformSource, UpdateType,
 };
