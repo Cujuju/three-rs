@@ -26,6 +26,8 @@ mod render_target;
 mod renderer_state;
 mod screen_reads;
 mod ssaa_pass;
+#[cfg(not(target_arch = "wasm32"))]
+mod subgroups;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

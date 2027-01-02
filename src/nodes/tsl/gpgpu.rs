@@ -29,10 +29,8 @@ fn subgroup(method: &'static str, a: Option<NodeRef>, b: Option<NodeRef>) -> Nod
 /// `subgroupElect()` — `true` in exactly one active invocation of the
 /// subgroup, the lowest. A `bool`.
 ///
-/// **Native gap** (`docs/nodes.md` §84): the WGSL matches three's, but naga
-/// 30's WGSL front end reserves `subgroupElect` as a keyword and has no
-/// lowering for it, so a native kernel that calls it fails to parse. It
-/// builds; it runs only where the WGSL goes to the browser.
+/// naga 30 has no lowering for it, so a native device is given its definition
+/// instead (`docs/nodes.md` §84.4).
 pub fn subgroup_elect() -> NodeRef {
     subgroup("subgroupElect", None, None)
 }
@@ -113,12 +111,11 @@ subgroup_binary! {
     /// plain number (`3.0`) becomes the literal `3`; any other type is built
     /// as it is.
     ///
-    /// **Native gap** (`docs/nodes.md` §84): WGSL takes an `i32` or `u32` id,
-    /// but naga 30 accepts only `u32`, so a native kernel gives a `uint` id.
+    /// naga 30 takes only a `u32` id, so a native device is given the id
+    /// converted (`docs/nodes.md` §84.4).
     subgroup_broadcast(id) => "subgroupBroadcast";
     /// `subgroupShuffle( e, id )` — `e` from invocation `id`, which may vary
-    /// per invocation. `id` is built like [`subgroup_broadcast`]'s, with the
-    /// same native gap.
+    /// per invocation. `id` is built like [`subgroup_broadcast`]'s.
     subgroup_shuffle(id) => "subgroupShuffle";
     /// `subgroupShuffleXor( e, mask )` — `e` from invocation
     /// `subgroup_invocation_id ^ mask`; `mask` is built as a `uint`.
@@ -130,6 +127,6 @@ subgroup_binary! {
     /// `subgroup_invocation_id + delta`; `delta` is built as a `uint`.
     subgroup_shuffle_down(delta) => "subgroupShuffleDown";
     /// `quadBroadcast( e, id )` — `e` from quad invocation `id`, a constant
-    /// built like [`subgroup_broadcast`]'s, with the same native gap.
+    /// built like [`subgroup_broadcast`]'s.
     quad_broadcast(id) => "quadBroadcast";
 }

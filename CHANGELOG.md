@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- `subgroup_elect`, and `subgroup_broadcast`, `subgroup_shuffle` and
+  `quad_broadcast` with an `int` id, run on a native device. naga refused the
+  module before.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
