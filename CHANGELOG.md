@@ -6,6 +6,19 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`Texture::storage_array` (`StorageArrayTexture`)**: written by a kernel
+  with `tsl::texture_store_layer`, read back with `load_layer` and sampled with
+  `texture_array`. `Texture::set_array_size` and `Data3DTexture::set_size`
+  resize a storage texture, and `Texture::set_mipmaps_auto_update` is
+  `mipmapsAutoUpdate`.
+
+### Fixed
+
+- The mip chain of an array texture is generated for every layer, not only the
+  first.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

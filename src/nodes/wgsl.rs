@@ -275,8 +275,8 @@ pub enum TextureKind {
         format: wgpu::TextureFormat,
         /// Read, write or read-write access, per the node's own declaration.
         access: StorageAccess,
-        /// `true` for `texture_storage_3d`, `false` for `texture_storage_2d`.
-        dim3: bool,
+        /// `D2`, `D2Array` or `D3`: which `texture_storage_*` it declares.
+        dimension: wgpu::TextureViewDimension,
     },
 }
 
@@ -310,12 +310,16 @@ impl TextureKind {
             TextureKind::Storage {
                 format,
                 access,
-                dim3,
+                dimension,
             } => {
                 let access = access.in_stages(compute, fragment);
                 format!(
                     "texture_storage_{}<{}, {}>",
-                    if dim3 { "3d" } else { "2d" },
+                    match dimension {
+                        wgpu::TextureViewDimension::D3 => "3d",
+                        wgpu::TextureViewDimension::D2Array => "2d_array",
+                        _ => "2d",
+                    },
                     storage_format(format),
                     access.wgsl()
                 )

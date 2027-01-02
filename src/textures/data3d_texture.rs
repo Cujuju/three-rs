@@ -226,6 +226,23 @@ impl Data3DTexture {
         inner.format = format;
     }
 
+    /// `storage3DTexture.setSize( width, height, depth )`: a changed size drops
+    /// the GPU texture, contents included. Only `Storage3DTexture` has it.
+    pub fn set_size(&self, width: u32, height: u32, depth: u32) {
+        let mut inner = self.0.borrow_mut();
+        assert!(
+            inner.is_storage,
+            "three-rs: set_size() needs a Data3DTexture::storage()"
+        );
+        if (inner.width, inner.height, inner.depth) != (width, height, depth) {
+            inner.width = width;
+            inner.height = height;
+            inner.depth = depth;
+            inner.version += 1;
+            inner.gpu = None;
+        }
+    }
+
     /// `texture.isStorageTexture`.
     pub fn is_storage(&self) -> bool {
         self.0.borrow().is_storage

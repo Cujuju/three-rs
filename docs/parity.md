@@ -20,14 +20,14 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | materials | 36 | 12 | 17 | 5 | 2 | 35% |
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
 | loaders | 20 | 3 | 3 | 11 | 3 | 18% |
-| renderers | 41 | 12 | 7 | 4 | 18 | 52% |
+| renderers | 41 | 13 | 7 | 3 | 18 | 57% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **915** | **138** | **172** | **115** | **75%** |
 
 TSL by family:
 
@@ -458,7 +458,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## renderers
 
-41 rows: 12 Present, 7 Partial, 4 Absent, 18 N.A..
+41 rows: 13 Present, 7 Partial, 3 Absent, 18 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -490,7 +490,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `CubeRenderTarget` | Present | CubeRenderTarget (src/renderer/cube_render_target.rs:70) | webgpu_sky, webgpu_cubemap_dynamic (graded); tests/renderer_cube_camera.rs | layered cube target for CubeCamera plus from_equirectangular_texture |
 | `StorageTexture` | Present | Texture::storage (src/textures/texture.rs:248), tsl::storage_texture (src/nodes/tsl.rs:6302,4956,5186) | webgpu_compute_texture |  |
 | `Storage3DTexture` | Present | Data3DTexture::storage (src/textures/data3d_texture.rs:117) | webgpu_compute_texture_3d (graded); tests/compute_texture_3d_frames.rs, tests/nodes_texture_wgsl.rs |  |
-| `StorageArrayTexture` | Absent | — | — | not ported |
+| `StorageArrayTexture` | Present | Texture::storage_array (src/textures/texture.rs), tsl::texture_store_layer | tests/renderer_storage_textures.rs |  |
 | `StorageBufferAttribute` | Partial | StorageArray via tsl::storage_data (src/nodes/tsl.rs:6135,6254) | webgpu_compute_points | no attribute class; storage buffer is a node-side StorageArray |
 | `StorageInstancedBufferAttribute` | Partial | StorageArray via tsl::instanced_array / storage_data (src/nodes/tsl.rs:6135,6141,6254) | webgpu_instance_points, webgpu_particles | no attribute class; storage buffer is a node-side StorageArray |
 | `IndirectStorageBufferAttribute` | Present | IndirectStorageBufferAttribute (src/core/indirect_storage_buffer_attribute.rs:22) | tests/renderer_compute_indirect.rs; webgpu_struct_drawindirect |  |

@@ -1421,6 +1421,9 @@ pub enum SampleMode {
     /// `texture_storage_*`, which takes no level argument
     /// (`WGSLNodeBuilder.generateStorageTextureLoad()`).
     StorageLoad,
+    /// `storageTexture( t ).load( coord ).depth( layer )` — `textureLoad( t,
+    /// coord, i32( layer ) )` on a `texture_storage_2d_array`.
+    StorageLoadLayer(NodeRef),
 }
 
 /// A WGSL builtin input.
@@ -2198,6 +2201,8 @@ pub enum Node {
         texture: Rc<TextureSource>,
         /// The texel coordinate.
         coord: NodeRef,
+        /// The array layer, for a `texture_storage_2d_array` only.
+        layer: Option<NodeRef>,
         /// The value stored.
         value: NodeRef,
     },

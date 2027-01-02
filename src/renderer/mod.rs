@@ -7758,13 +7758,15 @@ impl Renderer {
                 (texture.id(), gpu, dimension)
             }
             TextureSource::Storage(texture, _) => {
-                assert!(matches!(kind, TextureKind::Storage { dim3: false, .. }));
+                let TextureKind::Storage { dimension, .. } = kind else {
+                    unreachable!("three-rs: a storage binding has a storage TextureKind");
+                };
                 let gpu = self.ensure_texture_2d(texture);
                 // `if ( binding.store === true ) textureData.needsMipmap = true`.
                 if let Some(entry) = self.textures_2d.get_mut(&texture.id()) {
                     entry.needs_mipmap = true;
                 }
-                (texture.id(), gpu, None)
+                (texture.id(), gpu, Some(dimension))
             }
             TextureSource::Texture3D(data) | TextureSource::Storage3D(data, ..) => {
                 let gpu = self.ensure_data3d_texture(data);
@@ -7922,7 +7924,7 @@ impl Renderer {
     /// `generateMipmaps = true`, so the mips the kernel's `textureStore` left
     /// stale are rebuilt from mip 0 before the first draw that samples them.
     fn update_storage_mipmaps(&mut self, texture: &Texture) {
-        if !texture.is_storage() {
+        if !texture.is_storage() || !texture.borrow().mipmaps_auto_update {
             return;
         }
         let mips = texture.mip_level_count();
@@ -7934,7 +7936,8 @@ impl Renderer {
         }
         entry.needs_mipmap = false;
         let gpu = entry.gpu.clone();
-        self.generate_mipmaps(&gpu, texture.format(), mips, 1);
+        let layers = gpu.depth_or_array_layers();
+        self.generate_mipmaps(&gpu, texture.format(), mips, layers);
     }
 
     /// `WebGPUTextureUtils.createTexture()` + `updateTexture()` for a
@@ -8178,6 +8181,8 @@ impl Renderer {
         let version = texture.version();
         let format = texture.format();
         let mip_level_count = texture.mip_level_count();
+        let layers = texture.borrow().depth.max(1);
+        let auto_mipmaps = texture.borrow().mipmaps_auto_update && !texture.has_mipmaps();
 
         // `Textures.updateTexture()`'s `needsUpdate` branch: the texture is
         // already on the GPU and only its pixels changed (`set_data`, or
@@ -8190,18 +8195,17 @@ impl Renderer {
         // An image of another size (`VideoFrameTexture.setFrame()`, whose first
         // frame replaces an empty image) does not fit that allocation, so it
         // gets its own below; the view and bind groups follow it.
-        if let Some(cached) = self
-            .textures_2d
-            .get(&id)
-            .filter(|cached| (cached.gpu.width(), cached.gpu.height()) == texture.size())
-        {
+        if let Some(cached) = self.textures_2d.get(&id).filter(|cached| {
+            let size = (cached.gpu.width(), cached.gpu.height());
+            size == texture.size() && cached.gpu.depth_or_array_layers() == layers
+        }) {
             if cached.version == version {
                 return cached.gpu.clone();
             }
             let gpu = cached.gpu.clone();
             self.upload_texture_2d(&gpu, texture);
-            if mip_level_count > 1 && !texture.has_mipmaps() {
-                self.generate_mipmaps(&gpu, format, mip_level_count, 1);
+            if mip_level_count > 1 && auto_mipmaps {
+                self.generate_mipmaps(&gpu, format, mip_level_count, layers);
             }
             self.textures_2d.insert(
                 id,
@@ -8275,7 +8279,7 @@ impl Renderer {
             size: wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: texture.borrow().depth.max(1),
+                depth_or_array_layers: layers,
             },
             mip_level_count,
             sample_count: 1,
@@ -8290,8 +8294,8 @@ impl Renderer {
 
             // `Textures.updateTexture()` generates only when `texture.mipmaps` is
             // empty: page-supplied levels are uploaded as they are.
-            if mip_level_count > 1 && !has_mipmaps {
-                self.generate_mipmaps(&gpu, format, mip_level_count, 1);
+            if mip_level_count > 1 && auto_mipmaps {
+                self.generate_mipmaps(&gpu, format, mip_level_count, layers);
             }
         }
 
@@ -8475,8 +8479,7 @@ impl Renderer {
     /// the GPU texture's texel rows, which is after any `flipY` the uploads
     /// applied, exactly as in three. The copy is submitted on its own command
     /// encoder, and a destination that carries a mip chain has it regenerated
-    /// (`generateMipmaps && mipmapsAutoUpdate`; the port has no
-    /// `mipmapsAutoUpdate`, so it is always on).
+    /// (`generateMipmaps && mipmapsAutoUpdate`).
     ///
     /// Only 2-D textures the renderer uploads are supported: a render
     /// target's colour texture has no image to size the default region from.
@@ -8539,8 +8542,13 @@ impl Renderer {
         self.queue.submit([encoder.finish()]);
 
         let mips = destination.mip_level_count();
-        if mips > 1 && dst_texture.borrow().generate_mipmaps {
-            self.generate_mipmaps(&destination, destination.format(), mips, 1);
+        let regenerate = {
+            let inner = dst_texture.borrow();
+            inner.generate_mipmaps && inner.mipmaps_auto_update
+        };
+        if mips > 1 && regenerate {
+            let layers = destination.depth_or_array_layers();
+            self.generate_mipmaps(&destination, destination.format(), mips, layers);
         }
     }
 
@@ -10048,7 +10056,10 @@ impl Renderer {
                 .then_some(&inner.texture)
                 .into_iter()
                 .chain(inner.extra_textures.iter().map(|(_, texture)| texture))
-                .filter(|texture| texture.borrow().generate_mipmaps)
+                .filter(|texture| {
+                    let inner = texture.borrow();
+                    inner.generate_mipmaps && inner.mipmaps_auto_update
+                })
                 .map(|texture| texture.with_gpu(|gpu| gpu.clone()))
                 .collect(),
         }

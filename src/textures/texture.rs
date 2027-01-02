@@ -89,6 +89,9 @@ pub struct TextureInner {
     pub flip_y: bool,
     /// `texture.generateMipmaps`.
     pub generate_mipmaps: bool,
+    /// `texture.mipmapsAutoUpdate` — whether the renderer refills the mip chain
+    /// when level 0 changes. `false` leaves the allocated levels alone.
+    pub mipmaps_auto_update: bool,
     /// `Texture.mipmaps` — levels supplied by the page or the file, level 0
     /// first. When there are any they are the whole mip chain:
     /// `Textures.getMipLevels()` takes its count from them and nothing is
@@ -184,6 +187,7 @@ impl Texture {
                 color_space: ColorSpace::NoColorSpace,
                 flip_y: true,
                 generate_mipmaps: true,
+                mipmaps_auto_update: true,
                 mipmaps: Vec::new(),
                 wrap_s: Wrapping::ClampToEdge,
                 wrap_t: Wrapping::ClampToEdge,
@@ -253,6 +257,34 @@ impl Texture {
             inner.is_storage = true;
         }
         texture
+    }
+
+    /// `new StorageArrayTexture( width, height, depth )`: a [`Texture::storage`]
+    /// of `depth` layers, with `mipmapsAutoUpdate = false`. A kernel writes it
+    /// with [`texture_store_layer`](crate::nodes::tsl::texture_store_layer) and
+    /// a material samples it with [`texture_array`](crate::nodes::tsl::texture_array).
+    pub fn storage_array(width: u32, height: u32, depth: u32) -> Self {
+        let texture = Self::storage(width, height);
+        texture.set_mipmaps_auto_update(false);
+        texture.set_array_size(width, height, depth);
+        texture
+    }
+
+    /// `storageArrayTexture.setSize( width, height, depth )`: a changed size
+    /// replaces the GPU texture, contents included, at its next use.
+    pub fn set_array_size(&self, width: u32, height: u32, depth: u32) {
+        assert!(depth > 0, "three-rs: an array texture has layers");
+        let mut inner = self.0.borrow_mut();
+        assert!(
+            inner.is_storage,
+            "three-rs: set_array_size() needs a Texture::storage_array()"
+        );
+        if (inner.width, inner.height, inner.depth) != (width, height, depth) {
+            inner.width = width;
+            inner.height = height;
+            inner.depth = depth;
+            inner.version += 1;
+        }
     }
 
     /// `texture.isStorageTexture`.
@@ -565,6 +597,7 @@ impl Texture {
                 color_space: inner.color_space,
                 flip_y: inner.flip_y,
                 generate_mipmaps: inner.generate_mipmaps,
+                mipmaps_auto_update: inner.mipmaps_auto_update,
                 // `Texture.copy()`: `this.mipmaps = source.mipmaps.slice( 0 )`.
                 mipmaps: inner.mipmaps.clone(),
                 wrap_s: inner.wrap_s,
@@ -641,6 +674,11 @@ impl Texture {
     /// `texture.generateMipmaps = value`.
     pub fn set_generate_mipmaps(&self, generate_mipmaps: bool) {
         self.0.borrow_mut().generate_mipmaps = generate_mipmaps;
+    }
+
+    /// `texture.mipmapsAutoUpdate = value`.
+    pub fn set_mipmaps_auto_update(&self, mipmaps_auto_update: bool) {
+        self.0.borrow_mut().mipmaps_auto_update = mipmaps_auto_update;
     }
 
     /// `texture.mipmaps[ i ] = image` for every level at once. The levels
@@ -997,6 +1035,7 @@ impl std::fmt::Debug for TextureInner {
             .field("color_space", &self.color_space)
             .field("flip_y", &self.flip_y)
             .field("generate_mipmaps", &self.generate_mipmaps)
+            .field("mipmaps_auto_update", &self.mipmaps_auto_update)
             .field("mipmaps", &self.mipmaps.len())
             .field("wrap_s", &self.wrap_s)
             .field("wrap_t", &self.wrap_t)
