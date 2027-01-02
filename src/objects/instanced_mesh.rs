@@ -195,6 +195,14 @@ impl Clone for MorphRows {
     }
 }
 
+/// Gives row `i` of `rows` the values of row `order[ i ]`.
+fn reorder(rows: &mut [f32], width: usize, order: &[usize]) {
+    let source = rows.to_vec();
+    for (row, &from) in rows.chunks_exact_mut(width).zip(order) {
+        row.copy_from_slice(&source[from * width..][..width]);
+    }
+}
+
 /// `InstancedMesh extends Mesh`: one geometry and material, drawn `count`
 /// times with a per-instance transform (and optionally colour).
 #[derive(Clone)]
@@ -441,6 +449,20 @@ impl InstancedMesh {
             .chunks_exact(rows.width)
             .nth(index)
             .map(|row| &row[1..])
+    }
+
+    /// Gives instance `i` the matrix, colour and morph influences of instance
+    /// `order[ i ]`.
+    pub(crate) fn reorder_instances(&mut self, order: &[usize]) {
+        for attribute in std::iter::once(&mut self.instance_matrix).chain(&mut self.instance_color)
+        {
+            let item_size = attribute.item_size;
+            reorder(attribute.array_mut(), item_size, order);
+        }
+        if let Some(rows) = &mut self.morph {
+            reorder(&mut rows.values, rows.width, order);
+            rows.dirty.set(true);
+        }
     }
 
     /// `InstancedMesh.morphTexture`, holding everything

@@ -7,7 +7,7 @@ use crate::addons::utils::merge_groups;
 use crate::core::{BufferAttribute, BufferGeometry, ObjectRef, TypedArray};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::Vector3;
-use crate::objects::{Group, InstancedMesh, Mesh};
+use crate::objects::{Group, Mesh};
 use crate::Error;
 
 /// Components `BufferAttribute` has accessors for: `x`, `y`, `z` and `w`.
@@ -106,11 +106,10 @@ pub fn create_meshes_from_instanced_mesh(instanced_mesh: &ObjectRef) -> Result<O
 ///
 /// A mesh with a single material is returned as it is, with a warning.
 ///
-/// # Differences and quirks
+/// # Differences
 ///
 /// three.js merges the groups of `mesh`'s own geometry in place; the port
-/// works on a copy, because the geometry is shared. As in three.js, the new
-/// attributes are not `normalized`, so normalized integer colours are lost.
+/// works on a copy, because the geometry is shared.
 ///
 /// # Panics
 ///
@@ -162,7 +161,7 @@ pub fn create_meshes_from_multi_material_mesh(mesh: &ObjectRef) -> ObjectRef {
 fn gather(attribute: &BufferAttribute, vertices: &[usize]) -> BufferAttribute {
     let item_size = attribute.item_size;
     let array = TypedArray::zeros(attribute.kind(), vertices.len() * item_size);
-    let mut gathered = BufferAttribute::from_typed(array, item_size, false);
+    let mut gathered = BufferAttribute::from_typed(array, item_size, attribute.normalized);
     for (n, &vertex) in vertices.iter().enumerate() {
         for component in 0..item_size.min(MAX_ACCESSOR_COMPONENTS) {
             gathered.set_component(n, component, attribute.get_component(vertex, component));
@@ -187,11 +186,6 @@ pub fn create_multi_material_object(
 /// `reduceVertices( object, func, initialValue )` — folds `func` over the
 /// world-space position of every vertex of every visible object under
 /// `object`, itself included, with morph targets and skinning applied.
-///
-/// As in three.js, a skinned mesh's vertices come as
-/// [`SkinnedMesh::get_vertex_position`](crate::objects::SkinnedMesh::get_vertex_position)
-/// gives them, without its `matrix_world`. In the default attached bind mode
-/// that is the mesh's local space once the scene has been rendered.
 pub fn reduce_vertices<T>(
     object: &ObjectRef,
     mut func: impl FnMut(T, &Vector3) -> T,
@@ -216,16 +210,13 @@ pub fn reduce_vertices<T>(
     value
 }
 
-/// Vertex `index` of `object`, in world space unless it is skinned.
+/// Vertex `index` of `object`, in world space.
 fn world_vertex(object: &ObjectRef, index: usize) -> Vector3 {
     let object = object.borrow();
-    if let Some(skinned) = object.skinned_mesh() {
-        // As in three.js, without `matrixWorld`.
-        return skinned.get_vertex_position(index);
-    }
-    let mut vertex = match object.mesh() {
-        Some(mesh) => mesh.get_vertex_position(index),
-        None => object
+    let mut vertex = match (object.skinned_mesh(), object.mesh()) {
+        (Some(skinned), _) => skinned.get_vertex_position(index),
+        (None, Some(mesh)) => mesh.get_vertex_position(index),
+        (None, None) => object
             .geometry()
             .and_then(|geometry| geometry.position())
             .expect("three-rs: the caller found this object's position attribute")
@@ -236,12 +227,12 @@ fn world_vertex(object: &ObjectRef, index: usize) -> Vector3 {
 }
 
 /// `sortInstancedMesh( mesh, compareFn )` — reorders the instances: their
-/// matrices, colours and every instanced attribute of the geometry.
+/// matrices, colours, morph influences and every instanced attribute of the
+/// geometry, interleaved ones included.
 ///
 /// `compare` takes two instance indices and is called with `mesh` released,
 /// so it may read the instances. It must be a total order. Everything
-/// reordered is marked for upload, which three.js leaves to the caller. As in
-/// three.js, interleaved instanced attributes are not reordered.
+/// reordered is marked for upload.
 ///
 /// # Errors
 ///
@@ -267,37 +258,25 @@ pub fn sort_instanced_mesh(
 
     // Apply it.
     let mut object = mesh.borrow_mut();
-    let InstancedMesh {
-        mesh,
-        instance_matrix,
-        instance_color,
-        ..
-    } = object
+    let instanced = object
         .payload
         .instanced_mesh_mut()
         .ok_or_else(not_an_instanced_mesh)?;
-    for attribute in std::iter::once(instance_matrix).chain(instance_color) {
-        let item_size = attribute.item_size;
-        let source = attribute.array().to_vec();
-        let array = attribute.array_mut();
-        for (i, &from) in tokens.iter().enumerate() {
-            array[i * item_size..][..item_size]
-                .copy_from_slice(&source[from * item_size..][..item_size]);
-        }
-    }
-    for (_, attribute) in mesh.geometry.attributes() {
-        if !attribute.is_instanced() || attribute.is_interleaved() {
+    instanced.reorder_instances(&tokens);
+
+    for (_, attribute) in instanced.mesh.geometry.attributes() {
+        if !attribute.is_instanced() {
             continue;
         }
-        let item_size = attribute.item_size;
-        let source = attribute.data().clone();
-        {
-            let mut data = attribute.data_mut();
-            for (i, &from) in tokens.iter().enumerate() {
-                for component in 0..item_size.min(MAX_ACCESSOR_COMPONENTS) {
-                    let value = source.get(from * item_size + component);
-                    data.set(i * item_size + component, value);
-                }
+        let components = attribute.item_size.min(MAX_ACCESSOR_COMPONENTS);
+        // Read first: several views may share one interleaved buffer.
+        let sorted: Vec<f64> = tokens
+            .iter()
+            .flat_map(|&from| (0..components).map(move |c| attribute.get_component(from, c)))
+            .collect();
+        for (i, values) in sorted.chunks_exact(components).enumerate() {
+            for (component, &value) in values.iter().enumerate() {
+                attribute.store(i, component, value);
             }
         }
         attribute.set_needs_update();
