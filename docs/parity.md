@@ -9,7 +9,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | math | 29 | 27 | 2 | 0 | 0 | 93% |
 | core | 29 | 22 | 2 | 2 | 3 | 85% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
-| extras | 21 | 17 | 0 | 2 | 2 | 89% |
+| extras | 21 | 18 | 0 | 1 | 2 | 95% |
 | animation | 14 | 13 | 1 | 0 | 0 | 93% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **915** | **138** | **172** | **115** | **75%** |
 
 TSL by family:
 
@@ -220,7 +220,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## extras
 
-21 rows: 17 Present, 0 Partial, 2 Absent, 2 N.A..
+21 rows: 18 Present, 0 Partial, 1 Absent, 2 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -243,7 +243,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DataUtils` | Present | to_half_float/from_half_float (src/extras/data_utils.rs:71) | tests/hdr_loader.rs (bit-exact vs three) |  |
 | `ImageUtils` | N.A. | — | — | DOM canvas |
 | `ShapeUtils` | Present | area/is_clock_wise/triangulate_shape (src/extras/shape_utils.rs:8) | tests/extras_core.rs, tests/geometries_shape_oracle.rs |  |
-| `TextureUtils` | Absent | — | — | contain/cover/fill/getByteLength not ported |
+| `TextureUtils` | Present | extras::texture_utils (src/extras/texture_utils.rs) | tests/extras_texture_utils.rs | formats and types are those `EngineFormat` and `EngineType` name |
 | `PMREMGenerator` | N.A. | — | — | WebGL-only; WebGPU PmremGenerator (src/renderer/pmrem.rs:148) is Present: tests/pmrem.rs, webgpu_pmrem_* graded |
 
 ## animation
