@@ -1206,6 +1206,38 @@ pub enum TextureSource {
     /// `computeSkinning()`'s `texture( skeleton.boneTexture )`: a kernel draws
     /// no object, so this names its skeleton.
     SkeletonBones(SkeletonRef),
+    /// `uniformTexture( Texture )` — a binding of its own, whose texture can
+    /// be swapped without a new program: the renderer resolves it at each draw.
+    Uniform2D(Rc<TextureSlot<Texture>>),
+    /// `uniformCubeTexture( CubeTexture )` — the same for a cube texture.
+    UniformCube(Rc<TextureSlot<CubeTexture>>),
+}
+
+/// The binding of a `TextureNode` whose `mergeable` is false: one per node,
+/// however many of them hold the same texture.
+#[derive(Debug)]
+pub struct TextureSlot<T> {
+    id: crate::textures::TextureId,
+    value: RefCell<T>,
+}
+
+impl<T: Clone> TextureSlot<T> {
+    pub(crate) fn new(value: T) -> Self {
+        Self {
+            id: crate::textures::TextureId::next(),
+            value: RefCell::new(value),
+        }
+    }
+
+    /// `textureNode.value`.
+    pub(crate) fn get(&self) -> T {
+        self.value.borrow().clone()
+    }
+
+    /// `textureNode.value = value`.
+    pub(crate) fn set(&self, value: T) {
+        *self.value.borrow_mut() = value;
+    }
 }
 
 impl TextureSource {
@@ -1228,6 +1260,18 @@ impl TextureSource {
             TextureSource::SkeletonBones(skeleton) => {
                 skeleton.0.borrow_mut().ensure_bone_texture().id()
             }
+            TextureSource::Uniform2D(slot) => slot.id.get(),
+            TextureSource::UniformCube(slot) => slot.id.get(),
+        }
+    }
+
+    /// The texture a [`TextureSlot`] holds now, as the source an ordinary
+    /// binding of it has. `None` for every other source.
+    pub(crate) fn slot_value(&self) -> Option<TextureSource> {
+        match self {
+            TextureSource::Uniform2D(slot) => Some(TextureSource::Texture2D(slot.get())),
+            TextureSource::UniformCube(slot) => Some(TextureSource::Cube(slot.get())),
+            _ => None,
         }
     }
 
@@ -1345,6 +1389,8 @@ impl TextureSource {
             TextureSource::CubeDepth(cube) | TextureSource::CubeDepthRead(cube) => cube.owner(),
             TextureSource::Texture3D(data) | TextureSource::Storage3D(data, ..) => data.owner(),
             TextureSource::Storage(texture, _) => texture.owner(),
+            TextureSource::Uniform2D(slot) => slot.get().owner(),
+            TextureSource::UniformCube(slot) => slot.get().owner(),
             TextureSource::Bones
             | TextureSource::PreviousBones
             | TextureSource::SkeletonBones(_) => {
@@ -2773,8 +2819,6 @@ impl std::hash::Hash for BufferSource {
 pub enum TextureReference {
     /// `materialReference( property, 'texture' )`, one node per property.
     Material(&'static str),
-    /// A `uniformTexture( value )` of the application's own.
-    Uniform(u32),
 }
 
 impl std::hash::Hash for TextureSource {
@@ -2811,6 +2855,8 @@ impl std::hash::Hash for TextureSource {
             }
             TextureSource::Bones | TextureSource::PreviousBones => {}
             TextureSource::SkeletonBones(skeleton) => skeleton.address().hash(state),
+            // The slot's, not its texture's: a swap is not a new program.
+            TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => self.id().hash(state),
         }
     }
 }

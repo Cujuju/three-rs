@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>uniform textures and samplers</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<script type="importmap">
+			{ "imports": { "three/webgpu": "../build/three.webgpu.js", "three/tsl": "../build/three.tsl.js" } }
+		</script>
+		<script type="module">
+
+			// One material per probe, named after it, whose fragmentNode binds a
+			// texture or its sampler. tests/nodes_uniform_textures_wgsl.rs reads them.
+
+			import * as THREE from 'three/webgpu';
+			import { uv, vec3, wgslFn, texture, uniformTexture, cubeTexture, uniformCubeTexture, cubeTextureBase, sampler, samplerComparison } from 'three/tsl';
+
+			const map = new THREE.DataTexture( new Uint8Array( 4 * 16 * 16 ), 16, 16 );
+			map.minFilter = THREE.LinearMipmapLinearFilter;
+			map.magFilter = THREE.LinearFilter;
+			map.generateMipmaps = true;
+			map.needsUpdate = true;
+
+			const face = () => {
+
+				const canvas = document.createElement( 'canvas' );
+				canvas.width = canvas.height = 4;
+				canvas.getContext( '2d' ).fillRect( 0, 0, 4, 4 );
+				return canvas;
+
+			};
+
+			const cube = ( mapping ) => {
+
+				const cube = new THREE.CubeTexture( [ face(), face(), face(), face(), face(), face() ], mapping );
+				cube.needsUpdate = true;
+				return cube;
+
+			};
+
+			const cubeMap = cube();
+			const refracting = cube( THREE.CubeRefractionMapping );
+
+			const compareMap = new THREE.DepthTexture( 16, 16 );
+			compareMap.compareFunction = THREE.LessEqualCompare;
+			const compareNode = texture( compareMap );
+
+			const a = uniformTexture( map ), b = uniformTexture( map );
+			const c = uniformCubeTexture( cubeMap ), d = uniformCubeTexture( cubeMap );
+
+			const sampleFn = wgslFn( `
+				fn sampleWith( tex : texture_2d<f32>, tex_sampler : sampler, coord : vec2<f32> ) -> vec4<f32> {
+					return textureSample( tex, tex_sampler, coord );
+				}
+			` );
+			const compareFn = wgslFn( `
+				fn compareWith( tex : texture_depth_2d, tex_sampler : sampler_comparison, coord : vec2<f32>, z : f32 ) -> vec4<f32> {
+					return vec4<f32>( textureSampleCompare( tex, tex_sampler, coord, z ) );
+				}
+			` );
+
+			const probes = {
+				texture_merged: texture( map ).add( texture( map, uv().mul( 2 ) ) ),
+				uniform_texture: a.add( b.sample( uv().mul( 2 ) ) ).add( a.sample( uv().mul( 3 ) ) ).add( texture( map ) ),
+				cube_texture_base: cubeTextureBase( cubeMap ),
+				cube_texture_base_refraction: cubeTextureBase( refracting ),
+				uniform_cube_texture: c.add( d ).add( cubeTexture( cubeMap, vec3( uv(), 1 ) ) ),
+				sampler: sampleFn( { tex: texture( map ), tex_sampler: sampler( map ), coord: uv() } ),
+				sampler_comparison: compareFn( { tex: compareNode, tex_sampler: samplerComparison( compareNode ), coord: uv(), z: uv().x } )
+			};
+
+			const scene = new THREE.Scene();
+			for ( const [ name, node ] of Object.entries( probes ) ) {
+
+				const material = new THREE.MeshBasicNodeMaterial();
+				material.name = name;
+				material.fragmentNode = node;
+				const mesh = new THREE.Mesh( new THREE.PlaneGeometry(), material );
+				mesh.frustumCulled = false;
+				scene.add( mesh );
+
+			}
+
+			const camera = new THREE.PerspectiveCamera();
+			camera.position.z = 5;
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+			await renderer.init();
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+		</script>
+	</body>
+</html>

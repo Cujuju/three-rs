@@ -6,6 +6,19 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `nodes`: `UniformTexture` and `UniformCubeTexture`, whose `set_value()` swaps
+  the texture without a new program, `uniform_cube_texture`,
+  `cube_texture_base`, `sampler` and `sampler_comparison`. A `wgslFn` can
+  declare a `sampler_comparison` parameter.
+- `textures`: `CubeTexture::set_mapping()`, which `cube_texture_base` reads.
+
+### Changed
+
+- `nodes`: `TextureReference::Uniform` is gone. A `uniform_texture` is a
+  `TextureSource::Uniform2D`, which the renderer resolves at each draw.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
