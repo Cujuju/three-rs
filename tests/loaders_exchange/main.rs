@@ -15,6 +15,7 @@ mod mdd;
 mod pcd;
 mod pdb;
 mod splat;
+mod spz;
 mod tds;
 mod vox;
 

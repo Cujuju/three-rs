@@ -100,6 +100,28 @@ pub fn unzip_sync(data: &[u8]) -> Result<HashMap<String, Vec<u8>>, Error> {
     Ok(files)
 }
 
+/// `gunzipSync( data )`. As upstream the output has the length the trailer
+/// states; unlike upstream, any other length or a wrong checksum is an error.
+pub fn gunzip_sync(data: &[u8]) -> Result<Vec<u8>, Error> {
+    let invalid = |reason: String| Error::parse("fflate", reason);
+    let stated = data
+        .last_chunk()
+        .map(|length| u64::from(u32::from_le_bytes(*length)))
+        .ok_or_else(|| invalid("invalid gzip data".into()))?;
+    let mut bytes = Vec::new();
+    // One byte more, which also has the decoder check its trailer.
+    flate2::read::GzDecoder::new(data)
+        .take(stated + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| invalid(error.to_string()))?;
+    if bytes.len() as u64 != stated {
+        return Err(invalid(
+            "the gzip data does not have its stated length".into(),
+        ));
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,6 +187,25 @@ mod tests {
 
         let short = archive(&[("b", 8, deflated, plain.len() as u32 + 1)]);
         assert!(unzip_sync(&short).is_err());
+    }
+
+    #[test]
+    fn gunzip_reads_exactly_the_stated_length() {
+        let plain = [7; 3000];
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&plain).unwrap();
+        let gzip = encoder.finish().unwrap();
+        assert_eq!(gunzip_sync(&gzip).unwrap(), plain);
+
+        let length_at = gzip.len() - 4;
+        for stated in [2999u32, 3001] {
+            let mut wrong = gzip.clone();
+            wrong[length_at..].copy_from_slice(&stated.to_le_bytes());
+            assert!(gunzip_sync(&wrong).is_err(), "{stated}");
+        }
+        for end in 0..gzip.len() {
+            assert!(gunzip_sync(&gzip[..end]).is_err(), "cut at {end}");
+        }
     }
 
     #[test]
