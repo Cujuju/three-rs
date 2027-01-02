@@ -79,6 +79,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `PvrLoader`, which reads PowerVR textures. WebGPU has no PVRTC format, so
   they parse but do not load.
 - `TiffLoader`, for TIFF images, and `fflate::unzlib_sync`.
+- `TiffLoader` reads JPEG strips and tiles.
 
 ### Changed
 

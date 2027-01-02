@@ -21,6 +21,11 @@ fn tiff_matches_three() {
     check("tiff", |bytes, _, _| parse(bytes));
 }
 
+#[test]
+fn tiff_jpeg_matches_three() {
+    check("tiff_jpeg", |bytes, _, _| parse(bytes));
+}
+
 fn file(name: &str) -> Vec<u8> {
     let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/exchange/files/tiff");
     std::fs::read(format!("{files}/{name}.tif")).unwrap()

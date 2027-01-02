@@ -139,6 +139,10 @@ impl<'a> Ifd<'a> {
         self.get(tag, 0)
     }
 
+    pub fn bytes(&self, tag: Tag) -> Option<&'a [u8]> {
+        self.tags.get(&tag).map(|values| values.bytes)
+    }
+
     /// Strip or tile `index` of `file`, up to the file's end.
     pub fn chunk<'f>(
         &self,
