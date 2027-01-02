@@ -256,6 +256,44 @@ fn clear_depth_lets_a_further_quad_through() {
     );
 }
 
+/// A new depth buffer is cleared for its first draw whatever `auto_clear` and
+/// `auto_clear_depth` say, and keeps its depth from then on.
+#[test]
+fn a_new_depth_buffer_starts_cleared() {
+    let scene = |color, z| {
+        let scene = Scene::new();
+        scene.add(&quad(color, z));
+        scene
+    };
+    let (near, far) = (scene(0xffffff, 0.0), scene(0xff0000, -5.0));
+    let target = RenderTarget::new(W, H);
+    for to_target in [false, true] {
+        let mut renderer = renderer();
+        renderer.set_render_target(to_target.then(|| target.clone()));
+        for (height, auto_clear) in [(H, false), (H * 2, true)] {
+            renderer.set_size(W.into(), height.into());
+            target.set_size(W, height);
+            renderer.auto_clear = auto_clear;
+            renderer.auto_clear_depth = false;
+            for (scene, what) in [(&near, "the first draw"), (&far, "a draw behind it")] {
+                renderer.render(scene, &mut camera());
+                let (_, _, pixels) = if to_target {
+                    renderer.read_target_pixels(&target).unwrap()
+                } else {
+                    renderer.read_canvas_pixels().unwrap()
+                };
+                let expected = match (what, auto_clear) {
+                    // The colour is cleared, but the near quad's depth is not.
+                    ("a draw behind it", true) => [0; 3],
+                    _ => [255; 3],
+                };
+                let what = format!("{what}, to target {to_target}, {height} high");
+                assert_rgb(&pixels, W / 2, H / 2, expected, &what);
+            }
+        }
+    }
+}
+
 /// `auto_clear = false` composites instead of clearing; with it on the second
 /// render starts from the clear colour again. The pair pins the flag itself:
 /// a renderer that ignored it would give the same answer twice.

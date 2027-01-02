@@ -811,6 +811,8 @@ impl RenderTarget {
             inner.msaa = None;
             inner.msaa_extra.clear();
             inner.depth = None;
+            // `setSize()` disposes of the target, and its data with it.
+            inner.depth_initialized = false;
             if !shared_depth {
                 if let Some(depth_texture) = &inner.depth_texture {
                     depth_texture.inner().borrow_mut().gpu = None;

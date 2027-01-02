@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- **The first frame with `auto_clear` off** draws into a cleared depth buffer,
+  on the canvas and after a canvas or render target is resized. Nothing passed
+  the depth test before.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
