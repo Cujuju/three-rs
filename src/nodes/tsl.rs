@@ -31,6 +31,7 @@ use crate::textures::{
 
 pub use super::node::{Interpolation, TextureSource};
 
+mod arrays;
 mod depth_aware_blur;
 mod gpgpu;
 mod hierarchical_hashed_weyl;
@@ -43,6 +44,8 @@ mod stack;
 mod uniform_texture;
 mod utils;
 mod wrappers;
+pub(crate) use arrays::buffer_words;
+pub use arrays::*;
 pub use depth_aware_blur::depth_aware_blur;
 pub use gpgpu::*;
 pub use hierarchical_hashed_weyl::*;
@@ -2919,11 +2922,6 @@ impl NodeRef {
     /// `node.a` — the fourth component, spelled for a color's alpha.
     pub fn a(&self) -> NodeRef {
         swizzle(self.clone(), "w")
-    }
-
-    /// `vec4( node.x, node.y, z, node.w )` — `SetNode` for `.setZ()`.
-    pub fn set_z(&self, z: impl Into<NodeRef>) -> NodeRef {
-        join(Type::Vec4, vec![self.x(), self.y(), z.into(), self.w()])
     }
 
     // --- conversion ---
@@ -7146,7 +7144,11 @@ pub fn texture_barrier() -> NodeRef {
 /// buffer: all five `element()` calls of `BloomNode`'s composite have to reach
 /// the *same* `nodeUniformN` binding.
 #[derive(Clone, Debug)]
-pub struct UniformArray(Rc<BufferNode>);
+pub struct UniformArray {
+    buffer: Rc<BufferNode>,
+    /// `UniformArrayNode.elementType`; the buffer holds the padded type.
+    element_ty: Type,
+}
 
 /// `uniformArray( [ Vector3, … ] )`.
 ///
@@ -7155,108 +7157,58 @@ pub struct UniformArray(Rc<BufferNode>);
 /// asks for. Each element is padded to a `vec4` and read back as its `.xyz`,
 /// exactly as `UniformArrayElementNode.generate()` formats it.
 pub fn uniform_array_vec3(values: &[[f64; 3]]) -> UniformArray {
-    let mut padded = Vec::with_capacity(values.len() * 4);
-    for v in values {
-        padded.extend([v[0] as f32, v[1] as f32, v[2] as f32, 0.0]);
-    }
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::UniformArray(Rc::new(padded)),
-        element_ty: Type::Vec4,
-        count: values.len(),
-        name: Default::default(),
-    }))
+    uniform_array(Type::Vec3, values.concat())
 }
 
 /// `uniformArray( [ Vector2, … ] )` — each element padded to a `vec4` and
 /// read back as its `.xy` (`UniformArrayElementNode.generate()`):
 /// `DepthOfFieldNode`'s two bokeh kernels.
 pub fn uniform_array_vec2(values: &[[f64; 2]]) -> UniformArray {
-    let mut padded = Vec::with_capacity(values.len() * 4);
-    for v in values {
-        padded.extend([v[0] as f32, v[1] as f32, 0.0, 0.0]);
-    }
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::UniformArray(Rc::new(padded)),
-        element_ty: Type::Vec4,
-        count: values.len(),
-        name: Default::default(),
-    }))
+    uniform_array(Type::Vec2, values.concat())
 }
 
 /// `uniformArray( [ 1.0, 1.5, … ] )` — an array of floats, each padded to a
 /// `vec4` and read back as its `.x` (`UniformArrayElementNode.generate()`).
 pub fn uniform_array_f32(values: &[f64]) -> UniformArray {
-    let mut padded = Vec::with_capacity(values.len() * 4);
-    for &v in values {
-        padded.extend([v as f32, 0.0, 0.0, 0.0]);
-    }
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::UniformArray(Rc::new(padded)),
-        element_ty: Type::Vec4,
-        count: values.len(),
-        name: Default::default(),
-    }))
+    uniform_array(Type::F32, values.to_vec())
 }
 
 impl UniformArray {
-    /// `.element( i )` on a `Vector4` array — `nodeUniformN.value[ i ]`.
-    pub(crate) fn element_vec4(&self, index: usize) -> NodeRef {
+    /// The element as the buffer holds it.
+    fn padded_element(&self, index: NodeRef) -> NodeRef {
         NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index: constant(Type::U32, vec![index as f64]),
+            buffer: self.buffer.clone(),
+            index,
         })
     }
 
-    /// `.element( i )` — `nodeUniformN.value[ i ].xyz`.
-    pub fn element(&self, index: usize) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index: constant(Type::U32, vec![index as f64]),
-        })
-        .xyz()
+    /// `.element( i )` on a `Vector4` array — `nodeUniformN.value[ i ]`.
+    pub(crate) fn element_vec4(&self, index: usize) -> NodeRef {
+        self.padded_element(constant(Type::U32, vec![index as f64]))
     }
 
     /// `.element( i )` on a `Vector2` array — `nodeUniformN.value[ i ].xy`,
     /// the index a node (a loop's `i`).
     pub fn element_xy(&self, index: NodeRef) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index,
-        })
-        .xy()
+        self.padded_element(index).xy()
     }
 
     /// `.element( i )` on a `Vector3` array with a node index (a loop's `i`)
     /// — `nodeUniformN.value[ i ].xyz`.
     pub fn element_xyz(&self, index: NodeRef) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index,
-        })
-        .xyz()
+        self.padded_element(index).xyz()
     }
 
     /// The fourth component of `.element( i )` on a `Vector4` array —
     /// `nodeUniformN.value[ i ].w`, the index a node (a loop's `i`).
     pub(crate) fn element_w(&self, index: NodeRef) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index,
-        })
-        .w()
+        self.padded_element(index).w()
     }
 
     /// `.element( i )` on a float array — `nodeUniformN.value[ i ].x`, the
     /// index a node (a loop's `i`, or a `u32` constant).
     pub fn element_x(&self, index: NodeRef) -> NodeRef {
-        NodeRef::new(Node::BufferElement {
-            buffer: self.0.clone(),
-            index,
-        })
-        .x()
+        self.padded_element(index).x()
     }
 }
 
@@ -7265,18 +7217,7 @@ impl UniformArray {
 /// render. The cell holds the components end to end, three to an element;
 /// [`uniform_array_vec3`] is the form that never changes.
 pub fn uniform_array_vec3_settable(values: &[[f64; 3]]) -> (UniformArray, SettableValue) {
-    let cell = SettableValue::new(values.concat());
-    let read = cell.clone();
-    let array = uniform_array_live(values.len(), move || {
-        let values = read.get();
-        values
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|[x, y, z]| [*x, *y, *z, 0.0])
-            .collect()
-    });
-    (array, cell)
+    uniform_array_settable(Type::Vec3, values.concat())
 }
 
 /// `uniformArray( array )` over a `Vector3` array the application keeps
@@ -7286,13 +7227,7 @@ pub(crate) fn uniform_array_live(
     count: usize,
     read: impl Fn() -> Vec<f64> + 'static,
 ) -> UniformArray {
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::Live(crate::nodes::node::LiveValue::new(read)),
-        element_ty: Type::Vec4,
-        count,
-        name: Default::default(),
-    }))
+    UniformArray::with_source(Type::Vec3, count, BufferSource::Live(LiveValue::new(read)))
 }
 
 /// `reference( 'array', 'vec2', object ).setGroup( renderGroup ).setName( name )`
@@ -7303,16 +7238,14 @@ pub(crate) fn uniform_array_render(
     count: usize,
     read: impl Fn() -> Vec<f64> + 'static,
 ) -> UniformArray {
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::RenderLive {
-            name,
-            value: crate::nodes::node::LiveValue::new(read),
-        },
-        element_ty: Type::Vec4,
+    UniformArray::with_source(
+        Type::Vec2,
         count,
-        name: Default::default(),
-    }))
+        BufferSource::RenderLive {
+            name,
+            value: LiveValue::new(read),
+        },
+    )
 }
 
 /// `uniformArray( values ).setGroup( renderGroup )` over one of the arrays of a
@@ -7323,13 +7256,7 @@ pub(crate) fn uniform_array_light_data(
     field: crate::addons::lighting::LightDataField,
     count: usize,
 ) -> UniformArray {
-    UniformArray(Rc::new(BufferNode {
-        id: crate::nodes::node::BufferId::next(),
-        source: BufferSource::LightData(kind, field),
-        element_ty: Type::Vec4,
-        count,
-        name: Default::default(),
-    }))
+    UniformArray::with_source(Type::Vec3, count, BufferSource::LightData(kind, field))
 }
 
 /// `getShIrradianceAt( normal, shCoefficients )` — the irradiance an order-2

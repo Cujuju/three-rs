@@ -21,13 +21,13 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 13 | 2 | 1 | 2 | 81% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
-| nodes | 142 | 110 | 22 | 4 | 6 | 81% |
+| nodes | 142 | 113 | 19 | 4 | 6 | 83% |
 | tsl | 702 | 614 | 50 | 13 | 25 | 91% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
-| **total** | **1340** | **1038** | **114** | **74** | **114** | **85%** |
+| **total** | **1340** | **1041** | **111** | **74** | **114** | **85%** |
 
 TSL by family:
 
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 110 Present, 22 Partial, 4 Absent, 6 N.A..
+142 rows: 113 Present, 19 Partial, 4 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -514,7 +514,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `NodeUpdateType` | Present | NodeUpdateType (src/nodes/frame.rs:30) | tests/nodes_frame.rs |  |
 | `NodeType` | Present | Type (src/nodes/node.rs:22) | all *_wgsl gates |  |
 | `NodeAccess` | Present | StorageAccess (src/nodes/node.rs:1291) | webgpu_compute_texture |  |
-| `ArrayNode` | Partial | const_array / Node::ConstArray (src/nodes/tsl.rs:419) | webgpu_depth_texture; webgpu_postprocessing_godrays (graded, vec2 elements via const_array_of) | float or vector literals only; no array(type,count) or arrays of nodes |
+| `ArrayNode` | Present | const_array, array, array_of_type (src/nodes/tsl.rs, src/nodes/tsl/arrays.rs) | tests/nodes_arrays.rs; webgpu_depth_texture; webgpu_postprocessing_godrays (graded) |  |
 | `AssignNode` | Present | Node::Assign (src/nodes/node.rs) | webgpu_compute_points |  |
 | `AttributeNode` | Present | Node::Attribute (src/nodes/node.rs), attribute (src/nodes/tsl.rs:476) | all *_wgsl gates |  |
 | `BypassNode` | Present | bypass (src/nodes/tsl/utils.rs:68) | tests/nodes_tsl_batch.rs | a statement-then-value `Node::Block` |
@@ -570,7 +570,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Texture3DNode` | Present | Texture3DNode (src/nodes/tsl.rs:5065) | webgpu_volume_perlin, tests/nodes_texture_wgsl.rs |  |
 | `TextureNode` | Present | Node::Texture (src/nodes/node.rs), texture (src/nodes/tsl.rs:4956) | all *_wgsl gates |  |
 | `TextureSizeNode` | Present | Node::TextureSize (src/nodes/node.rs), texture_size (src/nodes/tsl.rs:7454) | tests/nodes_display_wgsl.rs, webgpu_mrt |  |
-| `UniformArrayNode` | Partial | UniformArray (src/nodes/tsl.rs:6882) | webgpu_postprocessing_bloom, webgpu_postprocessing_fxaa | f32, vec2 and vec3 elements only |
+| `UniformArrayNode` | Present | uniform_array, uniform_array_settable (src/nodes/tsl/arrays.rs) | tests/nodes_arrays.rs; tests/renderer_uniform_arrays.rs; webgpu_postprocessing_bloom | the element type is given, not inferred |
 | `UserDataNode` | Present | user_data (src/nodes/tsl.rs:566) | webgpu_sprites |  |
 | `VelocityNode` | Present | velocity (src/nodes/velocity.rs:67) | webgpu_postprocessing_motion_blur (graded); tests/velocity_frames.rs | previous model, camera and bone matrices tracked per frame; issue 163 closed |
 | `VertexColorNode` | Present | vertex_color (src/nodes/tsl.rs:3045) | webgpu_lines_fat, tests/renderer_vertex_colors.rs | no white fallback (deliberate, docs/nodes.md s8) |
@@ -643,7 +643,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RotateNode` | Present | rotate (src/nodes/tsl.rs:1043) | tests/nodes_tsl_batch.rs, webgpu_layers |  |
 | `RTTNode` | Present | rtt (src/nodes/display/rtt.rs:126) | webgpu_procedural_texture |  |
 | `SampleNode` | Partial | SampleNode, sample (src/nodes/tsl/utils.rs:233,266) | tests/nodes_tsl_batch.rs | `convert_to_texture` draws it into an RTT where three returns it unchanged (docs/nodes.md §70.4) |
-| `SetNode` | Partial | set_z (src/nodes/tsl.rs:2793) | webgpu_depth_texture | only .set_z; no general set() |
+| `SetNode` | Present | NodeRef::set (src/nodes/tsl/arrays.rs) | tests/nodes_arrays.rs; webgpu_depth_texture | one `set( "xy", value )` rather than a method for each swizzle |
 | `SplitNode` | Present | Node::Swizzle (src/nodes/node.rs) | all *_wgsl gates | a whole-vector swizzle collapses into its node at construction, except `saturation()`'s shared `.rgb`, whose suffix the builder drops as `SplitNode.generate()` does (docs/nodes.md §89.2) |
 | `PhongLightingModel` | Present | brdf_blinn_phong (src/materials/phong.rs:147) | webgpu_lights_phong |  |
 | `PhysicalLightingModel` | Partial | direct_light (src/materials/physical.rs:1347) | webgpu_lights_physical, webgpu_loader_gltf, tests/nodes_display_wgsl.rs (ssr_denoise_page_floor); tests/nodes_transmission_wgsl.rs (dispersion_loop_matches_three), tests/nodes_display_wgsl.rs (retroreflective_bands_match_three) | r188's multi-scattering ambient, docs/nodes.md §95 for iridescence |
@@ -1150,7 +1150,7 @@ Partial: `mat4`.
 | `element` | Present | StorageArray::element (src/nodes/tsl.rs:2811) | tests/nodes_compute_indirect_wgsl.rs, webgpu_compute_points (graded) |  |
 | `convert` | Present | NodeRef::to(Type) (src/nodes/tsl.rs) | tests/nodes_custom.rs | method form |
 | `split` | Present | NodeRef::swizzle (src/nodes/tsl.rs) | tests/nodes_custom.rs | method form |
-| `array` | Present | const_array (src/nodes/tsl.rs:419) | indirect: used by src/nodes/display/bloom.rs |  |
+| `array` | Present | array, const_array (src/nodes/tsl.rs), array_of_type (src/nodes/tsl/arrays.rs) | tests/nodes_arrays.rs |  |
 | `add` | Present | .add() (src/nodes/tsl.rs:2554) | tests/nodes_compute_indirect_wgsl.rs, webgpu_clearcoat (graded) |  |
 | `sub` | Present | .sub() (src/nodes/tsl.rs:2558) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
 | `mul` | Present | .mul() (src/nodes/tsl.rs:2562) | tests/nodes_custom.rs, webgpu_compute_points (graded) |  |
@@ -1379,7 +1379,7 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `parallaxDirection` | Present | parallax_direction (src/nodes/tsl.rs:4366) | tests/nodes_tsl_batch.rs (parallax_matches) |  |
 | `parallaxUV` | Present | parallax_uv (src/nodes/tsl.rs:4376) | tests/nodes_tsl_batch.rs (parallax_matches) | returns a vec3, as three's does |
 | `bentNormalView` | Present | bent_normal_view (src/nodes/tsl.rs:4834) | indirect: used by src/materials/environment.rs |  |
-| `uniformArray` | Present | uniform_array_f32, uniform_array_vec2, uniform_array_vec3 (src/nodes/tsl.rs:6923,6907,6890) | indirect: used by src/nodes/display/fxaa.rs |  |
+| `uniformArray` | Present | uniform_array, uniform_array_settable (src/nodes/tsl/arrays.rs) | tests/nodes_arrays.rs; tests/renderer_uniform_arrays.rs |  |
 | `bitangentGeometry` | Present | bitangent_geometry (src/nodes/tsl.rs:4311) | tests/nodes_tsl_batch.rs (bitangent_geometry_matches) | three `.once( [ 'NORMAL' ] )`s `getBitangent`, so every bitangent in one shader shares the first one built; the port builds each from its own normal and tangent |
 | `bitangentLocal` | Present | bitangent_local (src/nodes/tsl.rs:4329) | tests/nodes_tsl_batch.rs (bitangent_local_matches) | see bitangentGeometry |
 | `bitangentView` | Present | bitangent_view (src/nodes/tsl.rs:4235) | indirect: used by src/nodes/tsl.rs |  |

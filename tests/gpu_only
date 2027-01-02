@@ -122,6 +122,7 @@ three-rs/renderer_typed_attributes
 three-rs/renderer_uniform_texture
 three-rs/renderer_update_ranges
 three-rs/renderer_uniform_groups
+three-rs/renderer_uniform_arrays
 three-rs/renderer_vertex_colors
 three-rs/renderer_vfx_tornado
 three-rs/renderer_viewport

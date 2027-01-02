@@ -1324,6 +1324,7 @@ impl NodeBuilder {
             Node::Neg { node, .. } => vec![node.clone()],
             Node::Join { args, .. } => args.clone(),
             Node::Array { elements, .. } => elements.clone(),
+            Node::Set { source, value, .. } => vec![value.clone(), source.clone()],
             Node::Element { node, index, .. } => vec![node.clone(), index.clone()],
             Node::Texture { uv, mode, .. } => {
                 let mut v = vec![uv.clone()];
@@ -2202,6 +2203,7 @@ impl NodeBuilder {
             | Node::Math { .. }
             | Node::Neg { .. }
             | Node::Join { .. }
+            | Node::Set { .. }
             | Node::Array { .. } => self.usage_of(node) > 1,
             // A call to an `Fn()` with a layout is a real function call, and
             // `FunctionCallNode` is a `TempNode`: cached once when shared.
@@ -3427,6 +3429,36 @@ impl NodeBuilder {
         name
     }
 
+    /// `SetNode.generate()`. The value is built at its own component type: an
+    /// `int` set into a `vec4` stays an `i32`, which the constructor takes only
+    /// as a literal.
+    #[inline(never)]
+    fn generate_set(&mut self, node: &NodeRef) -> String {
+        let Node::Set {
+            source,
+            start,
+            len,
+            value,
+        } = node.node()
+        else {
+            unreachable!()
+        };
+        let (source, start, len, value) = (source.clone(), *start, *len, value.clone());
+        let ty = source.ty();
+        let value_ty = Type::vector_of(value.ty().component_type(), len);
+        let value = self.format(&value, value_ty);
+        let source = self.generate(&source);
+        let mut parts = Vec::with_capacity(ty.components());
+        for (i, component) in "xyzw".chars().take(ty.components()).enumerate() {
+            if i == start {
+                parts.push(value.clone());
+            } else if !(start..start + len).contains(&i) {
+                parts.push(format!("{source}.{component}"));
+            }
+        }
+        format!("{}( {} )", wgsl::type_name(ty), parts.join(", "))
+    }
+
     #[inline(never)]
     fn generate_cast(&mut self, node: &NodeRef) -> String {
         let Node::Cast { node: inner, ty } = node.node() else {
@@ -3752,6 +3784,7 @@ impl NodeBuilder {
             // keeps the explicit constructor the port has always emitted (see
             // `wgsl::convert`).
             Node::Cast { .. } => self.generate_cast(node),
+            Node::Set { .. } => self.generate_set(node),
 
             Node::Neg { node: inner, ty } => {
                 let (inner, ty) = (inner.clone(), *ty);

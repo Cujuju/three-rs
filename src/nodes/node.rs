@@ -2094,6 +2094,17 @@ pub enum Node {
         /// One node per element.
         elements: Vec<NodeRef>,
     },
+    /// `SetNode` — `source` with `len` components from `start` on replaced.
+    Set {
+        /// The vector the other components come from.
+        source: NodeRef,
+        /// The first component replaced.
+        start: usize,
+        /// How many components are replaced.
+        len: usize,
+        /// The new components.
+        value: NodeRef,
+    },
     /// The same literal array held in a `var<private> nodeVarN : array< T, N >`
     /// rather than written out at each use — three.js' `TempNode` promotion of
     /// an `array()` that the flow reads more than once, which `BloomNode`'s
@@ -2621,6 +2632,7 @@ impl NodeRef {
             Node::Cast { ty, .. } => *ty,
             Node::Neg { ty, .. } => *ty,
             Node::Join { ty, .. } => *ty,
+            Node::Set { source, .. } => source.ty(),
             Node::Element { ty, .. } => *ty,
             Node::Texture { ty, .. } => *ty,
             Node::Call { def, .. } => def.ret,

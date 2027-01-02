@@ -232,6 +232,10 @@ have their own sections after the release they ship with. The format follows [Ke
 - TSL `uniform_group`, `shared_uniform_group` and `frame_group`: a uniform
   block of its own, written once, once a frame or once a render. Put a uniform
   in one with `set_group`.
+- TSL `uniform_array` and `uniform_array_settable` for every element type
+  three pads (integers, `vec4` and matrices as well as the float vectors),
+  `array_of_type`, `to_array`, and the swizzle setters: `set_x`, `set_y`,
+  `set_w` and `set( "xy", value )`. `set_z` works on a `vec3` too.
 
 ### Changed
 

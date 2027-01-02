@@ -83,8 +83,8 @@ use crate::materials::{self, MeshBasicNodeMaterial, MrtContext, SetupContext, Si
 use crate::math::{Color, CoordinateSystem, Matrix4, Vector2, Vector4};
 use crate::nodes::builder::VertexBufferSource;
 use crate::nodes::node::{BufferSource, TextureSource};
-use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::StorageArray;
+use crate::nodes::tsl::{buffer_words, FogNode};
 use crate::nodes::wgsl::TextureKind;
 use crate::nodes::{BindingDesc, ComputeFlow, NodeBuilder, NodeProgram, Type};
 use crate::objects::{
@@ -7657,10 +7657,8 @@ impl Renderer {
         }
         // A `uniformArray()` over an array the application changes, read now.
         if let BufferSource::Live(value) | BufferSource::RenderLive { value, .. } = source {
-            let mut data = vec![0f32; count * 4];
-            for (out, v) in data.iter_mut().zip(value.get()) {
-                *out = v as f32;
-            }
+            let mut data = buffer_words(element_ty, value.get());
+            data.resize(count * element_ty.components(), 0);
             return self.slot_buffer(
                 slot,
                 "three-rs live uniformArray",
