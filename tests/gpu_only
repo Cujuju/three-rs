@@ -97,6 +97,7 @@ three-rs/renderer_polygon_offset
 three-rs/renderer_procedural_terrain
 three-rs/renderer_program_cache
 three-rs/renderer_readback_buffer
+three-rs/renderer_references
 three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
 three-rs/renderer_render_target_layers

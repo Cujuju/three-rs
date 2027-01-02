@@ -714,6 +714,8 @@ pub struct UniformContext<'a> {
     pub frame_id: u32,
     /// `renderer.toneMappingExposure`.
     pub tone_mapping_exposure: f64,
+    /// What `rendererReference()` reads.
+    pub renderer_properties: crate::nodes::reference::RendererProperties,
     /// The lights of the pass, in `Scene.lights` order. Borrowed so the context
     /// stays `Copy` and can be spread with `..camera_uniforms` per draw.
     pub lights: &'a [LightState],
@@ -876,6 +878,7 @@ impl Default for UniformContext<'_> {
             delta_time: 0.0,
             frame_id: 0,
             tone_mapping_exposure: 1.0,
+            renderer_properties: Default::default(),
             lights: &[],
             early_shadow_matrices: &[],
             morph_base: 1.0,
@@ -897,6 +900,17 @@ impl Default for UniformContext<'_> {
 }
 
 impl UniformContext<'_> {
+    /// The frame a node's `update( frame )` sees.
+    pub(crate) fn node_frame(&self) -> crate::nodes::NodeFrame<'_> {
+        crate::nodes::NodeFrame {
+            object: self.object.expect(
+                "three-rs: an object-update uniform is only reachable from a draw that has a render object",
+            ),
+            material: self.material,
+            occluded: self.occluded,
+        }
+    }
+
     /// `Object3DNode.update()` for the vector and scalar scopes: of the drawn
     /// object's `matrixWorld`, or of `object`'s when the node names one.
     fn object_3d(
@@ -1031,7 +1045,9 @@ impl UniformContext<'_> {
                 UniformSource::MaterialRefractionRatio => {
                     vec![self.material_refraction_ratio as f32]
                 }
-                UniformSource::CameraNormalMatrix => Matrix3::identity().to_padded_f32_array().to_vec(),
+                UniformSource::CameraNormalMatrix => {
+                    Matrix3::identity().to_padded_f32_array().to_vec()
+                }
                 UniformSource::HighpModelViewMatrix => {
                     let mut model_view = Matrix4::identity();
                     model_view.multiply_matrices(&self.camera_view, &self.model_world);
@@ -1044,7 +1060,9 @@ impl UniformContext<'_> {
                     normal_matrix.get_normal_matrix(&model_view);
                     normal_matrix.to_padded_f32_array().to_vec()
                 }
-                UniformSource::Object3D { scope, object } => self.object_3d(*scope, object.as_ref()),
+                UniformSource::Object3D { scope, object } => {
+                    self.object_3d(*scope, object.as_ref())
+                }
                 UniformSource::MaterialEnvIntensity => vec![self.material_env_intensity as f32],
                 UniformSource::MaterialAoMapIntensity => {
                     vec![self.material_ao_map_intensity as f32]
@@ -1220,11 +1238,9 @@ impl UniformContext<'_> {
                 UniformSource::ObjectCenter => {
                     vec![self.object_center.x as f32, self.object_center.y as f32]
                 }
-                UniformSource::PreviousModelWorldMatrix => self
-                    .velocity
-                    .previous_model_world
-                    .to_f32_array()
-                    .to_vec(),
+                UniformSource::PreviousModelWorldMatrix => {
+                    self.velocity.previous_model_world.to_f32_array().to_vec()
+                }
                 UniformSource::VelocityProjectionMatrix => {
                     self.velocity.current_projection.to_f32_array().to_vec()
                 }
@@ -1244,10 +1260,9 @@ impl UniformContext<'_> {
                 }
                 UniformSource::LightConeCos(i) => vec![self.lights[*i].cone_cos as f32],
                 UniformSource::LightPenumbraCos(i) => vec![self.lights[*i].penumbra_cos as f32],
-                UniformSource::LightDataColor => batch_color(self.lights)
-                    .iter()
-                    .map(|&v| v as f32)
-                    .collect(),
+                UniformSource::LightDataColor => {
+                    batch_color(self.lights).iter().map(|&v| v as f32).collect()
+                }
                 UniformSource::LightDataCount(kind, max_count) => {
                     vec![batch_count(*kind, *max_count, self.lights) as f32]
                 }
@@ -1293,6 +1308,9 @@ impl UniformContext<'_> {
                     vec![d.x as f32, d.y as f32, d.z as f32, d.w as f32]
                 }
                 UniformSource::ToneMappingExposure => vec![self.tone_mapping_exposure as f32],
+                UniformSource::RendererReference(property) => {
+                    vec![self.renderer_properties[*property as usize] as f32]
+                }
                 UniformSource::Value(values) => values.iter().map(|&v| v as f32).collect(),
                 // Read per draw, so `sampleWeight.value = …` between two
                 // `render_quad()` calls reaches the second one's buffer.
@@ -1308,13 +1326,7 @@ impl UniformContext<'_> {
                     unreachable!("three-rs: the range seed is written as a u32 above")
                 }
                 UniformSource::ObjectUpdate(update) => update
-                    .value(&crate::nodes::NodeFrame {
-                        object: self.object.expect(
-                            "three-rs: an object-update uniform is only reachable from a draw that has a render object",
-                        ),
-                        material: self.material,
-                        occluded: self.occluded,
-                    })
+                    .value(&self.node_frame())
                     .iter()
                     .map(|&v| v as f32)
                     .collect(),

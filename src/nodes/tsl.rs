@@ -37,6 +37,7 @@ mod gpgpu;
 mod hierarchical_hashed_weyl;
 mod lighting;
 mod lod_transition;
+mod references;
 mod rnoise;
 mod soft_particles;
 mod specular_helpers;
@@ -51,6 +52,7 @@ pub use gpgpu::*;
 pub use hierarchical_hashed_weyl::*;
 pub use lighting::*;
 pub use lod_transition::*;
+pub use references::*;
 pub use rnoise::*;
 pub use soft_particles::{soft_particles, SoftParticlesOptions};
 pub use specular_helpers::*;
@@ -575,9 +577,9 @@ pub fn uniform_frame(
 /// own value out of one program. `webgpu_sprites` drives each sprite's
 /// `rotationNode` with it.
 ///
-/// three's `ReferenceNode` walks a dotted `name` (`'a.b'`) and also accepts an
-/// explicit `userData` object in place of the render object's; the ladder uses
-/// neither, so the port takes a flat key on the render object. A number or a
+/// The port takes a flat key on the render object. Three's dotted `name`
+/// (`'a.b'`) is [`reference()`]`( "userData.a.b", type )`, and its explicit
+/// `userData` object is [`reference_of`]. A number or a
 /// numeric array is read as the uniform's components; a missing key or any
 /// other value reads as zero, where three would write `undefined` and trip
 /// over it.

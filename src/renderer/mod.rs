@@ -5278,6 +5278,21 @@ impl Renderer {
         self.render_list(&items, camera_uniforms, clear, None);
     }
 
+    /// What `rendererReference()` reads, indexed by property.
+    fn reference_properties(&self) -> crate::nodes::reference::RendererProperties {
+        use crate::nodes::reference::RendererProperty as P;
+        let flag = |on: bool| f64::from(u8::from(on));
+        let mut values = [0.0; P::COUNT];
+        values[P::ToneMappingExposure as usize] = self.tone_mapping_exposure;
+        values[P::AutoClear as usize] = flag(self.auto_clear);
+        values[P::AutoClearColor as usize] = flag(self.auto_clear_color);
+        values[P::AutoClearDepth as usize] = flag(self.auto_clear_depth);
+        values[P::Opaque as usize] = flag(self.opaque);
+        values[P::Transparent as usize] = flag(self.transparent);
+        values[P::SortObjects as usize] = flag(self.sort_objects);
+        values
+    }
+
     fn quad_camera_uniforms(&self) -> UniformContext<'static> {
         UniformContext {
             camera_projection: self.quad_camera.projection_matrix,
@@ -5725,6 +5740,7 @@ impl Renderer {
                     camera_uniforms.scene_environment_intensity
                 },
                 tone_mapping_exposure: self.tone_mapping_exposure,
+                renderer_properties: self.reference_properties(),
                 material_line_width: item.material.linewidth,
                 material_line_scale: item.material.scale,
                 material_line_dash_size: item.material.dash_size,
@@ -6497,6 +6513,7 @@ impl Renderer {
         let uniforms = UniformContext {
             time: self.node_frame.time,
             delta_time: self.node_frame.delta_time,
+            renderer_properties: self.reference_properties(),
             ..Default::default()
         };
         let previous = self.node_frame.enter_call();
@@ -7656,8 +7673,13 @@ impl Renderer {
             );
         }
         // A `uniformArray()` over an array the application changes, read now.
-        if let BufferSource::Live(value) | BufferSource::RenderLive { value, .. } = source {
-            let mut data = buffer_words(element_ty, value.get());
+        let live = match source {
+            BufferSource::Live(value) | BufferSource::RenderLive { value, .. } => Some(value.get()),
+            BufferSource::ObjectUpdate(update) => Some(update.value(&uniforms.node_frame())),
+            _ => None,
+        };
+        if let Some(values) = live {
+            let mut data = buffer_words(element_ty, values);
             data.resize(count * element_ty.components(), 0);
             return self.slot_buffer(
                 slot,
@@ -7829,6 +7851,7 @@ impl Renderer {
             BufferSource::MorphInfluences
             | BufferSource::PreviousMorphInfluences
             | BufferSource::Live(_)
+            | BufferSource::ObjectUpdate(_)
             | BufferSource::RenderLive { .. }
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
