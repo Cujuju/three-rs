@@ -5,10 +5,11 @@
 import { THREE, load, vector, randomSource, randomVector, times, print } from './addons_reference_lib.mjs';
 
 const {
-	Box3, BoxGeometry, BufferAttribute, Color, Matrix4, Mesh, Plane, Quaternion,
-	Ray, Sphere, SphereGeometry, Vector2, Vector3
+	Box3, BoxGeometry, BufferAttribute, Color, Group, Matrix4, Mesh, Plane,
+	Quaternion, Ray, Sphere, SphereGeometry, TorusKnotGeometry, Vector2, Vector3
 } = THREE;
 const { ColorConverter } = await load( 'examples/jsm/math/ColorConverter.js' );
+const { ConvexHull } = await load( 'examples/jsm/math/ConvexHull.js' );
 const { Lut } = await load( 'examples/jsm/math/Lut.js' );
 const { MeshSurfaceSampler } = await load( 'examples/jsm/math/MeshSurfaceSampler.js' );
 const { OBB } = await load( 'examples/jsm/math/OBB.js' );
@@ -26,6 +27,66 @@ function colors() {
 		return { color: color.toArray(), hsv: [ h, s, v ] };
 
 	} );
+
+}
+
+function hull( hull, random ) {
+
+	const index = new Map( hull.vertices.map( ( vertex, i ) => [ vertex, i ] ) );
+	const edges = face => [ 0, 1, 2 ].map( i => face.getEdge( i ) );
+	return {
+		tolerance: hull.tolerance,
+		vertices: hull.vertices.map( v => vector( v.point ) ),
+		faces: hull.faces.map( face => ( {
+			heads: edges( face ).map( e => index.get( e.head() ) ),
+			tails: edges( face ).map( e => index.get( e.tail() ) ),
+			lengths: edges( face ).map( e => [ e.length(), e.lengthSquared() ] ),
+			twins: edges( face ).map( e => [ hull.faces.indexOf( e.twin.face ), edges( e.twin.face ).indexOf( e.twin ) ] ),
+			normal: vector( face.normal ),
+			midpoint: vector( face.midpoint ),
+			area: face.area,
+			constant: face.constant,
+		} ) ),
+		contains: times( 40, () => hull.containsPoint( randomVector( random, 3 ) ) ),
+		rays: times( 40, () => vector( hull.intersectRay( randomRay( random ), new Vector3() ) ) ),
+	};
+
+}
+
+const pointsOf = g => times( g.attributes.position.count, i => new Vector3().fromBufferAttribute( g.attributes.position, i ) );
+
+function hulls() {
+
+	const random = randomSource( 3 );
+	const sets = {
+		tetrahedron: [ [ 0, 0, 0 ], [ 1, 0, 0 ], [ 0, 1, 0 ], [ 0, 0, 1 ] ].map( p => new Vector3( ...p ) ),
+		box: pointsOf( new BoxGeometry( 1, 2, 3 ) ),
+		grid: pointsOf( new BoxGeometry( 2, 2, 2, 3, 3, 3 ) ),
+		sphere: pointsOf( new SphereGeometry( 1, 12, 8 ) ),
+		knot: pointsOf( new TorusKnotGeometry( 1, 0.4, 24, 6 ) ),
+		cloud: times( 200, () => randomVector( random, 3 ) ),
+		flat: [ [ 0, 0, 0 ], [ 1, 0, 0 ], [ 0, 1, 0 ], [ 1, 1, 0 ], [ 0.5, 0.5, 0 ] ].map( p => new Vector3( ...p ) ),
+	};
+	const result = {};
+	for ( const [ name, points ] of Object.entries( sets ) ) result[ name ] = hull( new ConvexHull().setFromPoints( points ), random );
+	result.object = hull( new ConvexHull().setFromObject( scene() ), random );
+	result.few = hull( new ConvexHull().setFromPoints( sets.box.slice( 0, 3 ) ), random );
+	return result;
+
+}
+
+function scene() {
+
+	const group = new Group();
+	group.position.set( 0.5, - 1, 0.25 );
+	const floor = new Mesh( new BoxGeometry( 8, 0.5, 8, 4, 1, 4 ) );
+	const knot = new Mesh( new TorusKnotGeometry( 1, 0.3, 32, 6 ).toNonIndexed() );
+	knot.position.set( 1, 2, - 1 );
+	knot.scale.set( 1, 1.5, 1 );
+	const hidden = new Mesh( new SphereGeometry( 0.5, 6, 4 ) );
+	hidden.layers.set( 1 );
+	group.add( floor, knot, hidden );
+	return group;
 
 }
 
@@ -124,4 +185,4 @@ function obbs() {
 
 }
 
-print( { colors: colors(), luts: luts(), samples: samples(), obbs: obbs() } );
+print( { colors: colors(), hulls: hulls(), luts: luts(), samples: samples(), obbs: obbs() } );

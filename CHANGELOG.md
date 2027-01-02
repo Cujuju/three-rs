@@ -19,6 +19,8 @@ have their own sections after the release they ship with. The format follows [Ke
   first. `ObjectLoader` reads a `LineDashedMaterial`.
 - `addons::math`: `Obb`, `MeshSurfaceSampler`, `Lut` and `ColorConverter`, ports
   of `examples/jsm/math`.
+- `addons::math::ConvexHull` and `addons::geometries::convex_geometry`, ports of
+  `ConvexHull` and `ConvexGeometry`.
 
 ### Fixed
 
