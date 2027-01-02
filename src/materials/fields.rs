@@ -653,19 +653,16 @@ impl MaterialKind {
                 flow: Flow::Unlit,
                 // `MeshBasicNodeMaterial.setupEnvironment()`'s
                 // `BasicEnvironmentNode`, blended by `reflectivity`. Its
-                // reflect vector reads the material normal, so `NORMAL` is in
-                // too, though only with an `env_map` set. Three's
-                // `MeshBasicNodeMaterial.setupNormal()` returns the geometry
-                // normal ("not affected by normal and bump maps"), so there
-                // the normal and bump maps and `normalNode` would not count.
+                // reflect vector is along the geometry normal, flat or not:
+                // `MeshBasicNodeMaterial.setupNormal()` is "not affected by
+                // normal and bump maps", nor by `normalNode`.
                 reads: &[
                     DIFFUSE,
                     AO,
                     LIGHT_MAP,
                     UNLIT_EMISSIVE,
                     BACKDROP,
-                    &[EnvMap, Reflectivity, SpecularMap],
-                    NORMAL,
+                    &[EnvMap, Reflectivity, SpecularMap, FlatShading],
                 ],
                 loud: &[PmremEnv, EnvNode],
                 draw: &[],
@@ -982,18 +979,7 @@ mod tests {
             | ThicknessScaleNode => vec![ThicknessColorNode],
             _ => Vec::new(),
         };
-        if kind == MaterialKind::Basic
-            && matches!(
-                field,
-                SpecularMap
-                    | FlatShading
-                    | NormalNode
-                    | NormalMap
-                    | NormalScale
-                    | BumpMap
-                    | BumpScale
-            )
-        {
+        if kind == MaterialKind::Basic && matches!(field, SpecularMap | FlatShading) {
             fields.push(EnvMap);
         }
         fields
