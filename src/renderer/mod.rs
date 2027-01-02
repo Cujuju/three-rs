@@ -1893,7 +1893,19 @@ impl Renderer {
         adapter: wgpu::Adapter,
     ) -> Result<Self, Error> {
         parameters.canvas_format()?;
+        let (device, queue) = Self::request_device(&adapter).await?;
+        Ok(Self::with_device(parameters, adapter, device, queue))
+    }
 
+    /// The device [`Renderer::new`] would make on `adapter`, with every
+    /// feature the renderer can use that the adapter has.
+    ///
+    /// For a host that gives several renderers one device through
+    /// [`Renderer::with_device`]: a device's features are fixed when it is
+    /// made.
+    pub async fn request_device(
+        adapter: &wgpu::Adapter,
+    ) -> Result<(wgpu::Device, wgpu::Queue), Error> {
         // `FLOAT32_FILTERABLE` is what lets an `r32float` texture be sampled
         // through a filtering sampler — the SDF atlas is
         // `DataTexture( Float32Array, RedFormat, FloatType )` with
@@ -1942,7 +1954,7 @@ impl Renderer {
             | SUBGROUP_FEATURES;
         let required_features = adapter.features() & wanted;
 
-        let (device, queue) = adapter
+        Ok(adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("three-rs device"),
                 required_features,
@@ -1951,9 +1963,7 @@ impl Renderer {
                 memory_hints: wgpu::MemoryHints::MemoryUsage,
                 trace: wgpu::Trace::Off,
             })
-            .await?;
-
-        Ok(Self::with_device(parameters, adapter, device, queue))
+            .await?)
     }
 
     /// `new()` against a device the caller already owns — the host adopts the

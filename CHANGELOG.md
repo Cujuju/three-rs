@@ -173,6 +173,12 @@ have their own sections after the release they ship with. The format follows [Ke
   first shows it. What is built is kept until its scene renders, however long
   a loading screen runs. They block, as wgpu has no asynchronous pipeline
   creation.
+- **Views on a page's own canvases**: the unpublished `three-rs-web` crate is
+  now also a library. Its `Host` makes one WebGPU device that any number of
+  canvases share; each follows its own CSS size and the screen's pixel ratio,
+  feeds its own `OrbitControls`, and gives everything back when dropped.
+  `Renderer::request_device( adapter )` makes the device `Renderer::new` would,
+  for any host that shares one between renderers.
 
 ### Changed
 

@@ -1,4 +1,5 @@
-# The browser shell for the graded examples (issue #128).
+# The browser shell for the graded examples (issue #128), and the library that
+# puts views on a page's own canvases.
 #
 # A workspace member rather than part of `three-rs`: it is a driver of the
 # examples, the third after `tests/e2e/main.rs` and `src/bin/viewer.rs`, and
@@ -8,7 +9,7 @@
 [package]
 name = "three-rs-web"
 version = "0.1.0"
-description = "The three-rs graded examples, running in a browser on WebGPU."
+description = "Browser views for three-rs, and its graded examples running on WebGPU."
 publish = false
 edition.workspace = true
 license.workspace = true
@@ -60,6 +61,7 @@ features = [
     # The input the animation loop feeds to the example's `OrbitControls`, plus
     # the non-passive `wheel` registration that lets it be cancelled.
     "AddEventListenerOptions",
+    "DomRect",
     "DomTokenList",
     "Event",
     "EventTarget",
@@ -74,9 +76,12 @@ features = [
     "HtmlCanvasElement",
     "HtmlElement",
     "Location",
+    # An embedded view follows its canvas' size and the screen's pixel ratio.
+    "MediaQueryList",
     "Navigator",
     "Request",
     "RequestInit",
+    "ResizeObserver",
     "Response",
     "Url",
     "UrlSearchParams",
