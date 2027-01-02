@@ -92,6 +92,7 @@ const objects = {
 	rectArea: () => new THREE.RectAreaLight( 0xffffff, 2, 4, 5 ),
 	probe: () => new THREE.LightProbe(),
 	sprite: () => new THREE.Sprite( new THREE.SpriteMaterial() ),
+	dashedLine: () => new THREE.Line( new THREE.BoxGeometry(), new THREE.LineDashedMaterial() ),
 
 };
 

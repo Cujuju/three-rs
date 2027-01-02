@@ -27,7 +27,7 @@ use three_rs::lights::{
 };
 use three_rs::materials::{MeshBasicNodeMaterial, Side};
 use three_rs::math::{Color, Matrix4, Quaternion, SphericalHarmonics3, Vector3};
-use three_rs::objects::{Bone, InstancedMesh, Mesh, Payload, Skeleton, SkinnedMesh, Sprite};
+use three_rs::objects::{Bone, InstancedMesh, Line, Mesh, Payload, Skeleton, SkinnedMesh, Sprite};
 use three_rs::textures::Texture;
 use three_rs::Error;
 
@@ -98,6 +98,10 @@ fn object(kind: &str) -> ObjectRef {
         #[allow(deprecated)]
         "probe" => LightProbe::new(SphericalHarmonics3::default(), 1.0),
         "sprite" => Sprite::new(None),
+        "dashedLine" => Line::new(
+            Rc::new(box_geometry_default()),
+            MeshBasicNodeMaterial::line_dashed(white),
+        ),
         _ => unreachable!("no object {kind}"),
     }
 }
@@ -144,6 +148,11 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ),
         ("mesh", ".material.iridescenceThicknessRange[1]", vec![6.0]),
         ("mesh", ".material.transparent", vec![1.0]),
+        ("mesh", ".material.envMapIntensity", vec![0.4]),
+        ("mesh", ".material.envMapRotation[y]", vec![0.4]),
+        ("mesh", ".material.polygonOffset", vec![1.0]),
+        ("mesh", ".material.polygonOffsetFactor", vec![2.0]),
+        ("mesh", ".material.polygonOffsetUnits", vec![4.0]),
         ("mesh", ".material.side", vec![2.0]),
         ("mesh", ".material.depthFunc", vec![6.0]),
         ("mesh", ".material.blending", vec![2.0]),
@@ -182,6 +191,9 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
         ("probe", ".sh", sh),
         ("sprite", ".center", vec![0.25, 0.75]),
         ("sprite", ".material.rotation", vec![0.25]),
+        ("dashedLine", ".material.scale", vec![2.0]),
+        ("dashedLine", ".material.dashSize", vec![0.5]),
+        ("dashedLine", ".material.gapSize", vec![0.25]),
     ]
 }
 
