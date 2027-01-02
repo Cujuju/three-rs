@@ -84,6 +84,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `MaterialLoader`, for a material's JSON, which `ObjectLoader` now reads its
   materials with. Both read `ShadowMaterial`, and a `PointsMaterial` is no
   longer transparent unless its JSON says so.
+- `DracoLoader`, for `.drc` files. `GltfLoader` already read Draco.
 
 ### Changed
 

@@ -1,5 +1,7 @@
-//! `KHR_draco_mesh_compression`: the half of `DRACOLoader` that `GLTFLoader`
-//! drives, on the pure-Rust [`draco_core`] decoder.
+//! `DRACOLoader`'s worker, on the pure-Rust [`draco_core`] decoder: the
+//! primitives of `KHR_draco_mesh_compression` that `GLTFLoader` asks for by
+//! unique id, and the `.drc` files [`DracoLoader`](super::DracoLoader) reads
+//! by semantic.
 //!
 //! three.js does not ship Draco source, only an Emscripten build of Google's
 //! C++ libdraco (`examples/jsm/libs/draco/`). `draco_core` is a Rust port of
@@ -15,7 +17,9 @@
 //! `tests/gltf_draco.rs` checks every Draco asset in the three.js examples
 //! against `DRACOLoader` itself, run under node by `tools/draco_reference.mjs`.
 
-use draco_core::{DataType, DecoderBuffer, Mesh, MeshDecoder, PointAttribute, PointIndex};
+use draco_core::{
+    DataType, DecoderBuffer, GeometryAttributeType, Mesh, MeshDecoder, PointAttribute, PointIndex,
+};
 
 /// A typed array, as `decodeAttribute` returns one: the constructor
 /// `GLTFLoader` passed in `attributeTypes`, from the accessor's
@@ -135,20 +139,7 @@ pub(crate) fn decode_primitive(
     data: &[u8],
     requests: &[Request],
 ) -> Result<DracoPrimitive, String> {
-    // `GetEncodedGeometryType`: byte 7 of the header, 0 for a point cloud.
-    // `MeshDecoder` decodes either, into a mesh that has no faces for the
-    // latter; `decodeIndex` only runs for a `TRIANGULAR_MESH`.
-    let is_mesh = match data.get(7) {
-        Some(0) => false,
-        Some(1) => true,
-        _ => return Err("Unexpected geometry type.".into()),
-    };
-
-    let mut mesh = Mesh::new();
-    MeshDecoder::new()
-        .decode(&mut DecoderBuffer::new(data), &mut mesh)
-        .map_err(|error| format!("Decoding failed: {error}"))?;
-
+    let (mesh, is_mesh) = decode(data)?;
     let mut attributes = Vec::with_capacity(requests.len());
     for request in requests {
         // `GetAttributeByUniqueId`, which is `null` for an unknown id; the
@@ -168,14 +159,63 @@ pub(crate) fn decode_primitive(
         });
     }
 
-    let index = is_mesh.then(|| {
-        mesh.faces()
-            .iter()
-            .flat_map(|face| face.map(|point| point.0))
-            .collect()
-    });
-
+    let index = is_mesh.then(|| decode_index(&mesh));
     Ok(DracoPrimitive { attributes, index })
+}
+
+/// `DRACOWorker.decodeGeometry` without unique ids: the first attribute of each
+/// `defaultAttributeIDs` semantic, as a `Float32Array`; absent ones are skipped.
+pub(crate) fn decode_file(data: &[u8]) -> Result<DracoPrimitive, String> {
+    let (mesh, is_mesh) = decode(data)?;
+    let mut attributes = Vec::new();
+    for (name, semantic) in [
+        ("position", GeometryAttributeType::Position),
+        ("normal", GeometryAttributeType::Normal),
+        ("color", GeometryAttributeType::Color),
+        ("uv", GeometryAttributeType::TexCoord),
+    ] {
+        let Some(attribute) = (0..mesh.num_attributes())
+            .map(|id| mesh.attribute(id))
+            .find(|attribute| attribute.attribute_type() == semantic)
+        else {
+            continue;
+        };
+        attributes.push(DracoAttribute {
+            name: name.into(),
+            item_size: attribute.num_components() as usize,
+            normalized: false,
+            array: attribute_data_for_all_points(&mesh, attribute, DracoArrayType::F32)?,
+        });
+    }
+
+    let index = is_mesh.then(|| decode_index(&mesh));
+    Ok(DracoPrimitive { attributes, index })
+}
+
+/// The decoded geometry, and whether it is a `TRIANGULAR_MESH`.
+fn decode(data: &[u8]) -> Result<(Mesh, bool), String> {
+    // `GetEncodedGeometryType`: byte 7 of the header, 0 for a point cloud.
+    // `MeshDecoder` decodes either, into a mesh that has no faces for the
+    // latter; `decodeIndex` only runs for a `TRIANGULAR_MESH`.
+    let is_mesh = match data.get(7) {
+        Some(0) => false,
+        Some(1) => true,
+        _ => return Err("Unexpected geometry type.".into()),
+    };
+
+    let mut mesh = Mesh::new();
+    MeshDecoder::new()
+        .decode(&mut DecoderBuffer::new(data), &mut mesh)
+        .map_err(|error| format!("Decoding failed: {error}"))?;
+    Ok((mesh, is_mesh))
+}
+
+/// `GetTrianglesUInt32Array`.
+fn decode_index(mesh: &Mesh) -> Vec<u32> {
+    mesh.faces()
+        .iter()
+        .flat_map(|face| face.map(|point| point.0))
+        .collect()
 }
 
 /// `GetAttributeDataArrayForAllPoints` (`decoder_webidl_wrapper.cc`): one
