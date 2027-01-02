@@ -567,13 +567,16 @@ impl BufferGeometry {
         }
         match self.compute_bounding_box() {
             Some(box3) => box3.center(),
-            None => Vector3::ZERO,
+            None => self
+                .bounding_sphere
+                .map_or(Vector3::ZERO, |sphere| sphere.center),
         }
     }
 
     /// `BufferGeometry.computeBoundingBox()` — `Box3.setFromBufferAttribute(
     /// position )`. `None` when there is no position attribute (three.js leaves
-    /// `boundingBox` alone in that case).
+    /// `boundingBox` alone in that case) or it is
+    /// [external](BufferAttribute::external).
     ///
     /// Cached, together with the sphere; see
     /// [`compute_bounding_sphere`](Self::compute_bounding_sphere) for when the
@@ -614,9 +617,19 @@ impl BufferGeometry {
             .map(|(_, bounding_sphere)| bounding_sphere)
     }
 
+    /// The `position` attribute, unless it or a morph target of it is
+    /// [external](BufferAttribute::external): then where the vertices are is
+    /// known only to the GPU.
+    pub(crate) fn readable_position(&self) -> Option<&BufferAttribute> {
+        let morphs = self.get_morph_attribute("position").unwrap_or(&[]);
+        self.position()
+            .filter(|position| !position.is_external())
+            .filter(|_| !morphs.iter().any(BufferAttribute::is_external))
+    }
+
     /// The cached box and sphere, recomputed first if their key has moved.
     fn cached_bounds(&self) -> Option<(BoundingBox, BoundingSphere)> {
-        let position = self.position()?;
+        let position = self.readable_position()?;
 
         if let Some(cached) = self.bounds.borrow().as_ref() {
             if cached.key.matches(self, position) {

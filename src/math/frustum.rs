@@ -118,7 +118,9 @@ impl Frustum {
     /// Diverges from three.js in the degenerate case: a geometry with no
     /// `position` attribute has no bounding sphere at all here, where three.js
     /// would leave `geometry.boundingSphere` `null` and throw. This returns
-    /// `false` (nothing to intersect) instead.
+    /// `false` (nothing to intersect) instead, and `true` for an
+    /// [external](crate::core::BufferAttribute::external) `position`, which
+    /// could be anywhere.
     ///
     /// An instanced, skinned or batched mesh whose own `bounding_sphere` is
     /// `None` has it computed first, as in three.js, which borrows `object`
@@ -132,7 +134,7 @@ impl Frustum {
         }
         let object = object.borrow();
         let Some(sphere) = object.payload.bounding_sphere_in(&object.matrix_world) else {
-            return false;
+            return object.geometry().is_some_and(|g| g.position().is_some());
         };
 
         self.intersects_sphere(&sphere)

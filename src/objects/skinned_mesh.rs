@@ -256,7 +256,7 @@ impl SkinnedMesh {
 
     /// `SkinnedMesh.computeBoundingBox()`.
     pub fn compute_bounding_box(&mut self) {
-        let Some(position) = self.mesh.geometry.position() else {
+        let Some(position) = self.mesh.geometry.readable_position() else {
             return;
         };
         let count = position.count();
@@ -273,7 +273,7 @@ impl SkinnedMesh {
 
     /// `SkinnedMesh.computeBoundingSphere()`.
     pub fn compute_bounding_sphere(&mut self) {
-        let Some(position) = self.mesh.geometry.position() else {
+        let Some(position) = self.mesh.geometry.readable_position() else {
             return;
         };
         let count = position.count();

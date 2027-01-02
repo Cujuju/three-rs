@@ -8933,18 +8933,23 @@ impl Renderer {
         let owner = Rc::downgrade(geometry);
 
         // `createAttribute()` once per buffer: views of one interleaved
-        // buffer upload it once, a storage attribute not at all.
+        // buffer upload it once, a storage attribute or an external one not at
+        // all.
+        let mut buffers_written = 0;
         let mut buffers: Vec<(BufferKey, wgpu::Buffer, u32)> = Vec::new();
         for (_, attribute) in geometry.attributes() {
             let key = attribute.buffer_key();
             if matches!(key, BufferKey::Storage(_)) || buffers.iter().any(|(k, _, _)| *k == key) {
                 continue;
             }
-            let buffer = self.create_buffer_init(
-                "three-rs attribute",
-                &attribute.upload_bytes(),
-                wgpu::BufferUsages::VERTEX,
-            );
+            let buffer = attribute.external_buffer().unwrap_or_else(|| {
+                buffers_written += 1;
+                self.create_buffer_init(
+                    "three-rs attribute",
+                    &attribute.upload_bytes(),
+                    wgpu::BufferUsages::VERTEX,
+                )
+            });
             buffers.push((key, buffer, attribute.version()));
             attribute.uploaded();
         }
@@ -8965,7 +8970,7 @@ impl Renderer {
         // it wrote — the count a regression that re-uploads a live geometry
         // every frame moves off zero (issue #67).
         self.info.build.geometries_uploaded += 1;
-        self.info.build.buffers_written += buffers.len() as u64 + u64::from(index.is_some());
+        self.info.build.buffers_written += buffers_written + u64::from(index.is_some());
 
         self.geometries.insert(
             id,
@@ -9064,7 +9069,8 @@ impl Renderer {
     /// changed length has to reallocate, since a `wgpu::Buffer` is fixed size.
     /// Every attribute is covered, and an interleaved buffer is one buffer
     /// however many views it has. An attribute added after the first upload
-    /// is uploaded here, as three's `createAttribute()` would on first use.
+    /// is uploaded here, as three's `createAttribute()` would on first use, and
+    /// an external one only has the caller's buffer put in its place.
     ///
     /// Buffers no current attribute keys (one replaced by `set_attribute` or
     /// removed by `delete_attribute`) are dropped first.
@@ -9089,7 +9095,7 @@ impl Renderer {
                 .any(|(_, attribute)| attribute.buffer_key() == *key)
         });
 
-        for (name, attribute) in geometry.attributes() {
+        for (_, attribute) in geometry.attributes() {
             let key = attribute.buffer_key();
             if matches!(key, BufferKey::Storage(_)) {
                 continue;
@@ -9104,17 +9110,22 @@ impl Renderer {
             }
 
             let existing = slot.map(|slot| gpu.buffers[slot].clone());
+            let external = attribute.external_buffer();
+            self.info.build.buffers_written += u64::from(external.is_none());
             match existing {
-                Some((_, buffer, held)) if buffer.size() == attribute.upload_size() => {
+                Some((_, buffer, held))
+                    if external.is_none() && buffer.size() == attribute.upload_size() =>
+                {
                     self.write_attribute(&buffer, attribute, held);
                 }
                 _ => {
-                    let bytes = attribute.upload_bytes();
-                    let buffer = self.create_buffer_init(
-                        "three-rs attribute",
-                        &bytes,
-                        wgpu::BufferUsages::VERTEX,
-                    );
+                    let buffer = external.unwrap_or_else(|| {
+                        self.create_buffer_init(
+                            "three-rs attribute",
+                            &attribute.upload_bytes(),
+                            wgpu::BufferUsages::VERTEX,
+                        )
+                    });
                     let gpu = &mut self
                         .geometries
                         .get_mut(&id)
@@ -9135,11 +9146,12 @@ impl Renderer {
                 entry.2 = version;
             }
             attribute.uploaded();
-            if name == "position" {
-                gpu.vertex_count = attribute.count() as u32;
-            }
+        }
 
-            self.info.build.buffers_written += 1;
+        // After the loop, as `position` may share a buffer another attribute
+        // has refreshed.
+        if let (Some(position), Some(entry)) = (geometry.position(), self.geometries.get_mut(&id)) {
+            entry.gpu.vertex_count = position.count() as u32;
         }
     }
 

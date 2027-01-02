@@ -250,6 +250,16 @@ textures.
   applies the transfer on sample and a mismatch is a wrong-looking frame rather
   than an error.
 
+- **`BufferAttribute::external( gpu, kind, item_size, count, normalized,
+  instanced )`** and **`InterleavedBuffer::external( gpu, kind, stride, count,
+  instanced )`** — the same for a vertex buffer, which three.js has only in
+  WebGL (`GLBufferAttribute`). The renderer binds the handle and uploads
+  nothing; `set_external( gpu, count )` swaps another in. The buffer's usage,
+  stride and length are asserted. The elements are not on the CPU, so reading
+  them panics, and a geometry with an external `position` has no computed
+  bounds: it is drawn without culling unless `geometry.bounding_sphere` is set,
+  and a raycast never hits it.
+
 - **`Texture::set_data( data )` / `set_needs_update()` / `version()`** —
   `texture.needsUpdate = true`. A texture whose pixels change every frame at
   the same size and format (a screencast frame, an shm client buffer) had no

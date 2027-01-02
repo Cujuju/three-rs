@@ -109,6 +109,9 @@ have their own sections after the release they ship with. The format follows [Ke
   `clear_update_ranges()` on `BufferAttribute`, `InterleavedBuffer` and
   `InstancedBufferAttribute`: an update uploads the elements they name rather
   than the whole array.
+- **Caller-owned vertex buffers.** `BufferAttribute::external()` and
+  `InterleavedBuffer::external()` draw from a `wgpu::Buffer` the host made,
+  with no upload, and `set_external()` swaps it for another.
 
 ### Changed
 

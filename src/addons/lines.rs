@@ -207,10 +207,10 @@ fn positions(source: &BufferGeometry) -> Vec<f32> {
 }
 
 /// The `instanceStart` / `instanceEnd` interleaved array — `xyz xyz` per
-/// segment — or `None` before `set_positions`.
+/// segment — or `None` before `set_positions`, or for an external one.
 fn segment_positions(geometry: &BufferGeometry) -> Option<Ref<'_, Vec<f32>>> {
     let buffer = geometry.get_attribute("instanceStart")?.data_buffer()?;
-    Some(buffer.array())
+    (!buffer.is_external()).then(|| buffer.array())
 }
 
 /// `LineSegments2`'s own state beyond `Mesh`'s, which in three.js are
