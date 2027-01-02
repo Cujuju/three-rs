@@ -122,6 +122,22 @@ pub fn gunzip_sync(data: &[u8]) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
+/// `unzlibSync( data )`, to at most `limit` bytes: more is an error, as is a
+/// wrong checksum, which upstream does not look at.
+pub fn unzlib_sync(data: &[u8], limit: usize) -> Result<Vec<u8>, Error> {
+    let invalid = |reason: String| Error::parse("fflate", reason);
+    let limit = limit as u64;
+    let mut bytes = Vec::new();
+    flate2::read::ZlibDecoder::new(data)
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|error| invalid(error.to_string()))?;
+    if bytes.len() as u64 > limit {
+        return Err(invalid("the zlib data is longer than expected".into()));
+    }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,6 +222,19 @@ mod tests {
         for end in 0..gzip.len() {
             assert!(gunzip_sync(&gzip[..end]).is_err(), "cut at {end}");
         }
+    }
+
+    #[test]
+    fn unzlib_stops_at_its_limit() {
+        let plain = [7; 3000];
+        let mut encoder =
+            flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(&plain).unwrap();
+        let zlib = encoder.finish().unwrap();
+        assert_eq!(unzlib_sync(&zlib, 3000).unwrap(), plain);
+        assert_eq!(unzlib_sync(&zlib, usize::MAX).unwrap(), plain);
+        assert!(unzlib_sync(&zlib, 2999).is_err());
+        assert!(unzlib_sync(&zlib[..zlib.len() - 1], 3000).is_err());
     }
 
     #[test]

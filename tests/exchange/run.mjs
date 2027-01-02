@@ -10,12 +10,13 @@ export async function run( { binary, cases }, vendor ) {
 	console.warn = () => {};
 
 	const oracle = {}, reasons = {};
-	for ( const { name, asset, input, options = {}, parse } of await cases( vendor ) ) {
+	for ( const { name, asset, file, input, options = {}, parse } of await cases( vendor ) ) {
 
 		const bytes = asset ? await vendor.asset( asset )
+			: file ? vendor.file( file )
 			: typeof input === 'string' ? new TextEncoder().encode( input ) : new Uint8Array( input );
 		const data = binary ? new Uint8Array( bytes ).buffer : decode( bytes );
-		const entry = asset ? { asset } : binary ? { hex: hex( bytes ) } : { text: input };
+		const entry = asset ? { asset } : file ? { file } : binary ? { hex: hex( bytes ) } : { text: input };
 		entry.options = options;
 
 		const { error } = console;

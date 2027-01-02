@@ -231,6 +231,7 @@ mod implementations {
         TdsLoader => ObjectRef,
         TextureLoader => Texture,
         TgaLoader => Texture,
+        TiffLoader => Texture,
         UltraHdrLoader => Texture,
         VoxLoader => Vox,
         XyzLoader => BufferGeometry,

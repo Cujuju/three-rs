@@ -6,7 +6,7 @@
 //
 // Each `cases/<format>.mjs` lists its inputs and writes `<format>.json`. An
 // input is a vendor asset, named, or a synthetic one, recorded whole (`text`,
-// or `hex` for a binary format) so the Rust test parses the same bytes.
+// or `hex` for a binary format, or a `file` of `files/`) so the Rust test parses the same bytes.
 //
 // A case three rejects, by throwing or through `console.error`, is recorded as
 // `rejected`: the Rust loader has to return an error.
@@ -37,6 +37,8 @@ const vendor = {
 	assets: ( directory, extension, parse ) => fs.readdirSync( path.join( THREE, 'examples', directory ) )
 		.filter( ( name ) => name.endsWith( extension ) ).sort()
 		.map( ( name ) => ( { name, asset: `${ directory }/${ name }`, parse } ) ),
+	// One of `files/`.
+	file: ( name ) => fs.readFileSync( path.join( import.meta.dirname, 'files', name ) ),
 };
 
 const here = import.meta.dirname;

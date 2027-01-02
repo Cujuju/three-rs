@@ -24,6 +24,7 @@ mod splat;
 mod spz;
 mod tds;
 mod tga;
+mod tiff;
 mod vox;
 
 use serde_json::Value;
@@ -80,6 +81,9 @@ fn oracle(format: &str) -> serde_json::Map<String, Value> {
 fn input(case: &Value) -> Vec<u8> {
     if let Some(asset) = case["asset"].as_str() {
         std::fs::read(three_js_dir().join("examples").join(asset)).unwrap()
+    } else if let Some(file) = case["file"].as_str() {
+        let files = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/exchange/files");
+        std::fs::read(format!("{files}/{file}")).unwrap()
     } else if let Some(text) = case["hex"].as_str() {
         hex(text)
     } else {
