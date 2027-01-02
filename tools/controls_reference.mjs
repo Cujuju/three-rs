@@ -28,7 +28,8 @@ const CONTROLS = {
 	orbit: 'OrbitControls',
 	map: 'MapControls',
 	trackball: 'TrackballControls',
-	pointer_lock: 'PointerLockControls'
+	pointer_lock: 'PointerLockControls',
+	drag: 'DragControls'
 };
 
 const [ threeDir, control ] = process.argv.slice( 2 );

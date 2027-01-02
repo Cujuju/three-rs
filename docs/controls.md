@@ -2,10 +2,10 @@
 
 `three_rs::addons::controls` ports three.js' `examples/jsm/controls/` classes
 that the WebGPU example pages need, and more: `OrbitControls`, `MapControls`,
-`TrackballControls`, `PointerLockControls`, `FirstPersonControls`, `FlyControls`
-and `TransformControls`. The `three-rs-controls` workspace crate
-(`addons/controls/`) is a different thing, a map camera over a ground that is
-not a port; see the README's "Addons".
+`TrackballControls`, `PointerLockControls`, `DragControls`,
+`FirstPersonControls`, `FlyControls` and `TransformControls`. The
+`three-rs-controls` workspace crate (`addons/controls/`) is a different thing, a
+map camera over a ground that is not a port; see the README's "Addons".
 
 ## The shape every port shares
 
@@ -227,6 +227,20 @@ returns, and reports what happened.
 | `getDirection( v )`, `moveForward( d )`, `moveRight( d )` | the same, with `&camera.node` first |
 | `addEventListener( 'change' \| 'lock' \| 'unlock', … )` | the `PointerLockControlsEvent` each call returns |
 
+## DragControls
+
+`examples/jsm/controls/DragControls.js`: pan or turn the object under the
+pointer. Each value has its own drag, where three's share one per page.
+
+| JS | port |
+|---|---|
+| `new DragControls( objects, camera, el )` | `DragControls::new(objects)` plus `set_element_size(w, h)` |
+| `pointerdown` / `pointermove` | `pointer_down(&camera, &e)` / `pointer_move(&camera, &e)` with a `PointerEvent` |
+| `pointerup`, `pointerleave` | `pointer_up()` |
+| `touches.ONE` | the `touch: TouchAction` field |
+| `addEventListener( 'dragstart' \| 'drag' \| 'dragend' \| 'hoveron' \| 'hoveroff', … )` | the `Vec<DragControlsEvent>` each call returns |
+| `domElement.style.cursor` | `cursor_icon()`, for the host to apply |
+
 ## The gate
 
 Each port is checked against three's own class, run under node:
@@ -241,6 +255,7 @@ Each port is checked against three's own class, run under node:
 | `MapControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 | `TrackballControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 | `PointerLockControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
+| `DragControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 
 A script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
 revision CI pins), constructs it with no element so it registers no listeners,

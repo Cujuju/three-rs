@@ -282,6 +282,23 @@ impl Orbited<'_> {
         v
     }
 
+    /// `this.object.getWorldDirection()`: the way the camera looks.
+    pub(super) fn world_direction(&self) -> Vector3 {
+        match self {
+            Self::Perspective(camera) => {
+                let mut direction = camera.node.get_world_direction();
+                direction.negate();
+                direction
+            }
+            // It has no parent, so its own rotation is the world's.
+            Self::Orthographic(camera) => {
+                let mut direction = Vector3::new(0.0, 0.0, -1.0);
+                direction.apply_quaternion(&camera.object.quaternion);
+                direction
+            }
+        }
+    }
+
     /// `raycaster.setFromCamera( coords, this.object )`.
     pub(super) fn set_ray(&self, raycaster: &mut Raycaster, coords: &Vector2) {
         match self {
