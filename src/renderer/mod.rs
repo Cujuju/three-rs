@@ -87,9 +87,12 @@ use crate::nodes::{BindingDesc, ComputeFlow, NodeBuilder, NodeProgram, Type};
 use crate::objects::{
     Background, InstanceData, InstancedBufferAttribute, QuadMesh, Scene, SceneFog, SubDraw,
 };
+#[cfg(target_arch = "wasm32")]
+use crate::textures::external_image;
 use crate::textures::{
     CubeDepthTexture, CubeTexture, Data3DTexture, DataArrayTexture, DataTexture, DataTextureData,
     DepthTexture, Texture, TextureCompareFunction, TextureFilter, TextureOwner, TextureType,
+    PLACEHOLDER_SIZE,
 };
 
 /// How many **frames** a cache entry survives without being used, for the
@@ -8307,6 +8310,37 @@ impl Renderer {
         let id = texture.id();
         let version = texture.version();
         let format = texture.format();
+
+        // A browser's image decides the size, and may have nothing to copy.
+        #[cfg(target_arch = "wasm32")]
+        let has_image = {
+            let image = texture.borrow().external_image.clone();
+            let stale = self
+                .textures_2d
+                .get(&id)
+                .is_none_or(|cached| cached.version != version);
+            match image
+                .filter(|_| stale)
+                .map(|i| external_image::ready_size(&i))
+            {
+                Some(Some((width, height))) => {
+                    texture.set_size(width, height);
+                    true
+                }
+                Some(None) => {
+                    if let Some(gpu) = self.keep_texture_2d(texture, version) {
+                        return gpu;
+                    }
+                    let (width, height) = PLACEHOLDER_SIZE;
+                    texture.set_size(width, height);
+                    false
+                }
+                None => true,
+            }
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let has_image = true;
+
         let mip_level_count = texture.mip_level_count();
         let layers = texture.borrow().depth.max(1);
         let auto_mipmaps = texture.borrow().mipmaps_auto_update && !texture.has_mipmaps();
@@ -8330,7 +8364,11 @@ impl Renderer {
                 return cached.gpu.clone();
             }
             let gpu = cached.gpu.clone();
-            self.upload_texture_2d(&gpu, texture);
+            if !self.upload_texture_2d(&gpu, texture) {
+                return self
+                    .keep_texture_2d(texture, version)
+                    .expect("three-rs: the cached texture was just read");
+            }
             if mip_level_count > 1 && auto_mipmaps {
                 self.generate_mipmaps(&gpu, format, mip_level_count, layers);
             }
@@ -8349,7 +8387,52 @@ impl Renderer {
             return gpu;
         }
 
+        let mut gpu = self.create_texture_2d(texture);
+        if !texture.is_storage() && has_image {
+            if self.upload_texture_2d(&gpu, texture) {
+                // `Textures.updateTexture()` generates only when
+                // `texture.mipmaps` is empty: page-supplied levels are uploaded
+                // as they are.
+                if mip_level_count > 1 && auto_mipmaps {
+                    self.generate_mipmaps(&gpu, format, mip_level_count, layers);
+                }
+            } else if let Some(kept) = self.keep_texture_2d(texture, version) {
+                return kept;
+            } else {
+                let (width, height) = PLACEHOLDER_SIZE;
+                texture.set_size(width, height);
+                gpu = self.create_texture_2d(texture);
+            }
+        }
+
+        texture.set_gpu(gpu.clone());
+        self.textures_2d.insert(
+            id,
+            Texture2DEntry {
+                gpu: gpu.clone(),
+                version,
+                needs_mipmap: false,
+                owner: texture.owner(),
+            },
+        );
+        self.info.build.textures_uploaded += 1;
+        self.info.memory.textures = self.textures_2d.len() + self.cube_textures.len();
+        gpu
+    }
+
+    /// The last upload of a texture whose new image could not be copied, which
+    /// stands for `version` too. The texture has its size again.
+    fn keep_texture_2d(&mut self, texture: &Texture, version: u32) -> Option<wgpu::Texture> {
+        let cached = self.textures_2d.get_mut(&texture.id())?;
+        cached.version = version;
+        texture.set_size(cached.gpu.width(), cached.gpu.height());
+        Some(cached.gpu.clone())
+    }
+
+    /// `WebGPUTextureUtils.createTexture()` for a 2D texture, empty.
+    fn create_texture_2d(&self, texture: &Texture) -> wgpu::Texture {
         let (width, height) = texture.size();
+        let format = texture.format();
 
         // A 32-bit float texture is sampled through a `Filtering` sampler like
         // every other colour texture (`programs::layout_entry`), which wgpu
@@ -8401,51 +8484,33 @@ impl Renderer {
             usage |= wgpu::TextureUsages::STORAGE_BINDING;
         }
 
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+        self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs texture"),
             size: wgpu::Extent3d {
                 width,
                 height,
-                depth_or_array_layers: layers,
+                depth_or_array_layers: texture.borrow().depth.max(1),
             },
-            mip_level_count,
+            mip_level_count: texture.mip_level_count(),
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
             usage,
             view_formats: &[],
-        });
-
-        if !storage {
-            self.upload_texture_2d(&gpu, texture);
-
-            // `Textures.updateTexture()` generates only when `texture.mipmaps` is
-            // empty: page-supplied levels are uploaded as they are.
-            if mip_level_count > 1 && auto_mipmaps {
-                self.generate_mipmaps(&gpu, format, mip_level_count, layers);
-            }
-        }
-
-        texture.set_gpu(gpu.clone());
-        self.textures_2d.insert(
-            id,
-            Texture2DEntry {
-                gpu: gpu.clone(),
-                version,
-                needs_mipmap: false,
-                owner: texture.owner(),
-            },
-        );
-        self.info.build.textures_uploaded += 1;
-        self.info.memory.textures = self.textures_2d.len() + self.cube_textures.len();
-        gpu
+        })
     }
 
     /// The `copyExternalImageToTexture` half of `Textures.updateTexture()`:
     /// mip 0 of `texture`'s image into `gpu`, with `flipY` applied. Shared by
     /// the first upload and every later `needsUpdate` one, so the two cannot
-    /// disagree about the row order or the stride.
-    fn upload_texture_2d(&self, gpu: &wgpu::Texture, texture: &Texture) {
+    /// disagree about the row order or the stride. `false` when a browser
+    /// refused to copy the image, and only then.
+    fn upload_texture_2d(&self, gpu: &wgpu::Texture, texture: &Texture) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        if texture.borrow().external_image.is_some() && !texture.has_mipmaps() {
+            return external_image::copy(&self.queue, gpu, texture);
+        }
+
         let (width, height) = texture.size();
         let format = texture.format();
 
@@ -8461,7 +8526,7 @@ impl Renderer {
         if !inner.mipmaps.is_empty() && as_stored {
             drop(inner);
             self.upload_mipmaps(gpu, texture);
-            return;
+            return true;
         }
 
         // `WebGPUTextureUtils.updateTexture()`: with `texture.mipmaps` set,
@@ -8478,7 +8543,7 @@ impl Renderer {
                     inner.flip_y,
                 );
             }
-            return;
+            return true;
         }
 
         let data = inner
@@ -8487,6 +8552,7 @@ impl Renderer {
             .expect("three-rs: the texture has no image data");
         let size = (width, height, inner.depth.max(1));
         self.write_texture_level(gpu, format, 0, size, data, inner.flip_y);
+        true
     }
 
     /// One level of [`upload_texture_2d`](Self::upload_texture_2d), with

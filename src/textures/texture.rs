@@ -139,9 +139,10 @@ pub struct TextureInner {
     /// the layer count. Zero for every 2-D texture, which is what marks this
     /// one as an array: it is bound as `texture_2d_array<f32>` and sampled with a layer index.
     pub depth: u32,
-    /// `Texture.premultiplyAlpha`. Only `KTX2Loader` sets it, from the DFD's
-    /// `KHR_DF_FLAG_ALPHA_PREMULTIPLIED`; it is recorded, not acted on — three's
-    /// WebGPU backend ignores it for compressed uploads as well.
+    /// `Texture.premultiplyAlpha`, for the copy of a browser's image
+    /// (`Texture::from_external_image`). For other uploads it is recorded,
+    /// from the DFD's `KHR_DF_FLAG_ALPHA_PREMULTIPLIED` by `KTX2Loader`, and
+    /// not acted on, as in three's WebGPU backend.
     pub premultiply_alpha: bool,
     /// `texture.isStorageTexture` — a [`Texture::storage`]: created with
     /// `STORAGE_BINDING`, never uploaded to, written by a compute kernel's
@@ -152,6 +153,10 @@ pub struct TextureInner {
     /// uploads both the same way; a reader of the texels on the CPU does not
     /// treat them the same.
     pub is_data_texture: bool,
+    /// `texture.image` when the browser holds it
+    /// ([`Texture::from_external_image`]).
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) external_image: Option<wgpu::ExternalImageSource>,
 }
 
 /// Cloning is a handle copy, as in JS.
@@ -208,6 +213,8 @@ impl Texture {
                 premultiply_alpha: false,
                 is_storage: false,
                 is_data_texture: false,
+                #[cfg(target_arch = "wasm32")]
+                external_image: None,
             })),
             TextureId::next(),
         )
@@ -619,6 +626,8 @@ impl Texture {
                 premultiply_alpha: inner.premultiply_alpha,
                 is_storage: inner.is_storage,
                 is_data_texture: inner.is_data_texture,
+                #[cfg(target_arch = "wasm32")]
+                external_image: inner.external_image.clone(),
             })),
             TextureId::next(),
         )
@@ -934,6 +943,10 @@ impl Texture {
         );
         let mut inner = self.0.borrow_mut();
         inner.data = Some(data);
+        #[cfg(target_arch = "wasm32")]
+        {
+            inner.external_image = None;
+        }
         inner.version += 1;
     }
 

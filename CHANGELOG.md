@@ -179,6 +179,10 @@ have their own sections after the release they ship with. The format follows [Ke
   feeds its own `OrbitControls`, and gives everything back when dropped.
   `Renderer::request_device( adapter )` makes the device `Renderer::new` would,
   for any host that shares one between renderers.
+- **`Texture::from_external_image` and `set_external_image`**
+  (`CanvasTexture`, and `VideoTexture` over a `<video>`), on `wasm32`: a
+  texture over a canvas, video, image, `ImageBitmap`, `ImageData` or
+  `VideoFrame` the page holds, copied with `copyExternalImageToTexture`.
 
 ### Changed
 

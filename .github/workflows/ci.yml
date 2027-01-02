@@ -101,6 +101,11 @@ jobs:
           cargo build --target wasm32-unknown-unknown -p three-rs-web --example embedded_views
           wasm-bindgen --target web --out-dir target/web-probe --out-name embedded_views \
             target/wasm32-unknown-unknown/debug/examples/embedded_views.wasm
+      - name: Build the browser image probe
+        run: |
+          cargo build --target wasm32-unknown-unknown -p three-rs-web --example external_image_probe
+          wasm-bindgen --target web --out-dir target/web-probe --out-name external_image_probe \
+            target/wasm32-unknown-unknown/debug/examples/external_image_probe.wasm
 
       # Three's screenshots, image.js, puppeteer-core, pngjs and the Chrome
       # three.js' own `npm ci` downloads for its e2e suite.
@@ -123,6 +128,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - run: node tools/web_embedded_views.mjs
+      - run: node tools/web_canvas_texture.mjs
       - run: node tools/web_gate.mjs
       - if: always()
         uses: actions/upload-artifact@v7

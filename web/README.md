@@ -131,6 +131,10 @@ examples pass Three's own screenshots at Three's own threshold, with no skip
 list: the worst is `webgpu_mrt` at 0.08% different pixels against a 0.1%
 limit, then `webgpu_deferred` at 0.06%; 29 of the 40 round to 0.00%.
 
+`tools/web_canvas_texture.mjs` runs `web/examples/external_image_probe.rs` in
+the same Chrome, to check `Texture::from_external_image` against every kind of
+source. Its header has the two commands that build it.
+
 ## Where the assets come from
 
 Nothing of three.js' is committed here, the same promise `examples/gallery.rs`

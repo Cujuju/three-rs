@@ -18,7 +18,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | helpers | 13 | 12 | 1 | 0 | 0 | 92% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 15 | 16 | 3 | 2 | 44% |
-| textures | 18 | 11 | 3 | 1 | 3 | 73% |
+| textures | 18 | 12 | 3 | 1 | 2 | 75% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 61 | 4 | 20 | 22 | 72% |
-| **total** | **1340** | **1003** | **132** | **90** | **115** | **82%** |
+| **total** | **1340** | **1004** | **132** | **90** | **114** | **82%** |
 
 TSL by family:
 
@@ -406,7 +406,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## textures
 
-18 rows: 11 Present, 3 Partial, 1 Absent, 3 N.A..
+18 rows: 12 Present, 3 Partial, 1 Absent, 2 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -420,7 +420,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `CompressedArrayTexture` | Present | Texture::compressed_array (src/textures/compressed_texture.rs:58) | tests/ktx2_loader.rs; webgpu_textures_2d-array_compressed |  |
 | `CompressedCubeTexture` | Partial | Ktx2Class::CompressedCubeTexture (src/loaders/ktx2_loader.rs) | tests/ktx2_loader.rs | parsed only; into_texture errors, no upload path (docs/nodes.md) |
 | `CubeTexture` | Present | CubeTexture (src/textures/cube_texture.rs:113) | webgpu_cubemap_mix, webgpu_materials_envmaps |  |
-| `CanvasTexture` | N.A. | — | — | DOM canvas; no definition (FlakesTexture builds a Texture) |
+| `CanvasTexture` | Present | Texture::from_external_image (src/textures/external_image.rs:30) | tools/web_canvas_texture.mjs (headless Chrome) | wasm32 only; natively a canvas is bytes, `Texture::new` and `set_data` |
 | `HTMLTexture` | N.A. | — | — | DOM element |
 | `DepthTexture` | Present | DepthTexture (src/textures/depth_texture.rs:125) | tests/nodes_shadow_filters.rs; webgpu_depth_texture |  |
 | `CubeDepthTexture` | Present | CubeDepthTexture (src/textures/cube_depth_texture.rs:34) | webgpu_shadowmap_pointlight | internal point-shadow use |

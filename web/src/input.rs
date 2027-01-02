@@ -214,6 +214,7 @@ fn wheel_event(
     three_rs::addons::controls::WheelEvent {
         client_x,
         client_y,
+        delta_x: event.delta_x(),
         delta_y: event.delta_y(),
         // `WheelEvent.DOM_DELTA_PIXEL` / `_LINE` / `_PAGE`, which the port
         // scales exactly as `OrbitControls._customWheelEvent` does.
@@ -223,6 +224,8 @@ fn wheel_event(
             _ => WheelDelta::Pixel,
         },
         ctrl_key: event.ctrl_key() && !control_held,
+        meta_key: event.meta_key(),
+        shift_key: event.shift_key(),
     }
 }
 

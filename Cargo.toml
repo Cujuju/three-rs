@@ -114,7 +114,9 @@ wgpu = { version = "30.0.1", default-features = false, features = ["metal"] }
 # `webgpu` is wgpu's `navigator.gpu` backend: it talks to the browser's own
 # WebGPU implementation through web-sys rather than to a driver.
 #
-# `web-sys` and `js-sys` are the browser's two clocks:
+# `web-sys` and `js-sys` are the browser's two clocks, and the images of
+# `Texture::from_external_image` (`src/textures/external_image.rs`), whose
+# types wgpu enables and whose refusals go to `console`.
 # `src/utils/time.rs` reads `window.performance.now()` and `Date.now()`, which
 # is what a page's `Timer`, its `Date.now() * 0.001` and the TSL `time` node
 # all run on. The feature list is the minimum that reaches
@@ -133,6 +135,7 @@ web-sys = { version = "0.3", features = [
     "Node",
     "Performance",
     "Window",
+    "console",
 ] }
 js-sys = "0.3"
 
