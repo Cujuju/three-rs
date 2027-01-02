@@ -30,7 +30,6 @@
 
 use super::MaterialKind;
 use super::MeshBasicNodeMaterial;
-use crate::lights::LightKind;
 use crate::materials::node_material::SetupContext;
 
 /// A field of [`MeshBasicNodeMaterial`] that some kinds read and others do
@@ -547,12 +546,6 @@ pub(crate) enum Flow {
 /// object as well as the material.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DrawRule {
-    /// The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`,
-    /// `D_GGX_Anisotropic`) is not ported, so under a point, spot or
-    /// directional light the highlight would be the isotropic one. The
-    /// indirect bent normal is ported, which is why `anisotropy` is in
-    /// Physical's [`reads`](KindTable::reads) and an unlit page is quiet.
-    DirectAnisotropy,
     /// `PointsNodeMaterial.setupVertexSprite()` is ported for a `sizeNode`
     /// without size attenuation, which is what the ladder draws; on a
     /// `Sprite`, `sizeAttenuation` and a `size` without `sizeNode` are not.
@@ -568,23 +561,6 @@ impl DrawRule {
     ) -> Vec<&'static str> {
         let mut fields = Vec::new();
         match self {
-            DrawRule::DirectAnisotropy => {
-                let kinds = setup.lights.iter().map(|light| light.kind);
-                let batched = setup.light_data.iter().map(|node| node.kind());
-                let direct_light = kinds.chain(batched).any(|kind| {
-                    matches!(
-                        kind,
-                        LightKind::Point
-                            | LightKind::Spot
-                            | LightKind::Projector
-                            | LightKind::Directional
-                            | LightKind::Sun
-                    )
-                });
-                if material.anisotropy > 0.0 && direct_light && material.lights {
-                    fields.push("anisotropy (under a direct light)");
-                }
-            }
             DrawRule::SpriteSize => {
                 if setup.sprite {
                     if material.size_attenuation {
@@ -852,7 +828,7 @@ impl MaterialKind {
                     SSS,
                 ],
                 loud: &[EnvMap],
-                draw: &[DrawRule::DirectAnisotropy],
+                draw: &[],
             },
             MaterialKind::Normal => KindTable {
                 flow: Flow::Normal,
@@ -1463,14 +1439,10 @@ mod tests {
         }
     }
 
-    /// The draw-time rules: Physical's anisotropy under a direct light, and
-    /// a Points material's size on a `Sprite`.
+    /// The draw-time rule: a Points material's size on a `Sprite`.
     #[test]
     fn draw_rules_need_the_draw() {
-        let lit = context(MaterialKind::Physical);
         let unlit = SetupContext::default();
-        let mut physical = material(MaterialKind::Physical);
-        physical.anisotropy = 1.0;
         let unsupported = |material: &MeshBasicNodeMaterial, setup: &SetupContext| {
             let table = material.kind.table();
             table
@@ -1479,14 +1451,6 @@ mod tests {
                 .flat_map(|rule| rule.unsupported(material, setup))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(
-            unsupported(&physical, &lit),
-            ["anisotropy (under a direct light)"]
-        );
-        assert!(unsupported(&physical, &unlit).is_empty());
-        let mut standard = material(MaterialKind::Standard);
-        standard.anisotropy = 1.0;
-        assert!(unsupported(&standard, &lit).is_empty());
 
         let on_sprite = context(MaterialKind::Points);
         let mut points = material(MaterialKind::Points);

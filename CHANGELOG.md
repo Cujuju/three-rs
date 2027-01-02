@@ -18,6 +18,11 @@ have their own sections after the release they ship with. The format follows [Ke
   `thickness_node`, `attenuation_distance_node` and `attenuation_color_node`.
 - `materials`: `ao_node` on every lit kind and `shininess_node` on Phong.
 
+### Fixed
+
+- An anisotropic material's highlight under a direct light is stretched, as
+  three's is. It was round, and the renderer warned so.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

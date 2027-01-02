@@ -12,7 +12,7 @@
 		<script type="module">
 
 			import * as THREE from 'three/webgpu';
-			import { float, vec3 } from 'three/tsl';
+			import { float, vec2, vec3 } from 'three/tsl';
 
 			// A texture each, so that a line names the map it reads.
 			function map() {
@@ -49,11 +49,17 @@
 			volume.attenuationDistanceNode = float( 3 );
 			volume.attenuationColorNode = vec3( 0.9, 0.8, 0.7 );
 
+			const anisotropy = new THREE.MeshPhysicalNodeMaterial();
+			anisotropy.anisotropyNode = vec2( 0.3, 0.4 );
+
+			const anisotropy_retro = anisotropy.clone();
+			anisotropy_retro.retroreflectivityNode = float( 0.5 );
+
 			const phong = new THREE.MeshPhongNodeMaterial();
 			phong.shininessNode = float( 12 );
 			phong.aoNode = float( 0.75 );
 
-			const scenes = Object.entries( { maps, nodes, volume, phong } ).map( ( [ name, material ] ) => {
+			const scenes = Object.entries( { maps, nodes, volume, anisotropy, anisotropy_retro, phong } ).map( ( [ name, material ] ) => {
 
 				material.name = name;
 				const scene = new THREE.Scene();

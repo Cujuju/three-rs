@@ -1,6 +1,6 @@
 # `webgpu_loader_gltf_anisotropy`
 
-2026-09-25: regraded against three.js 5f610f5 (the cube PMREM of 2f80402, #146): 94 of 100000 pixels (was 27); the anisotropic `clampedAlphaT` of 2f80402 has no port path yet.
+2026-09-25: regraded against three.js 5f610f5 (the cube PMREM of 2f80402, #146): 94 of 100000 pixels (was 27); the anisotropic `clampedAlphaT` of 2f80402 had no port path yet.
 
 Status: **green.** 27 of 100000 pixels against three.js r186's own
 `test/e2e/image.js`, threshold 0.1%. Intel Iris Xe, Mesa 25.3.6, wgpu 30.0.1
@@ -74,7 +74,7 @@ GUI knob at its default; this page is the one that needs it.
 * **Writing the anisotropic GGX anyway.** `D_GGX_Anisotropic` and
   `V_GGX_SmithCorrelated_Anisotropic` sit behind `direct()`, and this scene has
   no lights, so nothing on the ladder would grade them. An unverified lobe in
-  the lighting model is worse than a missing one. §26.5.
+  the lighting model is worse than a missing one. Ported later: §26.5.
 * **A separate transmission render target.** Three reuses the canvas's own
   resolved colour texture and mips it in place; a second target would have
   meant a second resolve and a different frame from the dump's.
@@ -87,7 +87,6 @@ GUI knob at its default; this page is the one that needs it.
 
 ## What was left out
 
-* The anisotropic GGX (above), and with it `AlphaT`'s effect on direct light.
 * Double-pass transmission (`side === DoubleSide`): the lamp's glass is
   single-sided.
 * Dispersion, iridescence, sheen and retroreflection — other flags of the same

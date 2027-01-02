@@ -2690,12 +2690,10 @@ the glow missing. §26.6 lists the pixel counts.
 ### 26.5 What the frame cannot check
 
 * **The anisotropic GGX.** `D_GGX_Anisotropic` / `V_GGX_SmithCorrelated_Anisotropic`
-  are behind `direct()`, and this scene has no lights. They are deliberately
-  left out of the lighting model rather than wired blind: nothing on this
-  ladder would grade them, and an unverified lobe in the lighting model is
-  worse than a missing one. The functions themselves now exist as standalone
-  TSL, with their WGSL gated against three's (§78.1). The rung that adds a
-  light to an anisotropic material wires them into `BRDF_GGX`.
+  are behind `direct()`, and this scene has no lights.
+  `tests/nodes_physical_inputs_wgsl.rs` holds `BRDF_GGX`'s branch to three's
+  WGSL, and `tests/renderer_anisotropy.rs` checks which way it stretches the
+  highlight.
 * **`anisotropyMap`'s rotation.** The barn lamp's anisotropy texture is read and
   its `rg` rotate the vector, but the strength-only path (no texture) is not
   separately graded here.
@@ -7742,10 +7740,7 @@ layout functions emitted under three's names, so a graph can call them.
 for a `RectAreaLight`. When this batch landed nothing in the port's own
 lighting called the others:
 
-- `BRDF_GGX`'s anisotropic branch is still not wired. §26.5 explains why:
-  no rung lights an anisotropic material, so the lobe would go into the
-  lighting model ungraded. The functions' WGSL now matches three's, but the
-  light the lobe would produce is still unchecked.
+- `BRDF_GGX`'s anisotropic branch came later (§26.5).
 - `Schlick_to_F0`'s only callers in three's nodes are in the iridescence
   block of `PhysicalLightingModel.start()`, which turns `evalIridescence`'s
   Fresnel into the iridescence F0s.
