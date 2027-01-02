@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
-| addons/loaders | 73 | 20 | 7 | 46 | 0 | 27% |
+| addons/loaders | 73 | 21 | 7 | 45 | 0 | 29% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 42 | 4 | 39 | 22 | 49% |
-| **total** | **1340** | **957** | **134** | **134** | **115** | **78%** |
+| **total** | **1340** | **958** | **134** | **133** | **115** | **78%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 20 Present, 7 Partial, 46 Absent, 0 N.A..
+73 rows: 21 Present, 7 Partial, 45 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -710,7 +710,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `NRRDLoader` | Absent | — | — |  |
 | `OBJLoader` | Partial | ObjLoader (src/loaders/obj_loader.rs:65) | tests/loaders_obj.rs (byte oracle against three's parse under node); webgpu_postprocessing_outline (graded) | an object of lines or points with several materials is refused; usemtl names not carried onto materials |
 | `PCDLoader` | Present | PcdLoader (src/loaders/pcd_loader.rs:40) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
-| `PDBLoader` | Absent | — | — |  |
+| `PDBLoader` | Present | PdbLoader (src/loaders/pdb_loader.rs:44) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `PLYLoader` | Present | PlyLoader (src/loaders/ply_loader.rs:51) | tests/loaders_ply.rs; webgpu_lights_spotlight (graded) | lenient, as three's |
 | `PVRLoader` | Absent | — | — |  |
 | `RGBELoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:76) | tests/hdr_loader.rs | deprecated alias of HDRLoader (r180); no RgbeLoader alias, use HdrLoader |
