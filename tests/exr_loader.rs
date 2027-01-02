@@ -5,9 +5,13 @@
 //! `040full.exr`, the matcap `webgpu_materials_matcap` loads, and over ten
 //! small files it writes itself for the codecs, channel layouts and tilings no
 //! vendor file has. Each is decoded to half and to float and recorded as an
-//! FNV-1a-64 over every byte.
+//! FNV-1a-64 over every byte. `codecs` holds the files in `tests/exr/files` to
+//! the same: the other compressions, deep data and several parts.
 //!
 //! Regenerate with `node tests/exr/gen.mjs` after a vendor bump.
+
+#[path = "exr/codecs.rs"]
+mod codecs;
 
 use three_rs::loaders::{ExrLoader, ExrTexData, HdrData};
 use three_rs::testing::three_js_dir;
@@ -140,13 +144,10 @@ fn load_makes_the_data_texture() {
 }
 
 #[test]
-fn what_is_not_ported_or_not_an_exr_is_an_error() {
-    let piz = std::fs::read(textures().join("piz_compressed.exr")).unwrap();
-    let message = ExrLoader::new().parse(&piz).unwrap_err().to_string();
+fn what_is_not_an_exr_is_an_error() {
+    let message = ExrLoader::new().parse(b"#?RADIANCE").unwrap_err();
+    let message = message.to_string();
     assert!(message.starts_with("THREE.EXRLoader: "), "{message}");
-    assert!(message.contains("PIZ"), "{message}");
-
-    assert!(ExrLoader::new().parse(b"#?RADIANCE").is_err());
     assert!(ExrLoader::new().parse(&[]).is_err());
 
     // Cut anywhere, the file is an error and never a panic.

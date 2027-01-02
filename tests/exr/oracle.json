@@ -282,5 +282,975 @@
 				15360
 			]
 		}
+	],
+	"files": [
+		{
+			"file": "examples/textures/memorial.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 512,
+			"height": 768,
+			"format": "Rgba",
+			"attributes": [
+				"FILE_NAME",
+				"LUMINANCE",
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				8448,
+				6368,
+				4480,
+				15360
+			],
+			"half": "95d58401f54328c4",
+			"float": "e7ad7f463b2ee421"
+		},
+		{
+			"file": "examples/textures/piz_compressed.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 1024,
+			"height": 512,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				11085,
+				10447,
+				9688,
+				15360
+			],
+			"half": "816f62c3c2ab0fa2",
+			"float": "3f26fd8cb645d42e"
+		},
+		{
+			"file": "none.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				15569,
+				13376,
+				13585,
+				15360
+			],
+			"half": "1d015ca2985cb0af",
+			"float": "d45e774170bd67ee"
+		},
+		{
+			"file": "rle.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				12561,
+				15569,
+				13376,
+				13584
+			],
+			"half": "bb175146fb852e44",
+			"float": "808f361dd40f9a1a"
+		},
+		{
+			"file": "zips_float.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				16208,
+				14560,
+				14816,
+				15360
+			],
+			"half": "ded0b79ee4d5bc01",
+			"float": "629d292ecb03119a"
+		},
+		{
+			"file": "zip.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				12560,
+				15568,
+				13377,
+				13585
+			],
+			"half": "15b1edc45b82cf0d",
+			"float": "72e37c84a01b77ba"
+		},
+		{
+			"file": "zip.exr",
+			"part": 0,
+			"outputFormat": "Rg",
+			"width": 37,
+			"height": 41,
+			"format": "Rg",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				12560,
+				15568,
+				12641,
+				15632
+			],
+			"half": "ef103cae14e5d85d",
+			"float": "582c475bbadffec8"
+		},
+		{
+			"file": "zip.exr",
+			"part": 0,
+			"outputFormat": "Red",
+			"width": 37,
+			"height": 41,
+			"format": "Red",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				12560,
+				12641,
+				12736,
+				12832
+			],
+			"half": "59d435c83fdeb6de",
+			"float": "0c4e7942f99040c4"
+		},
+		{
+			"file": "zip_stored.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 9,
+			"height": 20,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				14415,
+				14223,
+				13448,
+				15360
+			],
+			"half": "0544cb83c088feee",
+			"float": "1c4d148b064f58a7"
+		},
+		{
+			"file": "zip_y.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				14816,
+				14816,
+				14816,
+				15360
+			],
+			"half": "177eaf984c6c1e73",
+			"float": "5aae4c2deb7361b1"
+		},
+		{
+			"file": "zip_y.exr",
+			"part": 0,
+			"outputFormat": "Rg",
+			"width": 37,
+			"height": 41,
+			"format": "Rg",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				14816,
+				14816,
+				15008,
+				15008
+			],
+			"half": "fde8ba8a72445365",
+			"float": "caf55584b8223dbd"
+		},
+		{
+			"file": "zip_y.exr",
+			"part": 0,
+			"outputFormat": "Red",
+			"width": 37,
+			"height": 41,
+			"format": "Red",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				14816,
+				15008,
+				15200,
+				15392
+			],
+			"half": "28c5d0d472b6f7cf",
+			"float": "11930b32df536ea4"
+		},
+		{
+			"file": "zip_yc.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				15896,
+				15432,
+				15959,
+				15360
+			],
+			"half": "19d77bce240fcd1c",
+			"float": "721ad28664c30b0e"
+		},
+		{
+			"file": "zip_yc.exr",
+			"part": 0,
+			"outputFormat": "Rg",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				15896,
+				15432,
+				15959,
+				15360
+			],
+			"half": "19d77bce240fcd1c",
+			"float": "721ad28664c30b0e"
+		},
+		{
+			"file": "zip_yc.exr",
+			"part": 0,
+			"outputFormat": "Red",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				15896,
+				15432,
+				15959,
+				15360
+			],
+			"half": "19d77bce240fcd1c",
+			"float": "721ad28664c30b0e"
+		},
+		{
+			"file": "pxr24.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				12561,
+				15569,
+				13377,
+				13584
+			],
+			"half": "0b858fca961c3554",
+			"float": "123b063658c25d1a"
+		},
+		{
+			"file": "pxr24_float.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				16208,
+				14560,
+				14816,
+				15360
+			],
+			"half": "ded0b79ee4d5bc01",
+			"float": "629d292ecb03119a"
+		},
+		{
+			"file": "b44.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				15057,
+				51390,
+				7078,
+				15360
+			],
+			"half": "ca3eaf4236ef27ae",
+			"float": "4b9c1244bcac2362"
+		},
+		{
+			"file": "b44a.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				3046,
+				5876,
+				1562,
+				4476
+			],
+			"half": "3aa511289a674caa",
+			"float": "f4a99af56259362c"
+		},
+		{
+			"file": "b44a_yc.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				5281,
+				5228,
+				5593,
+				15360
+			],
+			"half": "eece4a01df3095ed",
+			"float": "6ba90e774e244f71"
+		},
+		{
+			"file": "dwaa.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				13406,
+				40718,
+				9833,
+				15360
+			],
+			"half": "efc8a24b2b4ba629",
+			"float": "2a319e2eb86c1b4c"
+		},
+		{
+			"file": "dwaa_deflate.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				13668,
+				1439,
+				12575,
+				15360
+			],
+			"half": "aebb7e5b26b2414b",
+			"float": "7020331399226d64"
+		},
+		{
+			"file": "dwab_y.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth"
+			],
+			"first": [
+				10327,
+				10327,
+				10327,
+				15360
+			],
+			"half": "d23f9bc8a70f31bf",
+			"float": "d5e6edfdc62d21a5"
+		},
+		{
+			"file": "tiles.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"tiles"
+			],
+			"first": [
+				14416,
+				12753,
+				15665,
+				13057
+			],
+			"half": "776038bab781fd95",
+			"float": "ea8e1fc77e54d5ad"
+		},
+		{
+			"file": "tiles_mipmap.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"tiles"
+			],
+			"first": [
+				15040,
+				16096,
+				12032,
+				15360
+			],
+			"half": "afb2aa79a162d65c",
+			"float": "af51d2c81a3801bb"
+		},
+		{
+			"file": "deep.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				0,
+				0,
+				0,
+				0
+			],
+			"half": "7b33a30126725d1c",
+			"float": "590244a53341d7da"
+		},
+		{
+			"file": "deep.exr",
+			"part": 0,
+			"outputFormat": "Rg",
+			"width": 37,
+			"height": 41,
+			"format": "Rg",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				0,
+				0,
+				15520,
+				15600
+			],
+			"half": "33ae1f017b85cdac",
+			"float": "0f72786cf1ca5c4b"
+		},
+		{
+			"file": "deep.exr",
+			"part": 0,
+			"outputFormat": "Red",
+			"width": 37,
+			"height": 41,
+			"format": "Red",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				0,
+				15520,
+				16329,
+				16633
+			],
+			"half": "6232ac219b44fcab",
+			"float": "331b4b081a4e13e1"
+		},
+		{
+			"file": "deep_rle.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				0,
+				0,
+				0,
+				0
+			],
+			"half": "7b33a30126725d1c",
+			"float": "590244a53341d7da"
+		},
+		{
+			"file": "deep_none.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 9,
+			"height": 7,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				16915,
+				16166,
+				14593,
+				12728
+			],
+			"half": "ee913eaac7f2a980",
+			"float": "8821d27ec891be5a"
+		},
+		{
+			"file": "multipart.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"name",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				12561,
+				15569,
+				13377,
+				13585
+			],
+			"half": "8783eb05ec1085d5",
+			"float": "a8990cdd7ebb187a"
+		},
+		{
+			"file": "multipart.exr",
+			"part": 1,
+			"outputFormat": "Rgba",
+			"width": 11,
+			"height": 18,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"name",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				16128,
+				12032,
+				15920,
+				15360
+			],
+			"half": "a411f146491ad345",
+			"float": "77521a51ae4cf854"
+		},
+		{
+			"file": "multipart.exr",
+			"part": 9,
+			"outputFormat": "Rgba",
+			"width": 11,
+			"height": 18,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"name",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				16128,
+				12032,
+				15920,
+				15360
+			],
+			"half": "a411f146491ad345",
+			"float": "77521a51ae4cf854"
+		},
+		{
+			"file": "multipart_deep.exr",
+			"part": 0,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"name",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				0,
+				0,
+				0,
+				0
+			],
+			"half": "7b33a30126725d1c",
+			"float": "590244a53341d7da"
+		},
+		{
+			"file": "multipart_deep.exr",
+			"part": 1,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"name",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				15360,
+				15360,
+				15360,
+				15360
+			],
+			"half": "76e6fe226257f80c",
+			"float": "a4de4a56d7cbec8a"
+		},
+		{
+			"file": "multipart_deep.exr",
+			"part": 9,
+			"outputFormat": "Rgba",
+			"width": 37,
+			"height": 41,
+			"format": "Rgba",
+			"attributes": [
+				"channels",
+				"compression",
+				"dataWindow",
+				"displayWindow",
+				"lineOrder",
+				"pixelAspectRatio",
+				"screenWindowCenter",
+				"screenWindowWidth",
+				"name",
+				"type",
+				"chunkCount"
+			],
+			"first": [
+				15360,
+				15360,
+				15360,
+				15360
+			],
+			"half": "76e6fe226257f80c",
+			"float": "a4de4a56d7cbec8a"
+		}
 	]
 }

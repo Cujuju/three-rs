@@ -92,7 +92,7 @@ pub(super) fn zeroed<T: Copy + Default>(
 
 /// The most bytes an image may decode to: 16384 texels a side, the most WebGPU
 /// offers, of eight bytes. A few bytes of header can ask for any size.
-const MAX_IMAGE_BYTES: usize = 16384 * 16384 * 8;
+pub(super) const MAX_IMAGE_BYTES: usize = 16384 * 16384 * 8;
 
 /// An image's buffer, its length the product of `sizes`: an error where that
 /// passes [`MAX_IMAGE_BYTES`] or there is no memory for it.

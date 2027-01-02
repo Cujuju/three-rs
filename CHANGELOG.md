@@ -62,6 +62,10 @@ have their own sections after the release they ship with. The format follows [Ke
 - `FbxLoader` reads binary files, textures and embedded images, skins, morph
   targets, cameras, lights, NURBS curves and animations, where it read ASCII
   static meshes and refused the rest.
+- **EXR.** `ExrLoader` reads the PIZ, PXR24, B44, B44A, DWAA and DWAB
+  compressions, deep scanlines and files of several parts (`set_part`), and
+  gives RG or red texels with `set_output_format`. `ExrTexData` has the
+  decoded part's `header` and `format`.
 
 ### Changed
 

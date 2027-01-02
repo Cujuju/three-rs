@@ -13,7 +13,7 @@ mod dds_loader;
 #[doc(hidden)]
 pub mod draco;
 mod draco_loader;
-mod exr_loader;
+mod exr;
 mod fbx;
 mod file_loader;
 mod font_loader;
@@ -75,7 +75,10 @@ pub use compressed_texture_loader::CompressedTexData;
 pub use cube_texture_loader::CubeTextureLoader;
 pub use dds_loader::DdsLoader;
 pub use draco_loader::DracoLoader;
-pub use exr_loader::{ExrLoader, ExrTexData};
+pub use exr::{
+    ExrAttribute, ExrChannel, ExrCompression, ExrFormat, ExrHeader, ExrLevelMode, ExrLoader,
+    ExrPixelType, ExrTexData, ExrTiles,
+};
 pub use fbx::{Fbx, FbxLoader};
 pub use file_loader::FileLoader;
 pub use font_loader::{Font, FontLoader, TextDirection};
