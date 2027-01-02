@@ -240,6 +240,12 @@ impl NodeFrameState {
     /// to put back with [`end_render`](Self::end_render).
     pub(crate) fn begin_render(&mut self, now: f64) -> u64 {
         self.open(now);
+        self.enter_call()
+    }
+
+    /// `nodeFrame.renderId = this.info.calls`, which `compute()` does too: take
+    /// a new id and return the one to put back after the call.
+    pub(crate) fn enter_call(&mut self) -> u64 {
         self.renders += 1;
         std::mem::replace(&mut self.render_id, self.renders)
     }

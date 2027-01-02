@@ -229,6 +229,9 @@ have their own sections after the release they ship with. The format follows [Ke
   with a mip chain, each with a level to read.
 - TSL `stack` with `if_`, `else_if`, `else_`, `switch`, `case` and
   `default_case`; `switch` on its own; `parameter`; and `overloading_fn`.
+- TSL `uniform_group`, `shared_uniform_group` and `frame_group`: a uniform
+  block of its own, written once, once a frame or once a render. Put a uniform
+  in one with `set_group`.
 
 ### Changed
 

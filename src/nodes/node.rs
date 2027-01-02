@@ -162,23 +162,117 @@ pub enum UniformGroup {
     CameraIndex,
     /// `objectGroup` — per render object: model matrices, material values.
     Object,
+    /// A group an application made; see [`UniformGroupNode`].
+    Named(UniformGroupNode),
 }
 
 impl UniformGroup {
-    /// The order the groups take their `@group( n )` indices in, each one
-    /// only when it has a binding.
-    pub(crate) const ORDER: [UniformGroup; 3] = [
-        UniformGroup::Render,
-        UniformGroup::CameraIndex,
-        UniformGroup::Object,
-    ];
+    /// `UniformGroupNode.order`, by which the groups take their
+    /// `@group( n )` indices.
+    pub(crate) fn order(self) -> i32 {
+        match self {
+            UniformGroup::Render | UniformGroup::CameraIndex => SHARED_GROUP_ORDER,
+            UniformGroup::Object => OBJECT_GROUP_ORDER,
+            UniformGroup::Named(group) => group.0.order,
+        }
+    }
 
     pub(crate) fn struct_name(self) -> &'static str {
         match self {
             UniformGroup::Render => "render",
             UniformGroup::CameraIndex => "cameraIndex",
             UniformGroup::Object => "object",
+            UniformGroup::Named(group) => group.name(),
         }
+    }
+}
+
+/// `sharedUniformGroup()`'s default `order`, and `renderGroup`'s.
+pub(crate) const SHARED_GROUP_ORDER: i32 = 0;
+/// `objectGroup`'s `order`.
+const OBJECT_GROUP_ORDER: i32 = 1;
+
+/// `UniformGroupNode` — a uniform block of its own, written when its update
+/// type says so rather than on every draw. Made by
+/// [`uniform_group`](crate::nodes::tsl::uniform_group), and given to a uniform
+/// with [`NodeRef::set_group`].
+///
+/// It is a `Copy` handle to data that lives as long as the program, as
+/// three's module-level groups do; make one per block, not one per frame.
+#[derive(Clone, Copy)]
+pub struct UniformGroupNode(&'static UniformGroupData);
+
+struct UniformGroupData {
+    name: &'static str,
+    order: i32,
+    update_type: crate::nodes::NodeUpdateType,
+    version: Cell<u64>,
+}
+
+impl UniformGroupNode {
+    pub(crate) fn new(
+        name: &'static str,
+        order: i32,
+        update_type: crate::nodes::NodeUpdateType,
+    ) -> Self {
+        Self(Box::leak(Box::new(UniformGroupData {
+            name,
+            order,
+            update_type,
+            version: Cell::new(0),
+        })))
+    }
+
+    /// `group.name`: the block's name in the generated WGSL.
+    pub fn name(self) -> &'static str {
+        self.0.name
+    }
+
+    /// `group.needsUpdate = true`: write the block's values again at the next
+    /// draw. What a group with [`NodeUpdateType::None`] waits for.
+    ///
+    /// [`NodeUpdateType::None`]: crate::nodes::NodeUpdateType::None
+    pub fn needs_update(self) {
+        self.0.version.set(self.0.version.get() + 1);
+    }
+
+    /// `NodeManager.updateGroup()`: a block written under one stamp is
+    /// written again only under another. `None` writes on every draw.
+    pub(crate) fn stamp(self, frame_id: u64, render_id: u64) -> Option<(u64, u64)> {
+        use crate::nodes::NodeUpdateType::*;
+        let tick = match self.0.update_type {
+            None => 0,
+            Frame => frame_id,
+            Render => render_id,
+            Object => return Option::None,
+        };
+        Some((self.0.version.get(), tick))
+    }
+}
+
+impl PartialEq for UniformGroupNode {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for UniformGroupNode {}
+
+impl Hash for UniformGroupNode {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.0 as *const UniformGroupData as usize).hash(state);
+    }
+}
+
+impl std::fmt::Debug for UniformGroupNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "UniformGroupNode( {} )", self.0.name)
+    }
+}
+
+impl From<UniformGroupNode> for UniformGroup {
+    fn from(group: UniformGroupNode) -> Self {
+        UniformGroup::Named(group)
     }
 }
 
@@ -2932,5 +3026,33 @@ impl std::fmt::Debug for BufferSource {
                 .field("value", value)
                 .finish(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_uniform_group_is_stamped_by_its_update_type() {
+        use crate::nodes::NodeUpdateType;
+        let group = |update_type| UniformGroupNode::new("block", 0, update_type);
+        let same = |group: UniformGroupNode, a: (u64, u64), b: (u64, u64)| {
+            let stamp = group.stamp(a.0, a.1);
+            stamp.is_some() && stamp == group.stamp(b.0, b.1)
+        };
+
+        let frame = group(NodeUpdateType::Frame);
+        assert!(same(frame, (1, 1), (1, 2)));
+        assert!(!same(frame, (1, 2), (2, 2)));
+        let render = group(NodeUpdateType::Render);
+        assert!(!same(render, (1, 1), (1, 2)));
+        assert!(!same(group(NodeUpdateType::Object), (1, 1), (1, 1)));
+
+        let manual = group(NodeUpdateType::None);
+        assert!(same(manual, (1, 1), (2, 3)));
+        let before = manual.stamp(1, 1);
+        manual.needs_update();
+        assert_ne!(before, manual.stamp(1, 1));
     }
 }

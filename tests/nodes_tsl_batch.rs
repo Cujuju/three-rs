@@ -23,7 +23,9 @@ use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::Matrix2;
 use three_rs::nodes::builder::VertexBufferSource;
 use three_rs::nodes::tsl::*;
-use three_rs::nodes::{ComputeFlow, ComputeProgram, Node, NodeBuilder, NodeProgram, NodeRef, Type};
+use three_rs::nodes::{
+    ComputeFlow, ComputeProgram, Node, NodeBuilder, NodeProgram, NodeRef, NodeUpdateType, Type,
+};
 
 /// The program for a `MeshBasicNodeMaterial` whose `fragmentNode` is `node`,
 /// set up for a geometry with or without a `tangent` attribute.
@@ -3141,4 +3143,49 @@ fn overloading_fn_picks_by_arguments() {
     let ours = fragment(node);
     assert_eq!(codes(&ours), codes(&fixture("overloading_fn")));
     assert_body_of("overloading_fn", ours);
+}
+
+/// The `@group` a uniform block is bound at.
+fn group_of(wgsl: &str, block: &str) -> u32 {
+    let at = wgsl
+        .find(&format!("var<uniform> {block} :"))
+        .unwrap_or_else(|| panic!("no block {block}:\n{wgsl}"));
+    let group = wgsl[..at].rsplit("@group(").next().unwrap();
+    group.split(')').next().unwrap().trim().parse().unwrap()
+}
+
+/// `uniformGroup()`, `sharedUniformGroup()` and `frameGroup`: each names a
+/// block of its own, bound in the order of its `order`.
+#[test]
+fn uniform_groups_are_blocks_in_order() {
+    let value = |v: f64| uniform_value(Type::F32, vec![v]);
+    let ours = fragment(vec4_join(vec![
+        value(1.0).set_group(uniform_group("late", 2, NodeUpdateType::Object)),
+        value(2.0).set_group(shared_uniform_group("early", -1, NodeUpdateType::Render)),
+        value(3.0).set_group(frame_group()).add(value(4.0)),
+        value(5.0).set_group(uniform_group("plain", 1, NodeUpdateType::Object)),
+    ]));
+    let theirs = fixture("uniform_groups");
+    assert_body_of("uniform_groups", ours.clone());
+    let order = ["early", "frame", "object", "plain", "late"];
+    for wgsl in [&ours, &theirs] {
+        let groups: Vec<_> = order.iter().map(|block| group_of(wgsl, block)).collect();
+        assert!(groups.is_sorted_by(|a, b| a < b), "{groups:?}\n{wgsl}");
+    }
+}
+
+/// `builder.uniformGroups[ groupName ]`: two groups of one name are one block.
+#[test]
+fn uniform_groups_of_one_name_are_one_block() {
+    let value = |v: f64| {
+        let group = uniform_group("plain", 1, NodeUpdateType::Object);
+        uniform_value(Type::F32, vec![v]).set_group(group)
+    };
+    let ours = fragment(vec4_join(vec![
+        value(1.0),
+        value(2.0),
+        float(0.0),
+        float(1.0),
+    ]));
+    assert_eq!(ours.matches("var<uniform> plain :").count(), 1, "{ours}");
 }

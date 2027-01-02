@@ -18,12 +18,13 @@ use super::builder::{current_context, push_context};
 use super::node::{
     promoted_component_type, BufferNode, BufferSource, Builtin, ContextValue, CustomNode, FnDef,
     InstanceBuffer, Lazy, LiveValue, LoopUpdate, Node, NodeRef, Object3DScope, Origin, SampleMode,
-    SettableValue, TextureReference, Type, UniformGroup, UniformNode, UniformSource, VarDef,
-    VaryingDef,
+    SettableValue, TextureReference, Type, UniformGroup, UniformGroupNode, UniformNode,
+    UniformSource, VarDef, VaryingDef, SHARED_GROUP_ORDER,
 };
 use crate::cameras::RenderCamera;
 use crate::materials::{MeshBasicNodeMaterial, NormalMapType, Side};
 use crate::math::{Color, Matrix3};
+use crate::nodes::NodeUpdateType;
 use crate::textures::{
     CubeDepthTexture, CubeTexture, DataArrayTexture, DataTexture, DepthTexture, Texture,
 };
@@ -639,6 +640,43 @@ pub fn uniform(
         group,
         name: std::cell::Cell::new(name),
     })))
+}
+
+/// `uniformGroup( name, order, updateType )` — `UniformGroupNode.js`: a
+/// uniform block named `name` for the uniforms given it with
+/// [`NodeRef::set_group`]. Three's defaults are an `order` of 1 and no update
+/// type, [`NodeUpdateType::None`]: the block is written once, and again after
+/// each [`needs_update`](UniformGroupNode::needs_update).
+///
+/// A device has a limit on bind groups, four by default, and a block takes one
+/// beside the built-in render and object groups.
+pub fn uniform_group(
+    name: &'static str,
+    order: i32,
+    update_type: NodeUpdateType,
+) -> UniformGroupNode {
+    UniformGroupNode::new(name, order, update_type)
+}
+
+/// `sharedUniformGroup( name, order, updateType )`: a [`uniform_group`] that
+/// three keeps in one buffer for every object that draws it, with a default
+/// `order` of 0. The port gives each draw a buffer of its own with the same
+/// contents, so here the two differ by name only.
+pub fn shared_uniform_group(
+    name: &'static str,
+    order: i32,
+    update_type: NodeUpdateType,
+) -> UniformGroupNode {
+    UniformGroupNode::new(name, order, update_type)
+}
+
+/// `frameGroup` — `sharedUniformGroup( 'frame', 0, NodeUpdateType.FRAME )`:
+/// written once per frame.
+pub fn frame_group() -> UniformGroupNode {
+    thread_local! { static CELL: Lazy<UniformGroupNode> = const { Lazy::new() }; }
+    CELL.with(|c| {
+        c.get(|| shared_uniform_group("frame", SHARED_GROUP_ORDER, NodeUpdateType::Frame))
+    })
 }
 
 /// `node.toVar( name )`. The name passes through `sub_build_name()`, so a var
@@ -2999,6 +3037,20 @@ impl NodeRef {
     /// `node.toVar( name )` — see [`to_var`].
     pub fn to_var(&self, name: &'static str) -> NodeRef {
         to_var(Some(name), self.clone())
+    }
+
+    /// `uniform.setGroup( group )`: the uniform in the block `group`. Three
+    /// moves the node itself; the port returns a new one over the same value,
+    /// so use what this returns.
+    ///
+    /// # Panics
+    ///
+    /// If the node is not a uniform.
+    pub fn set_group(&self, group: impl Into<UniformGroup>) -> NodeRef {
+        let Node::Uniform(u) = self.node() else {
+            panic!("three-rs: set_group() needs a uniform()");
+        };
+        uniform(u.source.clone(), u.ty, group.into(), u.name.get())
     }
 
     /// `node.context( { … } )` — see [`context`].

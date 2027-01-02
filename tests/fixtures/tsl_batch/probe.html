@@ -268,6 +268,9 @@
 				const pick = T.overloadingFn( [ one, two, both ] );
 				return vec4( pick( x() ), pick( uv() ), pick( x(), y() ), pick( int( 1 ) ) );
 			} );
+			probe( 'uniform_groups', () => vec4(
+				uniform( 1 ).setGroup( T.uniformGroup( 'late', 2 ) ), uniform( 2 ).setGroup( T.sharedUniformGroup( 'early', - 1 ) ),
+				uniform( 3 ).setGroup( T.frameGroup ).add( uniform( 4 ) ), uniform( 5 ).setGroup( T.uniformGroup( 'plain' ) ) ) );
 
 			// Compute probes: each is `Fn( build )().compute( count ).setName( name )`,
 			// dispatched once after `renderer.init()`; the dump names its module
