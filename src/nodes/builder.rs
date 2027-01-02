@@ -1328,6 +1328,7 @@ impl NodeBuilder {
                     | SampleMode::LoadLayer(l)
                     | SampleMode::LoadTexelLevel(l)
                     | SampleMode::SampleLayer(l)
+                    | SampleMode::StorageLoadLayer(l)
                     | SampleMode::Compare(l) => v.push(l.clone()),
                     SampleMode::Grad(x, y) | SampleMode::CompareLayer(x, y) => {
                         v.push(x.clone());
@@ -1418,7 +1419,16 @@ impl NodeBuilder {
                 v
             }
             Node::Discard | Node::Break | Node::Continue => vec![],
-            Node::TextureStore { coord, value, .. } => vec![coord.clone(), value.clone()],
+            Node::TextureStore {
+                coord,
+                layer,
+                value,
+                ..
+            } => std::iter::once(coord)
+                .chain(layer)
+                .chain([value])
+                .cloned()
+                .collect(),
             Node::TextureSize { level, .. } => vec![level.clone()],
             Node::VaryingProperty { .. } => vec![],
             Node::Return { value } => value.iter().cloned().collect(),
@@ -1793,7 +1803,11 @@ impl NodeBuilder {
                 TextureKind::Storage {
                     format: t.format(),
                     access: *access,
-                    dim3: false,
+                    dimension: if t.is_array() {
+                        wgpu::TextureViewDimension::D2Array
+                    } else {
+                        wgpu::TextureViewDimension::D2
+                    },
                 },
             ),
             TextureSource::Storage3D(t, access, _) => (
@@ -1801,7 +1815,7 @@ impl NodeBuilder {
                 TextureKind::Storage {
                     format: t.format(),
                     access: *access,
-                    dim3: true,
+                    dimension: wgpu::TextureViewDimension::D3,
                 },
             ),
         };
@@ -2683,14 +2697,7 @@ impl NodeBuilder {
                 wgsl::texture_load_layer(&name, &suv, &slayer)
             }
             SampleMode::SampleLayer(layer) => {
-                let slayer = self.generate(&layer);
-                // `depthNode.build( builder, 'int' )`: a float layer
-                // is cast, an int one passes through.
-                let slayer = if layer.ty() == Type::I32 {
-                    slayer
-                } else {
-                    format!("i32( {slayer} )")
-                };
+                let slayer = self.layer_index(&layer);
                 // `generateTexture()` on an unfilterable array.
                 if kind == TextureKind::Float2DArray {
                     self.generate_texture_load(&texture, &name, kind, &suv, Some(&slayer))
@@ -2703,12 +2710,7 @@ impl NodeBuilder {
                 format!("textureSampleCompare( {name}, {name}_sampler, {suv}, {sdepth} )")
             }
             SampleMode::CompareLayer(layer, depth) => {
-                let slayer = self.generate(&layer);
-                let slayer = if layer.ty() == Type::I32 {
-                    slayer
-                } else {
-                    format!("i32( {slayer} )")
-                };
+                let slayer = self.layer_index(&layer);
                 let sdepth = self.generate(&depth);
                 format!("textureSampleCompare( {name}, {name}_sampler, {suv}, {slayer}, {sdepth} )")
             }
@@ -2746,8 +2748,14 @@ impl NodeBuilder {
             }
             SampleMode::Load => self.generate_texture_load(&texture, &name, kind, &suv, None),
             // `generateStorageTextureLoad()`: no level argument.
-            SampleMode::StorageLoad => {
-                let snippet = format!("textureLoad( {name}, {suv} )");
+            SampleMode::StorageLoad | SampleMode::StorageLoadLayer(_) => {
+                let snippet = match &mode {
+                    SampleMode::StorageLoadLayer(layer) => {
+                        let slayer = self.layer_index(layer);
+                        format!("textureLoad( {name}, {suv}, {slayer} )")
+                    }
+                    _ => format!("textureLoad( {name}, {suv} )"),
+                };
                 if node.ty().components() == 1 {
                     format!("{snippet}.x")
                 } else {
@@ -3470,22 +3478,45 @@ impl NodeBuilder {
         let Node::TextureStore {
             texture,
             coord,
+            layer,
             value,
         } = node.node()
         else {
             unreachable!()
         };
         let (texture, coord, value) = (texture.clone(), coord.clone(), value.clone());
+        let layer = layer.clone();
         let (name, kind) = self.texture_slots(&texture, None);
-        let dim3 = matches!(kind, TextureKind::Storage { dim3: true, .. });
+        let dim3 = matches!(
+            kind,
+            TextureKind::Storage {
+                dimension: wgpu::TextureViewDimension::D3,
+                ..
+            }
+        );
         // `uvNode.build( builder, 'uvec2' | 'uvec3' )`, whatever the
         // coordinate's own type: `textureStore( t, vec2<u32>( a, b ),
         // … )` for a `uvec2( a, b )`, `vec2<u32>( c )` for an `ivec2`
         // held in `c`.
         let scoord = self.format(&coord, if dim3 { Type::UVec3 } else { Type::UVec2 });
         let svalue = self.format(&value, Type::Vec4);
+        let scoord = match layer {
+            Some(layer) => format!("{scoord}, {}", self.layer_index(&layer)),
+            None => scoord,
+        };
         self.emit(format!("textureStore( {name}, {scoord}, {svalue} );"));
         String::new()
+    }
+
+    /// `depthNode.build( builder, 'int' )`: an array layer that is not an
+    /// `int` is cast, an `int` one passes through.
+    fn layer_index(&mut self, layer: &NodeRef) -> String {
+        let slayer = self.generate(layer);
+        if layer.ty() == Type::I32 {
+            slayer
+        } else {
+            format!("i32( {slayer} )")
+        }
     }
 
     fn generate_inner(&mut self, node: &NodeRef) -> String {

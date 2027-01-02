@@ -5036,8 +5036,7 @@ at `srcLevel = dstLevel = 0`:
   e2e rung checks exactly that.
 * **One encoder, one submit.** Then, if the destination has
   `generateMipmaps` and more than one level, its chain is regenerated. Three
-  also checks `mipmapsAutoUpdate`, which the port does not have, so it is
-  always on. The page turns `generateMipmaps` off, so the branch does not run
+  also checks `mipmapsAutoUpdate`, as the port does. The page turns `generateMipmaps` off, so the branch does not run
   here.
 * **`COPY_SRC` on every uploaded texture.** `WebGPUTextureUtils.createTexture()`
   gives every texture `TEXTURE_BINDING | COPY_DST | COPY_SRC`. The port had

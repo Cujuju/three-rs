@@ -5339,6 +5339,47 @@ impl StorageTextureNode {
             ty: Type::Vec4,
         })
     }
+
+    /// `.load( coord ).depth( layer )` on a [`Texture::storage_array`].
+    pub fn load_layer(&self, coord: impl Into<NodeRef>, layer: impl Into<NodeRef>) -> NodeRef {
+        self.assert_array();
+        NodeRef::new(Node::Texture {
+            texture: self.source.clone(),
+            reference: None,
+            uv: coord.into(),
+            mode: SampleMode::StorageLoadLayer(layer.into()),
+            ty: Type::Vec4,
+        })
+    }
+
+    fn is_array(&self) -> bool {
+        matches!(&*self.source, TextureSource::Storage(t, _) if t.is_array())
+    }
+
+    fn assert_array(&self) {
+        assert!(
+            self.is_array(),
+            "three-rs: a storage texture layer needs a Texture::storage_array()"
+        );
+    }
+}
+
+/// `textureStore( storageTexture, coord, value ).depth( layer )` — a statement
+/// storing into one layer of a [`Texture::storage_array`]. A `layer` that is
+/// not an `int` is cast to one.
+pub fn texture_store_layer(
+    texture: &StorageTextureNode,
+    coord: impl Into<NodeRef>,
+    layer: impl Into<NodeRef>,
+    value: impl Into<NodeRef>,
+) -> NodeRef {
+    texture.assert_array();
+    NodeRef::new(Node::TextureStore {
+        texture: texture.source.clone(),
+        coord: coord.into(),
+        layer: Some(layer.into()),
+        value: value.into(),
+    })
 }
 
 /// `textureStore( storageTexture, coord, value )` — a statement. `coord` is a
@@ -5349,9 +5390,14 @@ pub fn texture_store(
     coord: impl Into<NodeRef>,
     value: impl Into<NodeRef>,
 ) -> NodeRef {
+    assert!(
+        !texture.is_array(),
+        "three-rs: storing into a Texture::storage_array() needs texture_store_layer()"
+    );
     NodeRef::new(Node::TextureStore {
         texture: texture.source.clone(),
         coord: coord.into(),
+        layer: None,
         value: value.into(),
     })
 }

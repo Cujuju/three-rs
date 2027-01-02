@@ -162,6 +162,11 @@ have their own sections after the release they ship with. The format follows [Ke
   texture has frames drawn straight into it, without `present()`'s extra
   texture and pass. `read_canvas_pixels()` reports an unsuitable texture as
   `Error::CanvasTexture`; `render()` panics.
+- **`Texture::storage_array` (`StorageArrayTexture`)**: written by a kernel
+  with `tsl::texture_store_layer`, read back with `load_layer` and sampled with
+  `texture_array`. `Texture::set_array_size` and `Data3DTexture::set_size`
+  resize a storage texture, and `Texture::set_mipmaps_auto_update` is
+  `mipmapsAutoUpdate`.
 
 ### Changed
 
@@ -221,6 +226,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - A geometry without vertices or indices draws nothing, as in three.js. It
   panicked in wgpu, which cannot bind an empty buffer.
 - `BatchedMesh`: avoid panicking when adding or editing geometries while the batch `Rc<BufferGeometry>` is shared (e.g. after rendering).
+- The mip chain of an array texture is generated for every layer, not only the
+  first.
 
 ## [0.5.0] - 2026-12-30
 
