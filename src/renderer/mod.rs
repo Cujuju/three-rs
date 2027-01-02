@@ -11,6 +11,7 @@ mod bundles;
 pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
 mod direct_render_pipeline;
+mod framebuffer_copy;
 mod info;
 mod mipmap;
 mod occlusion;
@@ -39,6 +40,7 @@ use bindings::{
 use cube_map_generator::CubeMapSource;
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
+pub use framebuffer_copy::FramebufferRectangle;
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
 use mipmap::{create_mipmap_pipeline, MipmapShader};
 pub use pass::{depth_pass, pass, CameraRef, PassNode, PassOptions, SceneRef, DEPTH_ATTACHMENT};
@@ -5310,7 +5312,7 @@ impl Renderer {
                 reads.draw_index = draws.len();
             }
             for (texture, [x, y]) in &item.copies_before {
-                self.copy_framebuffer_region(texture, *x, *y);
+                self.request_framebuffer_region(texture, *x, *y);
             }
             let geometry_id = item.geometry.id();
 

@@ -35,6 +35,7 @@ three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry
 three-rs/renderer_camera_logarithmicdepthbuffer
 three-rs/renderer_centroid_sampling
+three-rs/renderer_framebuffer_copy
 three-rs/renderer_tsl_noise_smoothing
 three-rs/renderer_compute_indirect
 three-rs/renderer_compute_particles_fluid

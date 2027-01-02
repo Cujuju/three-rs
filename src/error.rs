@@ -106,6 +106,12 @@ pub enum Error {
         /// The texture type that failed it.
         texture_type: crate::textures::TextureType,
     },
+    /// `Renderer::copy_framebuffer_to_texture()` has nothing to copy from, or
+    /// not what it was asked to copy.
+    FramebufferCopy {
+        /// Why the copy cannot be made.
+        reason: String,
+    },
     /// A glTF asset the loader could not make sense of.
     Gltf(GltfError),
     /// `new KeyframeTrack()` with an empty `times` array.
@@ -269,6 +275,7 @@ impl fmt::Display for Error {
             Self::Rgbe { reason } => write!(f, "THREE.HDRLoader: {reason}"),
             Self::Exr { reason } => write!(f, "THREE.EXRLoader: {reason}"),
             Self::Ktx2 { reason } => write!(f, "THREE.KTX2Loader: {reason}"),
+            Self::FramebufferCopy { reason } => write!(f, "copyFramebufferToTexture: {reason}"),
             Self::Zip { reason } => write!(f, "cannot read the zip archive: {reason}"),
             Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::LightProbeGrid { reason } => write!(f, "THREE.LightProbeGrid: {reason}"),

@@ -18,7 +18,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | helpers | 13 | 9 | 4 | 0 | 0 | 69% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 12 | 17 | 5 | 2 | 35% |
-| textures | 18 | 11 | 3 | 1 | 3 | 73% |
+| textures | 18 | 12 | 2 | 1 | 3 | 80% |
 | loaders | 20 | 3 | 3 | 11 | 3 | 18% |
 | renderers | 41 | 12 | 7 | 4 | 18 | 52% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **915** | **137** | **173** | **115** | **75%** |
 
 TSL by family:
 
@@ -406,13 +406,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## textures
 
-18 rows: 11 Present, 3 Partial, 1 Absent, 3 N.A..
+18 rows: 12 Present, 2 Partial, 1 Absent, 3 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `VideoTexture` | Present | VideoTexture (src/textures/video_texture.rs:29) | webgpu_materials_video (graded); tests/video_decode.rs; webgpu_video_panorama (graded) | over `media::*`, which decodes H.264 Constrained Baseline in MP4 and VP8 in WebM and no other codec |
 | `VideoFrameTexture` | Present | VideoFrameTexture (src/textures/video_texture.rs:78) | webgpu_video_frame (graded); tests/video_decode.rs | DOM video |
-| `FramebufferTexture` | Partial | framebuffer_texture (src/nodes/display/viewport_texture.rs:54) | webgpu_backdrop (graded) | crate-private copy behind viewportSharedTexture; no public class or copyFramebufferToTexture |
+| `FramebufferTexture` | Present | Texture::framebuffer (src/textures/texture.rs) | tests/renderer_framebuffer_copy.rs; webgpu_backdrop (graded) |  |
 | `DataTexture` | Present | DataTexture (src/textures/data_texture.rs:42), Texture::data_* (src/textures/texture.rs) | webgpu_materials_toon, webgpu_textures_partialupdate |  |
 | `DataArrayTexture` | Present | Texture::data_array (src/textures/texture.rs:419) | webgpu_textures_2d-array (graded); tests/renderer_array_texture.rs; tests/nodes_morph.rs | sampled with `texture_layer()`; the morph store is its own type (src/textures/data_array_texture.rs) |
 | `Data3DTexture` | Present | Data3DTexture (src/textures/data3d_texture.rs:67) | webgpu_volume_perlin |  |
@@ -476,7 +476,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs (all graded examples) | native backend fixed to Vulkan, no backend/powerPreference choice (#48) |
 | `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:1231) | tests/e2e/main.rs | no separate backend object; wgpu is the backend |
 | `WebGLBackend` | N.A. | — | — | WebGL-only; comment only: src/renderer/mod.rs |
-| `Renderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture, compileAsync; caches never evict (#237) |
+| `Renderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs, tests/renderer_*.rs | no compileAsync; caches never evict (#237) |
 | `Backend` | N.A. | — | — | single backend |
 | `WebGLCapabilities` | N.A. | — | — | WebGL-only |
 | `Lighting` | Partial | Renderer.lighting (src/renderer/mod.rs:1313), lighting_enabled | webgpu_deferred, webgpu_lights_selective; tests/renderer_dynamic_lighting.rs, webgpu_lights_dynamic (graded) | `Renderer::lighting` takes a `DynamicLighting` and nothing else: no TiledLighting or ClusteredLighting |

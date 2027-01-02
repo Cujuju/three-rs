@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `Renderer::copy_framebuffer_to_texture` and
+  `copy_framebuffer_to_depth_texture`, for what the last render left in the
+  canvas or the render target, and `Texture::framebuffer` to copy it into.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

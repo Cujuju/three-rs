@@ -225,6 +225,17 @@ impl Texture {
         texture
     }
 
+    /// `new FramebufferTexture( width, height )`: no image, no mipmaps and
+    /// `NearestFilter` both ways. What
+    /// [`copy_framebuffer_to_texture`](crate::Renderer::copy_framebuffer_to_texture)
+    /// copies into.
+    pub fn framebuffer(width: u32, height: u32) -> Self {
+        let texture = Self::render_target(width, height, wgpu::TextureFormat::Rgba8Unorm);
+        texture.set_min_filter(MinFilter::Nearest);
+        texture.set_mag_filter(TextureFilter::Nearest);
+        texture
+    }
+
     /// The same texture under an identity of its own: what `texture( t )` is
     /// beside `passTexture( pass, t )` in three. The updater of a render
     /// target's texture is registered by id, so a material that reads this
