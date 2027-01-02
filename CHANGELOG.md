@@ -223,6 +223,8 @@ have their own sections after the release they ship with. The format follows [Ke
   to show the canvas, and `Renderer::output_color_space` reads the setting.
 - `extras`: `texture_utils` (`TextureUtils`), with `contain`, `cover`, `fill` and
   `get_byte_length`.
+- `addons`: `webgpu_texture_utils::decompress` (`WebGPUTextureUtils`), an RGBA8
+  copy of a compressed texture.
 
 ### Changed
 

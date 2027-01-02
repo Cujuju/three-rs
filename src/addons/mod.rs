@@ -57,3 +57,4 @@ pub mod textures;
 pub mod utils;
 pub mod voronoi_noise;
 pub mod vxgi;
+pub mod webgpu_texture_utils;

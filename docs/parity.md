@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 61 | 4 | 20 | 22 | 72% |
-| **total** | **1340** | **1026** | **117** | **83** | **114** | **84%** |
+| addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
+| **total** | **1340** | **1027** | **117** | **82** | **114** | **84%** |
 
 TSL by family:
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 61 Present, 4 Partial, 20 Absent, 22 N.A..
+107 rows: 62 Present, 4 Partial, 19 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -834,7 +834,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SortUtils` | Present | radix_sort (src/utils/sort_utils.rs:153) | webgpu_mesh_batch |  |
 | `UVsDebug` | N.A. | — | — | DOM canvas |
 | `WebGLTextureUtils` | N.A. | — | — | WebGL-only |
-| `WebGPUTextureUtils` | Absent | — | — | addon decompress() absent; comment only (core WebGPUTextureUtils refs): src/renderer/bindings.rs |
+| `WebGPUTextureUtils` | Present | addons::webgpu_texture_utils::decompress (src/addons/webgpu_texture_utils.rs) | tests/addons_webgpu_texture_utils.rs | takes the renderer; blocks on the readback |
 | `WorkerPool` | N.A. | — | — | Web Workers |
 | `CurveModifier` | N.A. | — | — | WebGL-only (onBeforeCompile GLSL); counterpart Flow (src/addons/curve_modifier_gpu.rs:259) |
 | `CurveModifierGPU` | Present | addons::curve_modifier_gpu::Flow (src/addons/curve_modifier_gpu.rs:259) | tests/geometries_shape_oracle.rs; webgpu_modifier_curve | Flow takes one mesh, not an Object3D clone |
