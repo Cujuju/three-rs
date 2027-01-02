@@ -54,6 +54,7 @@ impl<'a> ByteView<'a> {
     readers! {
         u16_le: u16 = from_le_bytes;
         i16_le: i16 = from_le_bytes;
+        u32_le: u32 = from_le_bytes;
         i32_le: i32 = from_le_bytes;
         f32_le: f32 = from_le_bytes;
         u32_be: u32 = from_be_bytes;

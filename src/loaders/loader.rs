@@ -221,6 +221,7 @@ mod implementations {
         StlLoader => Stl,
         TextureLoader => Texture,
         UltraHdrLoader => Texture,
+        VoxLoader => Vox,
         XyzLoader => BufferGeometry,
     }
 }
