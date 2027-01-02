@@ -1300,10 +1300,6 @@ impl GltfLoader {
             attachments.push(node_attachments);
         }
 
-        for (node, node_def) in nodes.iter().zip(&node_defs) {
-            restore_pivot(node, node_def);
-        }
-
         // skins
         let mut skins = Vec::new();
         for skin_def in self
@@ -1402,6 +1398,9 @@ impl GltfLoader {
                     nodes[index].add(&nodes[child as usize]);
                 }
             }
+        }
+        for (node, node_def) in nodes.iter().zip(&node_defs) {
+            restore_pivot(node, node_def, &nodes);
         }
 
         // `SkinnedMesh.bind`: the skeletons' bind matrices come from the node's
@@ -3242,12 +3241,14 @@ impl GltfLoader {
 
 /// The container `GLTFExporter` writes for an object with a pivot: the node is
 /// at `position + pivot`, and its first child at `-pivot`.
-fn restore_pivot(node: &ObjectRef, node_def: &Value) {
+fn restore_pivot(node: &ObjectRef, node_def: &Value, nodes: &[ObjectRef]) {
     let Some(pivot) = node_def.pointer("/extras/pivot").and_then(Value::as_array) else {
         return;
     };
     let pivot: Vec<f64> = pivot.iter().filter_map(Value::as_f64).collect();
-    let (&[x, y, z], Some(child)) = (&pivot[..], node.children().into_iter().next()) else {
+    let child = node_def.pointer("/children/0").and_then(Value::as_u64);
+    let child = child.and_then(|index| nodes.get(index as usize));
+    let (&[x, y, z], Some(child)) = (&pivot[..], child) else {
         return;
     };
     let pivot = Vector3::new(x, y, z);

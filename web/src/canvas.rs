@@ -61,18 +61,15 @@ impl Canvas {
             .create_surface(wgpu::SurfaceTarget::Canvas(element.clone()))
             .map_err(|e| Error::Browser(e.to_string()))?;
         let caps = surface.get_capabilities(&gpu.adapter);
-        // The renderer's canvas already holds sRGB-encoded bytes, which an
-        // `-srgb` format would encode again.
-        let format = caps
-            .formats
-            .first()
-            .ok_or_else(|| Error::Browser("the canvas supports no format".into()))?
-            .remove_srgb_suffix();
+        let (format, color_space) = renderer
+            .surface_output(&caps)
+            .map_err(|e| Error::Browser(e.to_string()))?;
         let (width, height) = renderer.drawing_buffer_size();
         let mut config = surface
             .get_default_config(&gpu.adapter, width.max(1), height.max(1))
             .ok_or_else(|| Error::Browser("no compatible canvas configuration".into()))?;
         config.format = format;
+        config.color_space = color_space;
         // wgpu 30 passes PreMultiplied on to the browser but lists only Opaque
         // in the capabilities, so they are not consulted.
         config.alpha_mode = if transparent { PreMultiplied } else { Opaque };

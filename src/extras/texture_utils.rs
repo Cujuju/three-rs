@@ -82,8 +82,10 @@ pub fn get_byte_length(
     let (byte_length, packed_components) = type_byte_length(texture_type);
     let texels = f64::from(width) * f64::from(height);
     let plain = |components: f64| texels * components / packed_components * byte_length;
-    let blocks = |side: u32, block_bytes: f64| {
-        f64::from(width.div_ceil(side)) * f64::from(height.div_ceil(side)) * block_bytes
+    let blocks = |block_width: u32, block_height: u32, block_bytes: f64| {
+        f64::from(width.div_ceil(block_width))
+            * f64::from(height.div_ceil(block_height))
+            * block_bytes
     };
     // PVRTC stores at least a 2x2 grid of blocks.
     let pvrtc = |min_width: u32, min_height: u32, texels_per_byte: f64| {
@@ -103,19 +105,33 @@ pub fn get_byte_length(
         | F::R11Eac
         | F::SignedR11Eac
         | F::RedRgtc1
-        | F::SignedRedRgtc1 => blocks(4, 8.0),
-        F::RgbaS3tcDxt5
+        | F::SignedRedRgtc1 => blocks(4, 4, 8.0),
+        F::RgbaS3tcDxt3
+        | F::RgbaS3tcDxt5
         | F::RgbaEtc2Eac
         | F::Rg11Eac
         | F::SignedRg11Eac
         | F::RgbaBptc
+        | F::RgbBptcSigned
         | F::RgbBptcUnsigned
         | F::RedGreenRgtc2
         | F::SignedRedGreenRgtc2
-        | F::RgbaAstc4x4 => blocks(4, 16.0),
-        F::RgbaAstc6x6 => blocks(6, 16.0),
+        | F::RgbaAstc4x4 => blocks(4, 4, 16.0),
+        F::RgbaAstc5x4 => blocks(5, 4, 16.0),
+        F::RgbaAstc5x5 => blocks(5, 5, 16.0),
+        F::RgbaAstc6x5 => blocks(6, 5, 16.0),
+        F::RgbaAstc6x6 => blocks(6, 6, 16.0),
+        F::RgbaAstc8x5 => blocks(8, 5, 16.0),
+        F::RgbaAstc8x6 => blocks(8, 6, 16.0),
+        F::RgbaAstc8x8 => blocks(8, 8, 16.0),
+        F::RgbaAstc10x5 => blocks(10, 5, 16.0),
+        F::RgbaAstc10x6 => blocks(10, 6, 16.0),
+        F::RgbaAstc10x8 => blocks(10, 8, 16.0),
+        F::RgbaAstc10x10 => blocks(10, 10, 16.0),
+        F::RgbaAstc12x10 => blocks(12, 10, 16.0),
+        F::RgbaAstc12x12 => blocks(12, 12, 16.0),
 
-        F::RgbaPvrtc2bppV1 => pvrtc(16, 8, 4.0),
+        F::RgbPvrtc2bppV1 | F::RgbaPvrtc2bppV1 => pvrtc(16, 8, 4.0),
         F::RgbPvrtc4bppV1 | F::RgbaPvrtc4bppV1 => pvrtc(8, 8, 2.0),
     }
 }

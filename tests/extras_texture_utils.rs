@@ -8,7 +8,7 @@ use three_rs::extras::texture_utils::{contain, cover, fill, get_byte_length};
 use three_rs::loaders::{EngineFormat, EngineType};
 use three_rs::Texture;
 
-const FORMATS: [EngineFormat; 25] = {
+const FORMATS: [EngineFormat; 40] = {
     use EngineFormat::*;
     [
         Rgb,
@@ -17,8 +17,10 @@ const FORMATS: [EngineFormat; 25] = {
         Rg,
         RgbS3tcDxt1,
         RgbaS3tcDxt1,
+        RgbaS3tcDxt3,
         RgbaS3tcDxt5,
         RgbPvrtc4bppV1,
+        RgbPvrtc2bppV1,
         RgbaPvrtc4bppV1,
         RgbaPvrtc2bppV1,
         RgbEtc1,
@@ -27,6 +29,7 @@ const FORMATS: [EngineFormat; 25] = {
         RedGreenRgtc2,
         SignedRedGreenRgtc2,
         RgbaBptc,
+        RgbBptcSigned,
         RgbBptcUnsigned,
         R11Eac,
         SignedR11Eac,
@@ -35,7 +38,19 @@ const FORMATS: [EngineFormat; 25] = {
         RgbEtc2,
         RgbaEtc2Eac,
         RgbaAstc4x4,
+        RgbaAstc5x4,
+        RgbaAstc5x5,
+        RgbaAstc6x5,
         RgbaAstc6x6,
+        RgbaAstc8x5,
+        RgbaAstc8x6,
+        RgbaAstc8x8,
+        RgbaAstc10x5,
+        RgbaAstc10x6,
+        RgbaAstc10x8,
+        RgbaAstc10x10,
+        RgbaAstc12x10,
+        RgbaAstc12x12,
     ]
 };
 
