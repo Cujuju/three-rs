@@ -251,6 +251,8 @@ have their own sections after the release they ship with. The format follows [Ke
   Its `normal_map`, `bump_map` or `normal_node` bent it.
 - `clone_texture` of a `Texture::external` samples the same GPU texture, as in
   three.js. Drawing with the clone panicked.
+- A geometry without normals has the normal (0, 1, 0), as in three.js. On a
+  mesh it was zero, and a `QuadMesh` whose material read it panicked.
 
 ## [0.5.0] - 2026-12-30
 

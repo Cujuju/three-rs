@@ -28,8 +28,8 @@ use three_rs::materials::MeshBasicNodeMaterial;
 use three_rs::nodes::tsl::vec3;
 use three_rs::textures::{CubeTexture, Image};
 use three_rs::{
-    Color, Mesh, MinFilter, OrthographicCamera, Renderer, RendererParameters, Scene, Texture,
-    TextureFilter,
+    Color, Mesh, MinFilter, OrthographicCamera, QuadMesh, Renderer, RendererParameters, Scene,
+    Texture, TextureFilter,
 };
 
 const W: usize = 64;
@@ -171,4 +171,34 @@ fn a_basic_material_reflects_along_the_geometry_normal() {
     let mut noded = material();
     noded.normal_node = Some(vec3(1.0, 0.0, 0.0));
     assert_eq!(render(noded), plain, "normal_node");
+}
+
+/// `normalLocal` is `vec3( 0, 1, 0 )` on a geometry with no normals, which
+/// every `QuadMesh` is: seen along z, it reflects the view ray straight on.
+#[test]
+fn a_geometry_without_normals_has_an_upward_one() {
+    let faces = [RED, RED, RED, RED, GREEN, BLUE];
+    let mut material = MeshBasicNodeMaterial::new();
+    material.env_map = Some(CubeTexture::new(
+        faces
+            .iter()
+            .map(|face| Image::rgba8(1, 1, face.to_vec()))
+            .collect(),
+    ));
+
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.set_size(W as f64, H as f64);
+    renderer.render_quad(&QuadMesh::new(material.clone()));
+    let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(rgb(&pixels, W / 2, H / 2), [0, 0, 255], "a quad");
+
+    let mut geometry = plane_geometry(2.0, 2.0, 1, 1);
+    geometry.delete_attribute("normal");
+    let scene = Scene::new();
+    scene.add(&Mesh::new(Rc::new(geometry), material));
+    let mut camera = OrthographicCamera::new(-1.0, 1.0, 1.0, -1.0, 0.1, 10.0);
+    camera.object.position.z = 1.0;
+    renderer.render(&scene, &mut camera);
+    let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
+    assert_eq!(rgb(&pixels, W / 2, H / 2), [0, 0, 255], "a mesh");
 }
