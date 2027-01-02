@@ -37,6 +37,7 @@ mod ply_loader;
 mod stl_loader;
 pub(crate) mod texture_loader;
 mod ultra_hdr_loader;
+mod vox_loader;
 mod xyz_loader;
 
 pub use buffer_geometry_loader::BufferGeometryLoader;
@@ -69,4 +70,5 @@ pub use ply_loader::PlyLoader;
 pub use stl_loader::{Stl, StlLoader};
 pub use texture_loader::TextureLoader;
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
+pub use vox_loader::{build_data_3d_texture, build_mesh, Vox, VoxChunk, VoxLoader};
 pub use xyz_loader::XyzLoader;

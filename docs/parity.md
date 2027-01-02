@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
-| addons/loaders | 73 | 18 | 6 | 49 | 0 | 25% |
+| addons/loaders | 73 | 19 | 6 | 48 | 0 | 26% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 42 | 4 | 39 | 22 | 49% |
-| **total** | **1340** | **955** | **133** | **137** | **115** | **78%** |
+| **total** | **1340** | **956** | **133** | **136** | **115** | **78%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 18 Present, 6 Partial, 49 Absent, 0 N.A..
+73 rows: 19 Present, 6 Partial, 48 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -725,7 +725,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `USDLoader` | Absent | — | — |  |
 | `USDZLoader` | Absent | — | — |  |
 | `UltraHDRLoader` | Present | UltraHdrLoader (src/loaders/ultra_hdr_loader.rs:191) | webgpu_loader_gltf, webgpu_custom_fog_background | ICC profile ignored (as upstream) |
-| `VOXLoader` | Absent | — | — |  |
+| `VOXLoader` | Present | VoxLoader, build_mesh, build_data_3d_texture (src/loaders/vox_loader.rs:66) | tests/loaders_exchange (bit oracle against three's parse under node) | the deprecated VOXMesh and VOXData3DTexture classes are left out |
 | `VRMLLoader` | Absent | — | — |  |
 | `VTKLoader` | Absent | — | — |  |
 | `XYZLoader` | Present | XyzLoader (src/loaders/xyz_loader.rs:18) | tests/loaders_text.rs (bit oracle against three's parse under node) |  |

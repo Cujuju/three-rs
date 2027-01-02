@@ -60,6 +60,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `BvhLoader`, for Biovision motion capture: a skeleton and its clip.
 - `MddLoader`, for MDD vertex caches: morph targets and their clip.
 - `Md2Loader`, for Quake II models: a morphed mesh and its clips.
+- `VoxLoader`, for MagicaVoxel models, with `build_mesh` and
+  `build_data_3d_texture`.
 
 ### Changed
 

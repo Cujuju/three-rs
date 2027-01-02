@@ -596,7 +596,7 @@ fn js_parse_float(text: &str) -> f64 {
 
 /// `Number( string )`, which is what a `string / number` coercion uses: the
 /// whole string must be a number, and an empty one is zero.
-fn js_number(text: &str) -> f64 {
+pub(super) fn js_number(text: &str) -> f64 {
     let text = text.trim();
     if text.is_empty() {
         return 0.0;

@@ -11,6 +11,7 @@ mod bvh;
 mod describe;
 mod md2;
 mod mdd;
+mod vox;
 
 use serde_json::Value;
 use three_rs::testing::three_js_dir;
