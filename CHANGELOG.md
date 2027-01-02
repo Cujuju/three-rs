@@ -119,6 +119,7 @@ have their own sections after the release they ship with. The format follows [Ke
   passes between `begin()` and `end()`, as a future or from
   `Renderer::read_gpu_timing()`. Renderers ask for `TIMESTAMP_QUERY`.
 - `addons/objects`: port `MarchingCubes`, `ShadowMesh`, and the `GroundedSkybox` mesh class.
+- `environments`: port `ColorEnvironment` and `DebugEnvironment`.
 
 ### Changed
 
