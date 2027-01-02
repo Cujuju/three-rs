@@ -54,6 +54,7 @@ three-rs/renderer_instanced
 three-rs/renderer_instancing_morph
 three-rs/renderer_linked_particles    compared with three's buffers from real hardware to 1e-4; lavapipe's velocities are 1.6e-4 off
 three-rs/renderer_lines
+three-rs/renderer_marching_cubes
 three-rs/renderer_material_map
 three-rs/renderer_mrt
 three-rs/renderer_occlusion
