@@ -29,7 +29,13 @@ pub use box2::Box2;
 pub use box3::Box3;
 pub use color::{Color, Hsl};
 pub(crate) use color_management::Transfer;
-pub use color_management::{ColorManagement, ColorSpace};
+pub use color_management::{
+    linear_display_p3_to_xyz, linear_rec2020_to_xyz, linear_rec709_to_xyz,
+    xyz_to_linear_display_p3, xyz_to_linear_rec2020, xyz_to_linear_rec709, ColorManagement,
+    ColorSpace, D65_WHITE_POINT, P3_LUMINANCE_COEFFICIENTS, P3_PRIMARIES,
+    REC2020_LUMINANCE_COEFFICIENTS, REC2020_PRIMARIES, REC709_LUMINANCE_COEFFICIENTS,
+    REC709_PRIMARIES,
+};
 pub use cylindrical::Cylindrical;
 pub use euler::{Euler, EulerOrder};
 pub use frustum::Frustum;

@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `math`: port `ColorSpaces` (`DisplayP3`, `LinearDisplayP3`, `LinearRec2020`, primaries, luminance coefficients and XYZ conversion matrices) alongside `ExtendedSrgb`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

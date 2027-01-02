@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| addons/other | 107 | 28 | 7 | 50 | 22 | 33% |
+| **total** | **1340** | **915** | **138** | **172** | **115** | **75%** |
 
 TSL by family:
 
@@ -843,7 +843,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `TessellateModifier` | Absent | — | — |  |
 | `Capsule` | Absent | — | — | raw hit is core CapsuleGeometry, not the math Capsule |
 | `ColorConverter` | Absent | — | — |  |
-| `ColorSpaces` | Absent | — | — | Display P3/Rec2020/extended sRGB absent; ColorSpace enum has NoColorSpace/Srgb/LinearSrgb only (src/math/color_management.rs:55) |
+| `ColorSpaces` | Present | ColorSpace::{ExtendedSrgb, DisplayP3, LinearDisplayP3, LinearRec2020} (src/math/color_management.rs) | tests/math_color_management.rs |  |
 | `ConvexHull` | Absent | — | — |  |
 | `ImprovedNoise` | Present | addons::improved_noise::ImprovedNoise (src/addons/improved_noise.rs:55) | webgpu_volume_perlin |  |
 | `Lut` | Absent | — | — |  |
