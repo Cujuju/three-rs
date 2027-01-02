@@ -19,6 +19,7 @@ mod bleach_bypass;
 mod bloom;
 mod box_blur;
 mod chromatic_aberration;
+mod color_space;
 mod crt;
 mod curl_noise;
 mod denoise;
@@ -77,6 +78,7 @@ pub use bleach_bypass::bleach;
 pub use bloom::{bloom, luminosity_high_pass, BloomNode, HighPassInput};
 pub use box_blur::{box_blur, BoxBlurOptions};
 pub use chromatic_aberration::chromatic_aberration;
+pub use color_space::{color_space_to_working, convert_color_space, working_to_color_space};
 pub use crt::{barrel_mask, barrel_uv, color_bleeding, scanlines, vignette};
 pub use curl_noise::{curl_noise, permute, snoise, snoise_vec3};
 pub use denoise::{

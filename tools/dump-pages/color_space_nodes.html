@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>colour space nodes</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<script type="importmap">
+			{ "imports": { "three": "../build/three.webgpu.js", "three/webgpu": "../build/three.webgpu.js", "three/tsl": "../build/three.tsl.js", "three/addons/": "./jsm/" } }
+		</script>
+		<script type="module">
+
+			// One material per probe, named after it, whose fragmentNode is the
+			// `ColorSpaceNode` under test. tests/nodes_color_space_wgsl.rs reads them.
+
+			import * as THREE from 'three/webgpu';
+			import { uv, vec4, workingToColorSpace, colorSpaceToWorking, convertColorSpace } from 'three/tsl';
+			import { DisplayP3ColorSpace, DisplayP3ColorSpaceImpl, LinearRec2020ColorSpace, LinearRec2020ColorSpaceImpl } from 'three/addons/math/ColorSpaces.js';
+
+			THREE.ColorManagement.define( {
+				[ DisplayP3ColorSpace ]: DisplayP3ColorSpaceImpl,
+				[ LinearRec2020ColorSpace ]: LinearRec2020ColorSpaceImpl
+			} );
+
+			const source = vec4( uv(), 0, 1 );
+			const probes = {
+				srgb_to_working: colorSpaceToWorking( source, THREE.SRGBColorSpace ),
+				working_to_srgb: workingToColorSpace( source, THREE.SRGBColorSpace ),
+				convert_same: convertColorSpace( source, THREE.SRGBColorSpace, THREE.SRGBColorSpace ),
+				p3_to_srgb: convertColorSpace( source, DisplayP3ColorSpace, THREE.SRGBColorSpace ),
+				working_to_rec2020: workingToColorSpace( source, LinearRec2020ColorSpace )
+			};
+
+			const scene = new THREE.Scene();
+			for ( const [ name, node ] of Object.entries( probes ) ) {
+
+				const material = new THREE.MeshBasicNodeMaterial();
+				material.name = name;
+				material.fragmentNode = node;
+				const mesh = new THREE.Mesh( new THREE.PlaneGeometry(), material );
+				mesh.frustumCulled = false;
+				scene.add( mesh );
+
+			}
+
+			const camera = new THREE.PerspectiveCamera();
+			camera.position.z = 5;
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+			await renderer.init();
+			renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+		</script>
+	</body>
+</html>
