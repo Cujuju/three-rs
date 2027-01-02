@@ -174,7 +174,7 @@ impl MtlLoader {
 
 /// A canonical array index, which a JavaScript object sorts before its other
 /// keys.
-fn array_index(name: &str) -> Option<u32> {
+pub(super) fn array_index(name: &str) -> Option<u32> {
     let index: u32 = name.parse().ok()?;
     (index != u32::MAX && index.to_string() == name).then_some(index)
 }

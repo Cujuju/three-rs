@@ -292,7 +292,7 @@ fn position(matrix: &Matrix4) -> Vector3 {
 
 /// `object.clone()`, which is recursive. A `LOD` inside a level is copied as
 /// its own `copy()` does.
-fn clone_tree(object: &ObjectRef) -> ObjectRef {
+pub(crate) fn clone_tree(object: &ObjectRef) -> ObjectRef {
     if object.borrow().payload.lod().is_some() {
         return Lod::copy(object);
     }
