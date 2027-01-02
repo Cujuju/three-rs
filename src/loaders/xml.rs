@@ -50,11 +50,31 @@ pub enum XmlNode {
     Text(String),
 }
 
+/// `qualified`, less its prefix.
+fn local_name(qualified: &str) -> &str {
+    qualified
+        .split_once(':')
+        .map_or(qualified, |(_, local)| local)
+}
+
 impl XmlElement {
     /// `element.getAttribute( name )`.
     pub fn attribute(&self, name: &str) -> Option<&str> {
         let attribute = self.attributes.iter().find(|a| a.name == name)?;
         Some(&attribute.value)
+    }
+
+    /// `element.getAttributeNS( namespace, localName )`.
+    pub fn attribute_ns(&self, namespace: &str, name: &str) -> Option<&str> {
+        let is_named = |a: &&XmlAttribute| {
+            a.namespace.as_deref() == Some(namespace) && local_name(&a.name) == name
+        };
+        Some(&self.attributes.iter().find(is_named)?.value)
+    }
+
+    /// `element.localName`.
+    pub fn local_name(&self) -> &str {
+        local_name(&self.name)
     }
 
     /// `element.children`.
@@ -520,6 +540,9 @@ mod tests {
         let root = parse("<p:a xmlns:p='P' xmlns='D' p:x='1' y='2'><b xmlns=''><c/></b><d/></p:a>")
             .unwrap();
         assert_eq!(root.namespace.as_deref(), Some("P"));
+        assert_eq!(root.local_name(), "a");
+        assert_eq!(root.attribute_ns("P", "x"), Some("1"));
+        assert_eq!(root.attribute_ns("D", "y"), None);
         let attributes = root.attributes.iter().map(|a| a.namespace.as_deref());
         let p = Some("P");
         assert!(attributes.eq([Some(XMLNS), Some(XMLNS), p, None]));

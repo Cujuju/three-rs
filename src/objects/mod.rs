@@ -29,6 +29,7 @@ pub use group::Group;
 pub(crate) use instanced_mesh::InstanceData;
 pub use instanced_mesh::{InstancedBufferAttribute, InstancedMesh};
 pub use line::{Line, LineSegments};
+pub(crate) use lod::clone_tree;
 pub use lod::{Lod, LodLevel};
 pub use mesh::Mesh;
 pub use payload::Payload;

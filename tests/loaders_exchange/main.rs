@@ -18,6 +18,7 @@ mod drc;
 mod ksplat;
 mod ktx;
 mod material;
+mod materials;
 mod md2;
 mod mdd;
 mod nrrd;
@@ -28,6 +29,7 @@ mod splat;
 mod spz;
 mod tds;
 mod tga;
+mod three_mf;
 mod tiff;
 mod vox;
 

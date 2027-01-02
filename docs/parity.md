@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
-| addons/loaders | 73 | 28 | 10 | 35 | 0 | 38% |
+| addons/loaders | 73 | 29 | 10 | 34 | 0 | 40% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 43 | 5 | 37 | 22 | 51% |
-| **total** | **1340** | **967** | **140** | **118** | **115** | **79%** |
+| **total** | **1340** | **968** | **140** | **117** | **115** | **79%** |
 
 TSL by family:
 
@@ -673,12 +673,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 28 Present, 10 Partial, 35 Absent, 0 N.A..
+73 rows: 29 Present, 10 Partial, 34 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `3DMLoader` | Absent | — | — |  |
-| `3MFLoader` | Absent | — | — |  |
+| `3MFLoader` | Present | ThreeMfLoader (src/loaders/three_mf/mod.rs:50) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept |
 | `AMFLoader` | Present | AmfLoader (src/loaders/amf_loader.rs:30) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept |
 | `BVHLoader` | Present | BvhLoader (src/loaders/bvh_loader.rs:35) | tests/loaders_exchange (bit oracle against three's parse under node) | a malformed file is an error where three logs and carries on |
 | `ColladaLoader` | Absent | — | — |  |

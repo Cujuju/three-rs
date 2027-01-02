@@ -88,6 +88,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `AmfLoader`, for Additive Manufacturing Files, zipped or not.
 - `Color::set_style` and `Color::set_color_name`, for CSS colours.
 - `unzip_sync` reads Zip64 archives.
+- `ThreeMfLoader`, for 3D Manufacturing Format files: components, materials,
+  textures, colours, metallic properties and beam lattices, and extensions.
 
 ### Changed
 
