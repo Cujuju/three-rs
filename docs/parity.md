@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 48 | 4 | 33 | 22 | 56% |
-| **total** | **1340** | **983** | **138** | **104** | **115** | **80%** |
+| addons/other | 107 | 51 | 4 | 30 | 22 | 60% |
+| **total** | **1340** | **986** | **138** | **101** | **115** | **80%** |
 
 TSL by family:
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 48 Present, 4 Partial, 33 Absent, 22 N.A..
+107 rows: 51 Present, 4 Partial, 30 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -851,16 +851,16 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `OBB` | Present | addons::math::Obb (src/addons/math/obb.rs) | tests/addons_math.rs (against three.js) |  |
 | `Octree` | Absent | — | — |  |
 | `SimplexNoise` | Present | addons::simplex_noise::SimplexNoise (src/addons/simplex_noise.rs:79) | unit test against three's JS (2D/3D/4D, seeded); DenoiseNode's noise texture | takes its random source as an argument (three reads `Math.random`) |
-| `ConvexObjectBreaker` | Absent | — | — |  |
+| `ConvexObjectBreaker` | Present | addons::misc::ConvexObjectBreaker (src/addons/misc/convex_object_breaker.rs) | tests/addons_misc.rs |  |
 | `GPUComputationRenderer` | N.A. | — | — | WebGL-only |
-| `Gyroscope` | Absent | — | — |  |
+| `Gyroscope` | Present | addons::misc::Gyroscope (src/addons/misc/gyroscope.rs) | tests/addons_misc.rs |  |
 | `MD2Character` | Absent | — | — |  |
 | `MD2CharacterComplex` | Absent | — | — |  |
 | `MorphAnimMesh` | Absent | — | — |  |
 | `MorphBlendMesh` | Absent | — | — |  |
 | `ProgressiveLightMap` | N.A. | — | — | WebGL-only |
 | `ProgressiveLightMapGPU` | Present | ProgressiveLightMap (src/addons/misc/progressive_light_map_gpu.rs:59) | tests/baking_shadowmap_frames.rs; webgpu_baking_shadowmap (ungraded: three.js fails its own reference here) |  |
-| `RollerCoaster` | Absent | — | — |  |
+| `RollerCoaster` | Present | addons::misc::roller_coaster_* (src/addons/misc/roller_coaster.rs) | tests/addons_misc.rs |  |
 | `Sculptor` | Absent | — | — |  |
 | `SculptorMesh` | Absent | — | — |  |
 | `SculptorTools` | Absent | — | — |  |

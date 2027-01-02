@@ -120,6 +120,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `Renderer::read_gpu_timing()`. Renderers ask for `TIMESTAMP_QUERY`.
 - `addons/objects`: port `MarchingCubes`, `ShadowMesh`, and the `GroundedSkybox` mesh class.
 - `environments`: port `ColorEnvironment` and `DebugEnvironment`.
+- `Gyroscope`, `RollerCoaster` geometries and `ConvexObjectBreaker` in
+  `addons::misc`.
 
 ### Changed
 
