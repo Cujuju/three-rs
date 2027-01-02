@@ -2548,14 +2548,7 @@ impl Renderer {
 
     /// `Renderer.clear( color, depth, stencil )`.
     fn clear_buffers(&mut self, color: bool, depth: bool, stencil: bool) {
-        let use_frame_buffer_target =
-            self.needs_frame_buffer_target() && self.render_target.is_none();
-
-        let target = if use_frame_buffer_target {
-            Some(self.frame_buffer_target())
-        } else {
-            self.render_target.clone()
-        };
+        let target = self.scene_target();
 
         let mut pass_target = match &target {
             Some(render_target) => self.render_target_pass(render_target),
@@ -2575,13 +2568,8 @@ impl Renderer {
         };
         self.draw(&[], UniformContext::default(), &pass_target, clear);
 
-        if use_frame_buffer_target {
-            self.render_output(
-                target
-                    .as_ref()
-                    .expect("three-rs: the frame buffer target is there in this branch"),
-                false,
-            );
+        if let (Some(frame_buffer), None) = (&target, &self.render_target) {
+            self.render_output(frame_buffer, false);
         }
     }
 
@@ -3643,7 +3631,10 @@ impl Renderer {
         // and the reference image shows it: on the graded frame the six planes
         // are not occluded by the teapot. It is reproduced on purpose; see
         // `docs/nodes.md` §27.
-        if let Some(target) = self.render_target.as_ref().filter(|_| !compiles) {
+        //
+        // The canvas is not covered when it is drawn to directly, with no
+        // output conversion: three loads whatever its new depth buffer holds.
+        if let Some(target) = self.scene_target().filter(|_| !compiles) {
             if target.depth_buffer() && !target.depth_initialized() {
                 if !self.auto_clear || !self.auto_clear_depth {
                     clear.depth = true;
@@ -3965,11 +3956,7 @@ impl Renderer {
             scene.on_before_render.as_ref()
         };
         let Some(hook) = hook else { return };
-        let target = if self.needs_frame_buffer_target() && self.render_target.is_none() {
-            Some(self.frame_buffer_target())
-        } else {
-            self.render_target.clone()
-        };
+        let target = self.scene_target();
         hook(self, scene, camera, target.as_ref());
     }
 
@@ -10192,6 +10179,16 @@ impl Renderer {
                     self.samples
                 }
             }
+        }
+    }
+
+    /// The target a scene is drawn into, `None` for the canvas itself: the
+    /// current one, or the internal one the output conversion reads.
+    fn scene_target(&mut self) -> Option<RenderTarget> {
+        if self.needs_frame_buffer_target() && self.render_target.is_none() {
+            Some(self.frame_buffer_target())
+        } else {
+            self.render_target.clone()
         }
     }
 

@@ -333,6 +333,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `subgroup_elect`, and `subgroup_broadcast`, `subgroup_shuffle` and
   `quad_broadcast` with an `int` id, run on a native device. naga refused the
   module before.
+- **The first frame with `auto_clear` off** draws into a cleared depth buffer,
+  on the canvas and after a canvas or render target is resized. Nothing passed
+  the depth test before.
 
 ## [0.5.0] - 2026-12-30
 
