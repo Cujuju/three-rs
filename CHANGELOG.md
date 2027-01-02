@@ -23,6 +23,8 @@ have their own sections after the release they ship with. The format follows [Ke
   override pass.
 - A camera's scale, its own or a parent's, stays out of its view matrix, as in
   three.js and glTF. A camera under a scaled node drew a distorted scene.
+- `ObjectRef::update_world_matrix` no longer changes a skinned mesh's
+  `bind_matrix_inverse`. As in three.js, only `update_matrix_world` does.
 
 ## [0.5.0] - 2026-12-30
 

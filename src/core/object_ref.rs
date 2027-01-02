@@ -308,6 +308,7 @@ impl ObjectRef {
     /// `Object3D.updateMatrixWorld( force )`.
     pub fn update_matrix_world(&self, force: bool) {
         let force = update_own_matrix_world(self, force);
+        update_bind_matrix_inverse(self);
 
         // make sure descendants are updated if required
         for child in self.children() {
@@ -487,15 +488,8 @@ fn update_own_matrix_world(node: &ObjectRef, force: bool) -> bool {
 
         node.borrow_mut().matrix_world_needs_update = false;
 
-        update_bind_matrix_inverse(node);
-
         return true;
     }
-
-    // `SkinnedMesh.updateMatrixWorld()` calls `super.updateMatrixWorld()` and
-    // then always recomputes `bindMatrixInverse`, whether or not the world
-    // matrix was rebuilt.
-    update_bind_matrix_inverse(node);
 
     force
 }
@@ -503,6 +497,10 @@ fn update_own_matrix_world(node: &ObjectRef, force: bool) -> bool {
 /// The tail of `SkinnedMesh.updateMatrixWorld()`, for whichever nodes carry a
 /// `SkinnedMesh` payload. In three.js this is an override on the subclass; here
 /// the subclass is a payload variant, so the one tree walk runs it.
+///
+/// `SkinnedMesh` overrides `updateMatrixWorld()` only, so
+/// [`ObjectRef::update_world_matrix`] leaves `bindMatrixInverse` as it was.
+/// The override recomputes it whether or not the world matrix was rebuilt.
 ///
 /// It matters that it runs *every* frame: in the default `AttachedBindMode`
 /// `bindMatrixInverse` is `matrixWorld⁻¹`, and `GLTFLoader` binds with the
