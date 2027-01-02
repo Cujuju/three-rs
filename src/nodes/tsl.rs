@@ -32,6 +32,7 @@ use crate::textures::{
 pub use super::node::{Interpolation, TextureSource};
 
 mod arrays;
+mod buffer_attributes;
 mod depth_aware_blur;
 mod gpgpu;
 mod hierarchical_hashed_weyl;
@@ -47,6 +48,7 @@ mod utils;
 mod wrappers;
 pub(crate) use arrays::buffer_words;
 pub use arrays::*;
+pub use buffer_attributes::*;
 pub use depth_aware_blur::depth_aware_blur;
 pub use gpgpu::*;
 pub use hierarchical_hashed_weyl::*;

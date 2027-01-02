@@ -48,6 +48,7 @@ three-rs/renderer_array_texture
 three-rs/renderer_batched_mesh
 three-rs/renderer_batched_mesh_edit
 three-rs/renderer_blending
+three-rs/renderer_buffer_attributes
 three-rs/renderer_bundle
 three-rs/renderer_camera_logarithmicdepthbuffer
 three-rs/renderer_canvas_target

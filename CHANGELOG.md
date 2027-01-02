@@ -241,6 +241,10 @@ have their own sections after the release they ship with. The format follows [Ke
   `"material.opacity"`), read before every draw. `reference_of`,
   `reference_array` and `reference_buffer_of` read an object of the
   application's, and `renderer_reference` the renderer.
+- **`bufferAttribute()`.** `buffer_attribute()`, `dynamic_buffer_attribute()`
+  and `instanced_dynamic_buffer_attribute()` read a `BufferAttribute` that is
+  not on the geometry, interleaved views and `mat3` / `mat4` items included.
+  The dynamic ones upload every render without `set_needs_update()`.
 
 ### Changed
 

@@ -172,6 +172,8 @@ struct AttributeBuffer {
     buffer: Serial<wgpu::Buffer>,
     version: u32,
     last_used: u64,
+    /// The render that last wrote it.
+    render_id: u64,
 }
 
 /// One draw's persistent buffer for one binding — a uniform group, its bone
@@ -7818,6 +7820,9 @@ impl Renderer {
         buffer: &Rc<crate::nodes::node::InstanceBuffer>,
         instances: &InstanceAttributes,
     ) -> wgpu::Buffer {
+        if let BufferSource::VertexAttribute { attribute, dynamic } = &buffer.source {
+            return self.vertex_attribute_buffer(&attribute.0, *dynamic);
+        }
         let id = buffer.id.get();
         // `bufferNode.toAttribute()`: the storage buffer a kernel writes,
         // bound as a vertex buffer — one GPU buffer under both names, keyed on
@@ -7864,7 +7869,8 @@ impl Renderer {
             | BufferSource::AtomicStorage
             | BufferSource::Struct { .. }
             | BufferSource::StructArray { .. }
-            | BufferSource::StorageData { .. } => {
+            | BufferSource::StorageData { .. }
+            | BufferSource::VertexAttribute { .. } => {
                 unreachable!("three-rs: this buffer source is resolved by node_buffer")
             }
             BufferSource::InstanceMatrix => {
@@ -10014,9 +10020,75 @@ impl Renderer {
                 buffer: buffer.clone(),
                 version: attribute.version,
                 last_used: frames,
+                render_id: self.node_frame.render_id,
             },
         );
         buffer
+    }
+
+    /// [`attribute_buffer`](Self::attribute_buffer) for a `bufferAttribute()`,
+    /// whose array may be of any kind or an interleaved buffer's. A `dynamic`
+    /// one is written in every render that draws it, as `Attributes.update()`
+    /// does for `DynamicDrawUsage`: once, however many draws share it.
+    fn vertex_attribute_buffer(
+        &mut self,
+        attribute: &BufferAttribute,
+        dynamic: bool,
+    ) -> wgpu::Buffer {
+        if let Some(buffer) = attribute.external_buffer() {
+            return buffer;
+        }
+        let id = match attribute.buffer_key() {
+            BufferKey::Attribute(id) | BufferKey::Interleaved(id) => id,
+            BufferKey::Storage(_) => {
+                unreachable!("three-rs: bufferAttribute() refuses storage attributes")
+            }
+        };
+        let key = (id, wgpu::BufferUsages::VERTEX);
+        let (last_used, render_id) = (self.node_frame.frame_id, self.node_frame.render_id);
+        let version = attribute.version();
+        let held = self.attribute_buffers.get_mut(&key).map(|entry| {
+            entry.last_used = last_used;
+            (entry.buffer.clone(), entry.version, entry.render_id)
+        });
+        let held = match held {
+            Some((buffer, held, written)) => {
+                let due = held != version || (dynamic && written != render_id);
+                if !due || !self.refresh_object {
+                    return buffer.gpu;
+                }
+                (buffer.gpu.size() >= attribute.upload_size()).then_some((buffer, held))
+            }
+            None => None,
+        };
+        let buffer = match held {
+            Some((buffer, held)) => {
+                self.write_attribute(&buffer.gpu, attribute, held);
+                buffer
+            }
+            None => {
+                let bytes = attribute.upload_bytes();
+                let buffer = self.create_buffer_init(
+                    "three-rs bufferAttribute",
+                    &bytes,
+                    wgpu::BufferUsages::VERTEX,
+                );
+                self.serial(buffer)
+            }
+        };
+        attribute.uploaded();
+        self.info.build.buffers_written += 1;
+        let gpu = buffer.gpu.clone();
+        self.attribute_buffers.insert(
+            key,
+            AttributeBuffer {
+                buffer,
+                version,
+                last_used,
+                render_id,
+            },
+        );
+        gpu
     }
 
     fn create_buffer_init(

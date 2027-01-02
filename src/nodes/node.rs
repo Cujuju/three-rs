@@ -909,6 +909,14 @@ pub enum BufferSource {
     /// it in a fresh `InstancedBufferAttribute( colors.array, 3 )` and never
     /// takes the uniform branch for it).
     InstanceColor,
+    /// `bufferAttribute( attribute )`: a vertex buffer over an attribute that
+    /// need not be on the geometry.
+    VertexAttribute {
+        /// The attribute.
+        attribute: AttributeRef,
+        /// `DynamicDrawUsage`: uploaded every render, whatever its version.
+        dynamic: bool,
+    },
     /// `Morph.js`' `uniformArray( mesh.morphTargetInfluences, 'float' )` — one
     /// `vec4` per morph target with the influence in `.x`.
     MorphInfluences,
@@ -1234,6 +1242,17 @@ impl BufferId {
     }
 }
 
+/// The attribute behind [`BufferSource::VertexAttribute`], compared by
+/// identity.
+#[derive(Clone)]
+pub struct AttributeRef(pub(crate) Rc<crate::core::BufferAttribute>);
+
+impl PartialEq for AttributeRef {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// The CPU-side buffer behind one or more *instanced vertex attributes* —
 /// three.js' `InstancedBufferAttribute` / `InstancedInterleavedBuffer`.
 ///
@@ -1254,8 +1273,49 @@ pub struct InstanceBuffer {
     pub item_size: usize,
     /// The buffer steps once per *vertex*: `attributeArray()`'s
     /// `StorageBufferAttribute` read through `.toAttribute()`, which is not an
-    /// `InstancedBufferAttribute`. `false` for everything else here.
+    /// `InstancedBufferAttribute`, or a `bufferAttribute()` over a plain one.
+    /// `false` for everything else here.
     pub per_vertex: bool,
+}
+
+impl InstanceBuffer {
+    /// `GPUVertexBufferLayout.arrayStride`.
+    pub(crate) fn array_stride(&self) -> u64 {
+        match &self.source {
+            BufferSource::VertexAttribute { attribute, .. } => {
+                attribute.0.desc("", 0).array_stride()
+            }
+            _ => (self.item_size * size_of::<f32>()) as u64,
+        }
+    }
+
+    /// The byte offset of the component `offset` 32-bit words into an item.
+    pub(crate) fn byte_offset(&self, offset: usize) -> u64 {
+        let item = match &self.source {
+            BufferSource::VertexAttribute { attribute, .. } => attribute.0.desc("", 0).offset(),
+            _ => 0,
+        };
+        item + (offset * size_of::<f32>()) as u64
+    }
+
+    /// Whether both bind as one vertex buffer: two views of one
+    /// `InterleavedBuffer` do, as do two nodes over one attribute.
+    pub(crate) fn same_vertex_buffer(&self, other: &Self) -> bool {
+        match (&self.source, &other.source) {
+            (
+                BufferSource::VertexAttribute { attribute, dynamic },
+                BufferSource::VertexAttribute {
+                    attribute: other_attribute,
+                    dynamic: other_dynamic,
+                },
+            ) => {
+                dynamic == other_dynamic
+                    && self.per_vertex == other.per_vertex
+                    && attribute.0.buffer_key() == other_attribute.0.buffer_key()
+            }
+            _ => self.id == other.id,
+        }
+    }
 }
 
 /// `BufferNode` — `buffer( array, type, count )`.
@@ -2919,6 +2979,9 @@ impl std::hash::Hash for BufferSource {
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
             BufferSource::Live(value) => value.hash(state),
             BufferSource::ObjectUpdate(update) => update.hash(state),
+            BufferSource::VertexAttribute { attribute, dynamic } => {
+                (attribute.0.id().get(), dynamic).hash(state)
+            }
             BufferSource::LightData(kind, field) => (kind, field).hash(state),
             BufferSource::RenderLive { name, value } => {
                 name.hash(state);
@@ -3002,6 +3065,11 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::InstanceMatrix => f.write_str("InstanceMatrix"),
             BufferSource::PreviousInstanceMatrix => f.write_str("PreviousInstanceMatrix"),
             BufferSource::InstanceColor => f.write_str("InstanceColor"),
+            BufferSource::VertexAttribute { attribute, dynamic } => f
+                .debug_struct("VertexAttribute")
+                .field("attribute", &attribute.0.id())
+                .field("dynamic", dynamic)
+                .finish(),
             BufferSource::Storage => f.write_str("Storage"),
             BufferSource::ReadOnlyStorage => f.write_str("ReadOnlyStorage"),
             BufferSource::AtomicStorage => f.write_str("AtomicStorage"),

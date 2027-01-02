@@ -326,3 +326,21 @@ fn a_buffer_that_does_not_fit_is_refused() {
     }
     assert_eq!(position.count(), 4, "a refused swap changes nothing");
 }
+
+/// `buffer_attribute()` binds the caller's buffer too.
+#[test]
+fn a_node_reads_a_callers_buffer() {
+    use three_rs::nodes::tsl::{buffer_attribute, float, vec4_join};
+    let mut renderer = renderer();
+    let colors = |color: [f32; 3]| color.repeat(6);
+    let buffer = floats(&renderer, &colors([1.0, 0.0, 0.0]));
+    let color = BufferAttribute::external(buffer, ArrayKind::F32, 3, 6, false, false);
+    let color = Rc::new(color);
+    let mut material = MeshBasicNodeMaterial::new();
+    material.fragment_node = Some(vec4_join(vec![buffer_attribute(&color), float(1.0)]));
+    let geometry = with_position(BufferAttribute::new(quad(LEFT), 3));
+    let scene = scene(&Mesh::new(Rc::new(geometry), material));
+    assert_eq!(halves(&mut renderer, &scene), [RED, BLACK]);
+    color.set_external(floats(&renderer, &colors([0.0, 1.0, 0.0])), 6);
+    assert_eq!(halves(&mut renderer, &scene), [GREEN, BLACK]);
+}

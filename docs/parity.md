@@ -21,13 +21,13 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 13 | 2 | 1 | 2 | 81% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
-| nodes | 142 | 114 | 19 | 3 | 6 | 84% |
-| tsl | 702 | 616 | 50 | 11 | 25 | 91% |
+| nodes | 142 | 115 | 18 | 3 | 6 | 85% |
+| tsl | 702 | 619 | 50 | 8 | 25 | 91% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
-| **total** | **1340** | **1044** | **111** | **71** | **114** | **85%** |
+| **total** | **1340** | **1048** | **110** | **68** | **114** | **85%** |
 
 TSL by family:
 
@@ -38,7 +38,7 @@ TSL by family:
 | conditionals/flow | 12 | 12 | 0 | 0 | 0 |
 | textures | 23 | 22 | 1 | 0 | 0 |
 | lighting/material | 122 | 111 | 9 | 2 | 0 |
-| accessors | 99 | 83 | 9 | 6 | 1 |
+| accessors | 99 | 86 | 9 | 3 | 1 |
 | display/postprocessing | 81 | 76 | 4 | 1 | 0 |
 | compute/storage | 54 | 46 | 8 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 114 Present, 19 Partial, 3 Absent, 6 N.A..
+142 rows: 115 Present, 18 Partial, 3 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -551,7 +551,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `UniformNode` | Present | UniformNode (src/nodes/node.rs:772), uniform (src/nodes/tsl.rs:616) | all *_wgsl gates, tests/nodes_tsl_batch.rs | `setName()`/`label()` rename in place through `NodeRef::set_name`/`label` |
 | `VarNode` | Present | Node::Var/Let (src/nodes/node.rs), to_var (src/nodes/tsl.rs:632) | all *_wgsl gates |  |
 | `VaryingNode` | Present | Node::Varying (src/nodes/node.rs), to_varying (src/nodes/tsl.rs:730) | tests/nodes_wgsl_varying.rs |  |
-| `BufferAttributeNode` | Partial | instanced_buffer_attribute (src/nodes/tsl.rs:7596), to_attribute (3758) | tests/nodes_instanced_attributes.rs | no plain/dynamic bufferAttribute() |
+| `BufferAttributeNode` | Present | buffer_attribute (src/nodes/tsl/buffer_attributes.rs:37), instanced_buffer_attribute (src/nodes/tsl.rs:7596), to_attribute (3758) | tests/nodes_buffer_attributes.rs, tests/nodes_instanced_attributes.rs | no setUsage(): the dynamic forms are functions of their own |
 | `BufferNode` | Present | BufferNode (src/nodes/node.rs:1149) | webgpu_skinning |  |
 | `BuiltinNode` | Partial | enum Builtin (src/nodes/node.rs:1429) | tests/nodes_compute_wgsl.rs | closed enum; no generic builtin(name) |
 | `ClippingNode` | Present | clipping, clipping_alpha, hardware_clipping (src/nodes/clipping.rs:192,234,146) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | all three modes; the plane buffers' binding numbers differ (docs/nodes.md §8) |
@@ -1363,18 +1363,18 @@ Partial: `attenuationDistance`, `materialReference`, `lights`, `pointShadow`, `D
 
 ### accessors
 
-83 of 98 applicable present (9 Partial, 6 Absent, 1 N.A.).
+86 of 98 applicable present (9 Partial, 3 Absent, 1 N.A.).
 
-Missing (Absent): `bufferAttribute`, `dynamicBufferAttribute`, `instancedDynamicBufferAttribute`, `buffer`, `cameraIndex`, `referenceAttribute`.
+Missing (Absent): `buffer`, `cameraIndex`, `referenceAttribute`.
 
 Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, `instance`, `instancedMesh`, `batchIndirectIndex`, `textureMatrix`, `reference`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `bufferAttribute` | Absent | — | — | comment only: src/core/buffer_geometry.rs |
-| `dynamicBufferAttribute` | Absent | — | — |  |
+| `bufferAttribute` | Present | buffer_attribute (src/nodes/tsl/buffer_attributes.rs:37) | tests/nodes_buffer_attributes.rs, tests/renderer_buffer_attributes.rs | takes a BufferAttribute, interleaved views included, in place of an array with a stride and an offset |
+| `dynamicBufferAttribute` | Present | dynamic_buffer_attribute (src/nodes/tsl/buffer_attributes.rs:43) | tests/nodes_buffer_attributes.rs, tests/renderer_buffer_attributes.rs |  |
 | `instancedBufferAttribute` | Present | instanced_buffer_attribute (src/nodes/tsl.rs:7596) | indirect: instanced_data_attribute (src/nodes/tsl.rs) is built on it |  |
-| `instancedDynamicBufferAttribute` | Absent | — | — |  |
+| `instancedDynamicBufferAttribute` | Present | instanced_dynamic_buffer_attribute (src/nodes/tsl/buffer_attributes.rs:53) | tests/nodes_buffer_attributes.rs, tests/renderer_buffer_attributes.rs | steps per instance for a plain array too, where r188 steps per vertex |
 | `TBNViewMatrix` | Present | tbn_view_matrix (src/nodes/tsl.rs:2444) | indirect: used by src/materials/node_material.rs |  |
 | `parallaxDirection` | Present | parallax_direction (src/nodes/tsl.rs:4366) | tests/nodes_tsl_batch.rs (parallax_matches) |  |
 | `parallaxUV` | Present | parallax_uv (src/nodes/tsl.rs:4376) | tests/nodes_tsl_batch.rs (parallax_matches) | returns a vec3, as three's does |
