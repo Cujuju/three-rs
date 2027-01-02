@@ -1,5 +1,6 @@
-//! Port of `three.js/examples/jsm/utils/BufferGeometryUtils.js` — the part
-//! [`unwrap_uvs`](super::unwrap_uvs) needs, and `mergeVertices()`.
+//! Port of `three.js/examples/jsm/utils/BufferGeometryUtils.js` —
+//! `remapAttribute()` and `mergeVertices()`. The other functions are in the
+//! `buffer_geometry_*` files beside this one.
 
 use std::collections::HashMap;
 use std::rc::Rc;

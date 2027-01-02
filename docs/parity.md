@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 38 | 5 | 42 | 22 | 45% |
-| **total** | **1340** | **934** | **135** | **156** | **115** | **76%** |
+| addons/other | 107 | 39 | 4 | 42 | 22 | 46% |
+| **total** | **1340** | **935** | **134** | **156** | **115** | **76%** |
 
 TSL by family:
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 38 Present, 5 Partial, 42 Absent, 22 N.A..
+107 rows: 39 Present, 4 Partial, 42 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -819,7 +819,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Water` | N.A. | — | — | WebGL-only; WaterMesh is the WebGPU counterpart (Present) |
 | `Water2Mesh` | Present | Water2Mesh, Water2MeshOptions (src/addons/objects/water2_mesh.rs:127) | webgpu_water (graded); tests/nodes_water_wgsl.rs (both flow branches against three's dumps); tests/water2_frames.rs | the graph and mirror are made at construction, the target still added at first build (docs/nodes.md §83); normal maps required; maps not swappable; no isWater |
 | `WaterMesh` | Present | WaterMesh (src/addons/objects/water_mesh.rs:102) | webgpu_ocean (graded); tests/nodes_water_wgsl.rs | the mirror is created at construction rather than at first build; its target is still added at first build, as upstream (docs/nodes.md §76) |
-| `BufferGeometryUtils` | Partial | remap_attribute, merge_vertices (src/addons/utils/buffer_geometry_utils.rs:22,96) | tests/addons_unwrap_uvs.rs (through `unwrap_uvs`); webgpu_compute_particles_fluid (ungraded) | `remapAttribute()` and `mergeVertices()` only |
+| `BufferGeometryUtils` | Present | addons::utils::merge_geometries and the rest (src/addons/utils/buffer_geometry_*.rs) | tests/addons_buffer_geometry_utils.rs (against three.js; QUnit port), tests/addons_unwrap_uvs.rs | MikkTSpace is built in, not an argument |
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
 | `ColorUtils` | Absent | — | — |  |
 | `GaussianSplatUtils` | Absent | — | — |  |

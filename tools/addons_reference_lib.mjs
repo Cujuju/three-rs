@@ -13,6 +13,19 @@ const KINDS = new Map( [
 	[ Int32Array, 'I32' ], [ Uint32Array, 'U32' ],
 ] );
 
+// The first console.error message, or null.
+let firstError = null;
+console.error = ( ...args ) => firstError ??= args.join( ' ' );
+console.log = console.warn = () => {};
+
+export function errorOf( fn ) {
+
+	firstError = null;
+	fn();
+	return firstError;
+
+}
+
 export const vector = v => v ? v.toArray() : null;
 
 export const attribute = a => a ? {

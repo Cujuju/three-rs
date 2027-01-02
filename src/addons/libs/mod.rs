@@ -2,6 +2,7 @@
 //! vendors for its addons, where a ported addon or a page needs it.
 
 pub mod fflate;
+pub(crate) mod mikktspace;
 mod potpack;
 
 pub use potpack::{potpack, PotpackBox, PotpackResult};

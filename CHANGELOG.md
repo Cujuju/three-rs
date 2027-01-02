@@ -24,6 +24,10 @@ have their own sections after the release they ship with. The format follows [Ke
 - `decal_geometry`, `parametric_geometry` and `parametric_functions` in
   `addons::geometries`, and `hilbert_2d` and `gosper` in
   `addons::geometry_utils`.
+- The rest of `BufferGeometryUtils` in `addons::utils`: merging geometries,
+  attributes and groups, MikkTSpace tangents, creased normals, morphed
+  attributes, interleaving, and strips and fans to triangles. What cannot be
+  merged or converted is the new `Error::InvalidGeometry`.
 
 ### Fixed
 
