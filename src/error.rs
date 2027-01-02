@@ -97,6 +97,14 @@ pub enum Error {
         /// What is wrong with it.
         reason: String,
     },
+    /// A file a loader with no variant of its own cannot make sense of.
+    /// `loader` is the three.js class name.
+    Parse {
+        /// The three.js loader class, e.g. `"STLLoader"`.
+        loader: &'static str,
+        /// What is wrong with the file.
+        reason: String,
+    },
     /// A file names a type, format or encoding this port does not implement.
     /// `what` says which field it was read from.
     UnsupportedFormat {
@@ -284,6 +292,7 @@ impl fmt::Display for Error {
                 write!(f, "THREE.{operation}: {reason}")
             }
             Self::Ies { reason } => write!(f, "THREE.IESLoader: {reason}"),
+            Self::Parse { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
             }
@@ -419,6 +428,14 @@ impl Error {
         Self::Io {
             path: path.into(),
             source,
+        }
+    }
+
+    /// A rejection by a loader with no variant of its own.
+    pub(crate) fn parse(loader: &'static str, reason: impl Into<String>) -> Self {
+        Self::Parse {
+            loader,
+            reason: reason.into(),
         }
     }
 
