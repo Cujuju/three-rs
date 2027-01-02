@@ -30,7 +30,6 @@
 
 use super::MaterialKind;
 use super::MeshBasicNodeMaterial;
-use crate::lights::LightKind;
 use crate::materials::node_material::SetupContext;
 
 /// A field of [`MeshBasicNodeMaterial`] that some kinds read and others do
@@ -86,11 +85,15 @@ pub(crate) enum Field {
     Sheen,
     SheenColor,
     SheenRoughness,
+    SheenColorMap,
+    SheenRoughnessMap,
     Retroreflectivity,
     Dispersion,
     DiffuseRoughness,
+    DiffuseRoughnessMap,
     Ior,
     SpecularIntensity,
+    SpecularIntensityMap,
     SpecularColor,
     SpecularNode,
     NormalMap,
@@ -147,12 +150,29 @@ pub(crate) enum Field {
     ClearcoatRoughnessNode,
     RetroreflectivityNode,
     DispersionNode,
+    IorNode,
+    SpecularIntensityNode,
+    SpecularColorNode,
+    DiffuseRoughnessNode,
+    ClearcoatNormalNode,
+    SheenNode,
+    SheenRoughnessNode,
+    IridescenceNode,
+    IridescenceIorNode,
+    IridescenceThicknessNode,
+    AnisotropyNode,
+    TransmissionNode,
+    ThicknessNode,
+    AttenuationDistanceNode,
+    AttenuationColorNode,
+    ShininessNode,
+    AoNode,
 }
 
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 104] = {
+    pub(crate) const ALL: [Field; 125] = {
         use Field::*;
         [
             Color,
@@ -201,11 +221,15 @@ impl Field {
             Sheen,
             SheenColor,
             SheenRoughness,
+            SheenColorMap,
+            SheenRoughnessMap,
             Retroreflectivity,
             Dispersion,
             DiffuseRoughness,
+            DiffuseRoughnessMap,
             Ior,
             SpecularIntensity,
+            SpecularIntensityMap,
             SpecularColor,
             SpecularNode,
             NormalMap,
@@ -259,6 +283,23 @@ impl Field {
             ClearcoatRoughnessNode,
             RetroreflectivityNode,
             DispersionNode,
+            IorNode,
+            SpecularIntensityNode,
+            SpecularColorNode,
+            DiffuseRoughnessNode,
+            ClearcoatNormalNode,
+            SheenNode,
+            SheenRoughnessNode,
+            IridescenceNode,
+            IridescenceIorNode,
+            IridescenceThicknessNode,
+            AnisotropyNode,
+            TransmissionNode,
+            ThicknessNode,
+            AttenuationDistanceNode,
+            AttenuationColorNode,
+            ShininessNode,
+            AoNode,
         ]
     };
 
@@ -312,11 +353,15 @@ impl Field {
             Sheen => "sheen",
             SheenColor => "sheenColor",
             SheenRoughness => "sheenRoughness",
+            SheenColorMap => "sheenColorMap",
+            SheenRoughnessMap => "sheenRoughnessMap",
             Retroreflectivity => "retroreflectivity",
             Dispersion => "dispersion",
             DiffuseRoughness => "diffuseRoughness",
+            DiffuseRoughnessMap => "diffuseRoughnessMap",
             Ior => "ior",
             SpecularIntensity => "specularIntensity",
+            SpecularIntensityMap => "specularIntensityMap",
             SpecularColor => "specularColor",
             SpecularNode => "specularNode",
             NormalMap => "normalMap",
@@ -370,6 +415,23 @@ impl Field {
             ClearcoatRoughnessNode => "clearcoatRoughnessNode",
             RetroreflectivityNode => "retroreflectivityNode",
             DispersionNode => "dispersionNode",
+            IorNode => "iorNode",
+            SpecularIntensityNode => "specularIntensityNode",
+            SpecularColorNode => "specularColorNode",
+            DiffuseRoughnessNode => "diffuseRoughnessNode",
+            ClearcoatNormalNode => "clearcoatNormalNode",
+            SheenNode => "sheenNode",
+            SheenRoughnessNode => "sheenRoughnessNode",
+            IridescenceNode => "iridescenceNode",
+            IridescenceIorNode => "iridescenceIORNode",
+            IridescenceThicknessNode => "iridescenceThicknessNode",
+            AnisotropyNode => "anisotropyNode",
+            TransmissionNode => "transmissionNode",
+            ThicknessNode => "thicknessNode",
+            AttenuationDistanceNode => "attenuationDistanceNode",
+            AttenuationColorNode => "attenuationColorNode",
+            ShininessNode => "shininessNode",
+            AoNode => "aoNode",
         }
     }
 
@@ -403,6 +465,10 @@ impl Field {
             ClearcoatRoughnessMap => m.clearcoat_roughness_map.is_some(),
             SpecularNode => m.specular_node.is_some(),
             NormalMap => m.normal_map.is_some(),
+            SheenColorMap => m.sheen_color_map.is_some(),
+            SheenRoughnessMap => m.sheen_roughness_map.is_some(),
+            DiffuseRoughnessMap => m.diffuse_roughness_map.is_some(),
+            SpecularIntensityMap => m.specular_intensity_map.is_some(),
             SpecularColorMap => m.specular_color_map.is_some(),
             AnisotropyMap => m.anisotropy_map.is_some(),
             IridescenceThicknessMap => m.iridescence_thickness_map.is_some(),
@@ -431,6 +497,23 @@ impl Field {
             ClearcoatRoughnessNode => m.clearcoat_roughness_node.is_some(),
             RetroreflectivityNode => m.retroreflectivity_node.is_some(),
             DispersionNode => m.dispersion_node.is_some(),
+            IorNode => m.ior_node.is_some(),
+            SpecularIntensityNode => m.specular_intensity_node.is_some(),
+            SpecularColorNode => m.specular_color_node.is_some(),
+            DiffuseRoughnessNode => m.diffuse_roughness_node.is_some(),
+            ClearcoatNormalNode => m.clearcoat_normal_node.is_some(),
+            SheenNode => m.sheen_node.is_some(),
+            SheenRoughnessNode => m.sheen_roughness_node.is_some(),
+            IridescenceNode => m.iridescence_node.is_some(),
+            IridescenceIorNode => m.iridescence_ior_node.is_some(),
+            IridescenceThicknessNode => m.iridescence_thickness_node.is_some(),
+            AnisotropyNode => m.anisotropy_node.is_some(),
+            TransmissionNode => m.transmission_node.is_some(),
+            ThicknessNode => m.thickness_node.is_some(),
+            AttenuationDistanceNode => m.attenuation_distance_node.is_some(),
+            AttenuationColorNode => m.attenuation_color_node.is_some(),
+            ShininessNode => m.shininess_node.is_some(),
+            AoNode => m.ao_node.is_some(),
             Color
             | Opacity
             | Reflectivity
@@ -511,12 +594,6 @@ pub(crate) enum Flow {
 /// object as well as the material.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DrawRule {
-    /// The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`,
-    /// `D_GGX_Anisotropic`) is not ported, so under a point, spot or
-    /// directional light the highlight would be the isotropic one. The
-    /// indirect bent normal is ported, which is why `anisotropy` is in
-    /// Physical's [`reads`](KindTable::reads) and an unlit page is quiet.
-    DirectAnisotropy,
     /// `PointsNodeMaterial.setupVertexSprite()` is ported for a `sizeNode`
     /// without size attenuation, which is what the ladder draws; on a
     /// `Sprite`, `sizeAttenuation` and a `size` without `sizeNode` are not.
@@ -532,23 +609,6 @@ impl DrawRule {
     ) -> Vec<&'static str> {
         let mut fields = Vec::new();
         match self {
-            DrawRule::DirectAnisotropy => {
-                let kinds = setup.lights.iter().map(|light| light.kind);
-                let batched = setup.light_data.iter().map(|node| node.kind());
-                let direct_light = kinds.chain(batched).any(|kind| {
-                    matches!(
-                        kind,
-                        LightKind::Point
-                            | LightKind::Spot
-                            | LightKind::Projector
-                            | LightKind::Directional
-                            | LightKind::Sun
-                    )
-                });
-                if material.anisotropy > 0.0 && direct_light && material.lights {
-                    fields.push("anisotropy (under a direct light)");
-                }
-            }
             DrawRule::SpriteSize => {
                 if setup.sprite {
                     if material.size_attenuation {
@@ -607,7 +667,7 @@ const DIFFUSE: &[Field] = &[
 /// `setupAmbientOcclusion()`, which every flow runs. Only Basic's and the lit
 /// flows' lighting then reads `AmbientOcclusion`: in the other flows the
 /// assignment is dead code, and three r188 emits neither it nor the map.
-const AO: &[Field] = &[AoMap, AoMapIntensity];
+const AO: &[Field] = &[AoMap, AoMapIntensity, AoNode];
 /// `setupLightMap()`: Basic's `BasicLightMapNode` and the lit flows'
 /// `IrradianceNode`.
 const LIGHT_MAP: &[Field] = &[LightMap, LightMapIntensity, LightMapNode];
@@ -638,7 +698,13 @@ const UNLIT_EMISSIVE: &[Field] = &[EmissiveNode];
 /// and the intensity.
 const LIT_EMISSIVE: &[Field] = &[EmissiveNode, Emissive, EmissiveIntensity, EmissiveMap];
 /// `MeshPhongNodeMaterial.setupVariants()`'s Blinn-Phong properties.
-const PHONG_SPECULAR: &[Field] = &[Specular, Shininess, SpecularNode, SpecularMap];
+const PHONG_SPECULAR: &[Field] = &[
+    Specular,
+    Shininess,
+    ShininessNode,
+    SpecularNode,
+    SpecularMap,
+];
 /// `MeshStandardNodeMaterial`: metalness, roughness and the PMREM
 /// environment `PhysicalLightingModel` samples.
 const STANDARD: &[Field] = &[
@@ -658,9 +724,11 @@ const STANDARD: &[Field] = &[
 const PHYSICAL: &[Field] = &[
     Ior,
     SpecularIntensity,
+    SpecularIntensityMap,
     SpecularColor,
     SpecularColorMap,
     DiffuseRoughness,
+    DiffuseRoughnessMap,
     Clearcoat,
     ClearcoatRoughness,
     ClearcoatMap,
@@ -672,10 +740,27 @@ const PHYSICAL: &[Field] = &[
     Sheen,
     SheenColor,
     SheenRoughness,
+    SheenColorMap,
+    SheenRoughnessMap,
     Retroreflectivity,
     Dispersion,
     RetroreflectivityNode,
     DispersionNode,
+    IorNode,
+    SpecularIntensityNode,
+    SpecularColorNode,
+    DiffuseRoughnessNode,
+    ClearcoatNormalNode,
+    SheenNode,
+    SheenRoughnessNode,
+    IridescenceNode,
+    IridescenceIorNode,
+    IridescenceThicknessNode,
+    AnisotropyNode,
+    TransmissionNode,
+    ThicknessNode,
+    AttenuationDistanceNode,
+    AttenuationColorNode,
     Iridescence,
     IridescenceIor,
     IridescenceThicknessMinimum,
@@ -820,7 +905,7 @@ impl MaterialKind {
                     SSS,
                 ],
                 loud: &[EnvMap],
-                draw: &[DrawRule::DirectAnisotropy],
+                draw: &[],
             },
             MaterialKind::Normal => KindTable {
                 flow: Flow::Normal,
@@ -1090,17 +1175,32 @@ mod tests {
             | ClearcoatMap
             | ClearcoatRoughnessMap
             | ClearcoatRoughnessNode
-            | ClearcoatNormalMap => vec![Clearcoat],
+            | ClearcoatNormalMap
+            | ClearcoatNormalNode => vec![Clearcoat],
             ClearcoatNormalScale => vec![Clearcoat, ClearcoatNormalMap],
-            SheenColor | SheenRoughness => vec![Sheen],
+            SheenColor | SheenRoughness | SheenColorMap | SheenRoughnessMap
+            | SheenRoughnessNode => vec![Sheen],
+            DiffuseRoughnessMap => vec![DiffuseRoughness],
             AnisotropyRotation | AnisotropyMap => vec![Anisotropy],
-            IridescenceIor | IridescenceThicknessMaximum | IridescenceThicknessMap => {
+            IridescenceIor
+            | IridescenceThicknessMaximum
+            | IridescenceThicknessMap
+            | IridescenceIorNode
+            | IridescenceThicknessNode => {
                 vec![Iridescence]
             }
             // Read only to interpolate by the map.
             IridescenceThicknessMinimum => vec![Iridescence, IridescenceThicknessMap],
-            TransmissionMap | Thickness | ThicknessMap | AttenuationDistance | AttenuationColor
-            | Dispersion | DispersionNode => vec![Transmission],
+            TransmissionMap
+            | Thickness
+            | ThicknessMap
+            | AttenuationDistance
+            | AttenuationColor
+            | Dispersion
+            | DispersionNode
+            | ThicknessNode
+            | AttenuationDistanceNode
+            | AttenuationColorNode => vec![Transmission],
             BackdropAlphaNode => vec![BackdropNode],
             ThicknessDistortionNode
             | ThicknessAmbientNode
@@ -1207,6 +1307,10 @@ mod tests {
             SpecularNode => m.specular_node = t.node(field).map(|n| n.xyz()),
             NormalMap => m.normal_map = t.map(field),
             NormalScale => m.normal_scale = Vector2::new(2.0, 2.0),
+            SheenColorMap => m.sheen_color_map = t.map(field),
+            SheenRoughnessMap => m.sheen_roughness_map = t.map(field),
+            DiffuseRoughnessMap => m.diffuse_roughness_map = t.map(field),
+            SpecularIntensityMap => m.specular_intensity_map = t.map(field),
             SpecularColorMap => m.specular_color_map = t.map(field),
             Anisotropy => m.anisotropy = 1.0,
             AnisotropyRotation => m.anisotropy_rotation = 1.0,
@@ -1258,6 +1362,23 @@ mod tests {
             }
             RetroreflectivityNode => m.retroreflectivity_node = t.node(field).map(|n| n.x()),
             DispersionNode => m.dispersion_node = t.node(field).map(|n| n.x()),
+            IorNode => m.ior_node = t.node(field).map(|n| n.x()),
+            SpecularIntensityNode => m.specular_intensity_node = t.node(field).map(|n| n.x()),
+            SpecularColorNode => m.specular_color_node = t.node(field).map(|n| n.xyz()),
+            DiffuseRoughnessNode => m.diffuse_roughness_node = t.node(field).map(|n| n.x()),
+            ClearcoatNormalNode => m.clearcoat_normal_node = t.node(field).map(|n| n.xyz()),
+            SheenNode => m.sheen_node = t.node(field).map(|n| n.xyz()),
+            SheenRoughnessNode => m.sheen_roughness_node = t.node(field).map(|n| n.x()),
+            IridescenceNode => m.iridescence_node = t.node(field).map(|n| n.x()),
+            IridescenceIorNode => m.iridescence_ior_node = t.node(field).map(|n| n.x()),
+            IridescenceThicknessNode => m.iridescence_thickness_node = t.node(field).map(|n| n.x()),
+            AnisotropyNode => m.anisotropy_node = t.node(field).map(|n| n.xy()),
+            TransmissionNode => m.transmission_node = t.node(field).map(|n| n.x()),
+            ThicknessNode => m.thickness_node = t.node(field).map(|n| n.x()),
+            AttenuationDistanceNode => m.attenuation_distance_node = t.node(field).map(|n| n.x()),
+            AttenuationColorNode => m.attenuation_color_node = t.node(field).map(|n| n.xyz()),
+            ShininessNode => m.shininess_node = t.node(field).map(|n| n.x()),
+            AoNode => m.ao_node = t.node(field).map(|n| n.x()),
         }
     }
 
@@ -1479,14 +1600,10 @@ mod tests {
         }
     }
 
-    /// The draw-time rules: Physical's anisotropy under a direct light, and
-    /// a Points material's size on a `Sprite`.
+    /// The draw-time rule: a Points material's size on a `Sprite`.
     #[test]
     fn draw_rules_need_the_draw() {
-        let lit = context(MaterialKind::Physical);
         let unlit = SetupContext::default();
-        let mut physical = material(MaterialKind::Physical);
-        physical.anisotropy = 1.0;
         let unsupported = |material: &MeshBasicNodeMaterial, setup: &SetupContext| {
             let table = material.kind.table();
             table
@@ -1495,14 +1612,6 @@ mod tests {
                 .flat_map(|rule| rule.unsupported(material, setup))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(
-            unsupported(&physical, &lit),
-            ["anisotropy (under a direct light)"]
-        );
-        assert!(unsupported(&physical, &unlit).is_empty());
-        let mut standard = material(MaterialKind::Standard);
-        standard.anisotropy = 1.0;
-        assert!(unsupported(&standard, &lit).is_empty());
 
         let on_sprite = context(MaterialKind::Points);
         let mut points = material(MaterialKind::Points);

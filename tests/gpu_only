@@ -25,6 +25,7 @@ three-rs/toon_outline_frames
 three-rs/pmrem_equirect
 three-rs/pmrem_scene
 three-rs/renderer_adapter
+three-rs/renderer_anisotropy
 three-rs/renderer_array_camera
 three-rs/renderer_array_texture
 three-rs/renderer_blending
@@ -92,6 +93,7 @@ three-rs/renderer_static
 three-rs/renderer_storage_buffer
 three-rs/renderer_storage_textures
 three-rs/renderer_textures
+three-rs/renderer_transmission_node
 three-rs/renderer_tsl_wood
 three-rs/renderer_typed_attributes
 three-rs/renderer_update_ranges

@@ -91,13 +91,13 @@ impl OitRenderObjects {
 /// `isOITCapable( material )`.
 ///
 /// `transparent === true && blending === NormalBlending && ( transmission > 0
-/// ) === false && ! transmissionNode && ! backdropNode`. The port's materials
-/// have no `transmissionNode`, so that clause is always true here.
+/// ) === false && ! transmissionNode && ! backdropNode`.
 pub fn is_oit_capable(material: &MeshBasicNodeMaterial) -> bool {
     material.transparent
         && material.blending == Blending::Normal
         // `( transmission > 0 ) === false`, which lets a NaN through
         && material.transmission.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater)
+        && material.transmission_node.is_none()
         && material.backdrop_node.is_none()
 }
 

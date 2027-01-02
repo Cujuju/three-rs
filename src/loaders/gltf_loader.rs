@@ -285,6 +285,8 @@ pub struct GltfMaterial {
     pub ior: Option<f64>,
     /// `KHR_materials_specular.specularFactor` (default 1).
     pub specular_factor: Option<f64>,
+    /// `KHR_materials_specular.specularTexture`, a data map (A = the factor).
+    pub specular_texture: Option<GltfTextureRef>,
     /// `KHR_materials_specular.specularColorFactor` (default `[1,1,1]`).
     pub specular_color_factor: [f64; 3],
     /// `KHR_materials_specular.specularColorTexture`.
@@ -295,10 +297,18 @@ pub struct GltfMaterial {
     /// a `MeshPhysicalMaterial` for — and what sets `sheen = 1`, since glTF has
     /// no intensity of its own.
     pub sheen: Option<GltfSheen>,
+    /// `KHR_materials_sheen.sheenColorTexture`.
+    pub sheen_color_texture: Option<GltfTextureRef>,
+    /// `KHR_materials_sheen.sheenRoughnessTexture`, a data map (A = the
+    /// roughness).
+    pub sheen_roughness_texture: Option<GltfTextureRef>,
     /// `KHR_materials_diffuse_roughness.diffuseRoughnessFactor` (default 0).
     /// `Some` is the extension being present, which promotes the material to
     /// a `MeshPhysicalMaterial` even at a factor of 0.
     pub diffuse_roughness_factor: Option<f64>,
+    /// `KHR_materials_diffuse_roughness.diffuseRoughnessTexture`, a data map
+    /// (R = the roughness).
+    pub diffuse_roughness_texture: Option<GltfTextureRef>,
     /// `KHR_materials_emissive_strength.emissiveStrength` (default 1), which
     /// three assigns straight to `material.emissiveIntensity`.
     pub emissive_strength: Option<f64>,
@@ -2313,6 +2323,9 @@ impl GltfLoader {
                         out
                     })
                     .unwrap_or([1.0; 3]),
+                specular_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/KHR_materials_specular/specularTexture"),
+                ),
                 specular_color_texture: GltfTextureRef::parse(
                     material_def.pointer("/extensions/KHR_materials_specular/specularColorTexture"),
                 ),
@@ -2340,7 +2353,16 @@ impl GltfLoader {
                             .and_then(Value::as_f64)
                             .unwrap_or(0.0),
                     }),
+                sheen_color_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/KHR_materials_sheen/sheenColorTexture"),
+                ),
+                sheen_roughness_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/KHR_materials_sheen/sheenRoughnessTexture"),
+                ),
                 // `GLTFMaterialsDiffuseRoughnessExtension.extendMaterialParams`
+                diffuse_roughness_texture: GltfTextureRef::parse(material_def.pointer(
+                    "/extensions/KHR_materials_diffuse_roughness/diffuseRoughnessTexture",
+                )),
                 diffuse_roughness_factor: material_def
                     .pointer("/extensions/KHR_materials_diffuse_roughness")
                     .map(|extension| {
@@ -2968,6 +2990,10 @@ impl GltfLoader {
         if let Some(factor) = material.specular_factor {
             out.specular_intensity = factor;
         }
+        if let Some(map_def) = &material.specular_texture {
+            out.specular_intensity_map =
+                self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
+        }
         let [sr, sg, sb] = material.specular_color_factor;
         out.specular_color = Color::new(sr, sg, sb);
         if let Some(map_def) = &material.specular_color_texture {
@@ -2977,21 +3003,29 @@ impl GltfLoader {
 
         // `GLTFMaterialsSheenExtension`. glTF has no sheen *intensity*, so the
         // extension's presence is `sheen = 1` and the factors are the colour
-        // and the roughness. `sheenColorTexture` / `sheenRoughnessTexture` are
-        // not ported — `SheenChair.glb` carries neither, and a map with no
-        // dump behind it would be a guess (`docs/nodes.md` §25).
+        // and the roughness.
         if let Some(sheen) = material.sheen {
             out.sheen = 1.0;
             let [r, g, b] = sheen.color_factor;
             out.sheen_color = Color::new(r, g, b);
             out.sheen_roughness = sheen.roughness_factor;
         }
+        if let Some(map_def) = &material.sheen_color_texture {
+            out.sheen_color_map =
+                self.assign_texture(cache, textures, images, map_def, ColorSpace::Srgb)?;
+        }
+        if let Some(map_def) = &material.sheen_roughness_texture {
+            out.sheen_roughness_map =
+                self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
+        }
 
         // `GLTFMaterialsDiffuseRoughnessExtension.extendMaterialParams`.
-        // `diffuseRoughnessTexture` is not ported: the parameter sweep carries
-        // no textures at all, and `diffuseRoughnessMap` has no dump behind it.
         if let Some(factor) = material.diffuse_roughness_factor {
             out.diffuse_roughness = factor;
+        }
+        if let Some(map_def) = &material.diffuse_roughness_texture {
+            out.diffuse_roughness_map =
+                self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
         }
 
         // `GLTFMaterialsAnisotropy.extendMaterialParams`. The texture is a

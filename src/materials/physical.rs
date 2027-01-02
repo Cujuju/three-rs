@@ -1,6 +1,6 @@
 //! Port of `three.js/src/nodes/functions/PhysicalLightingModel.js` and the
 //! BSDF functions it reaches: `BRDF_GGX` (`F_Schlick` × `V_GGX_SmithCorrelated`
-//! × `D_GGX`), `BRDF_Lambert`, `EnvironmentBRDF_MultiScattering`, `DFGLUT` and the
+//! × `D_GGX`, or the anisotropic pair), `BRDF_Lambert`, `EnvironmentBRDF_MultiScattering`, `DFGLUT` and the
 //! thin-film block (`evalIridescence`, `evalSensitivity`).
 //!
 //! Every statement is read off the rung-8 dumps of `webgpu_lights_physical`
@@ -127,62 +127,95 @@ fn d_ggx() -> Rc<FnDef> {
 /// non-iridescent path, with the default `normalView` and the material's own
 /// `roughness`.
 pub fn brdf_ggx(light_direction: NodeRef, f0: NodeRef, f90: NodeRef) -> NodeRef {
-    brdf_ggx_on(
-        light_direction,
-        position_view_direction(),
-        f0,
-        f90,
-        roughness(),
-        normal_view(),
-        None,
-    )
+    Ggx::new(light_direction, f0, f90).build()
 }
 
-/// `BRDF_GGX( { lightDirection, viewDirection, f0, f90, roughness, normalView,
-/// f, USE_IRIDESCENCE } )` — the same lobe about another surface (the clearcoat
-/// layer calls it with `clearcoatRoughness` and `clearcoatNormalView`) or seen
-/// from another direction (the retroreflective lobe's), and,
-/// with `iridescence_fresnel` (`f`, `PhysicalLightingModel.iridescenceFresnel`),
-/// the `defined( USE_IRIDESCENCE )` branch that blends the Schlick Fresnel
-/// towards it by `Iridescence`. No graded page reaches that blend:
-/// `webgpu_loader_gltf_iridescence` has no light, so `direct()` never runs
-/// (`docs/nodes.md` §95).
-pub(crate) fn brdf_ggx_on(
+/// `BRDF_GGX`'s parameters, with three's defaults from [`Ggx::new`].
+struct Ggx {
     light_direction: NodeRef,
+    /// The retroreflective lobe is seen from the mirrored direction.
     view_direction: NodeRef,
     f0: NodeRef,
     f90: NodeRef,
-    roughness_value: NodeRef,
+    roughness: NodeRef,
+    /// The clearcoat layer has a normal of its own.
     normal: NodeRef,
+    /// `f` under `USE_IRIDESCENCE`, which the Schlick Fresnel is blended
+    /// towards by `Iridescence`. No graded page reaches the blend:
+    /// `webgpu_loader_gltf_iridescence` has no light (`docs/nodes.md` §95).
     iridescence_fresnel: Option<NodeRef>,
-) -> NodeRef {
-    // `roughness.max( 0.045 ).pow2()` — UE4's alpha, over the floor "punctual
-    // lights need a minimum roughness to show a highlight".
-    let floored = max(roughness_value, float(0.045));
-    let alpha = floored.clone().mul(floored);
+    /// `USE_ANISOTROPY`: stretch the lobe along `AnisotropyT` by `AlphaT`.
+    anisotropic: bool,
+}
 
-    let half_dir = light_direction
-        .clone()
-        .add(view_direction.clone())
-        .normalize();
+impl Ggx {
+    fn new(light_direction: NodeRef, f0: NodeRef, f90: NodeRef) -> Self {
+        Ggx {
+            light_direction,
+            view_direction: position_view_direction(),
+            f0,
+            f90,
+            roughness: roughness(),
+            normal: normal_view(),
+            iridescence_fresnel: None,
+            anisotropic: false,
+        }
+    }
 
-    let dot_nl = normal.clone().dot(light_direction).clamp(0.0, 1.0);
-    let dot_nv = normal.clone().dot(view_direction.clone()).clamp(0.0, 1.0);
-    let dot_nh = normal.dot(half_dir.clone()).clamp(0.0, 1.0);
-    let dot_vh = view_direction.dot(half_dir).clamp(0.0, 1.0);
+    fn build(self) -> NodeRef {
+        let (light, view, normal) = (self.light_direction, self.view_direction, self.normal);
+        // `roughness.max( 0.045 ).pow2()` — UE4's alpha, over the floor
+        // "punctual lights need a minimum roughness to show a highlight".
+        let floored = max(self.roughness, float(0.045));
+        let alpha = floored.clone().mul(floored);
 
-    let f = phong::f_schlick(f0, f90, dot_vh);
-    let f = match iridescence_fresnel {
-        Some(fresnel) => mix(f, fresnel, iridescence()),
-        None => f,
-    };
-    let v = call(
-        &v_ggx_smith_correlated(),
-        vec![alpha.clone(), dot_nl, dot_nv],
-    );
-    let d = call(&d_ggx(), vec![alpha, dot_nh]);
+        let half_dir = light.clone().add(view.clone()).normalize();
 
-    f.mul(v).mul(d)
+        let dot_nl = normal.clone().dot(light.clone()).clamp(0.0, 1.0);
+        let dot_nv = normal.clone().dot(view.clone()).clamp(0.0, 1.0);
+        let dot_nh = normal.dot(half_dir.clone()).clamp(0.0, 1.0);
+        let dot_vh = view.clone().dot(half_dir.clone()).clamp(0.0, 1.0);
+
+        let f = phong::f_schlick(self.f0, self.f90, dot_vh);
+        let f = match self.iridescence_fresnel {
+            Some(fresnel) => mix(f, fresnel, iridescence()),
+            None => f,
+        };
+        let (v, d) = if self.anisotropic {
+            let along_t = |v: &NodeRef| anisotropy_t().dot(v.clone());
+            let along_b = |v: &NodeRef| anisotropy_b().dot(v.clone());
+            let clamped_alpha_t = max(alpha_t(), alpha.clone());
+            (
+                v_ggx_smith_correlated_anisotropic(
+                    clamped_alpha_t.clone(),
+                    alpha.clone(),
+                    along_t(&view),
+                    along_b(&view),
+                    along_t(&light),
+                    along_b(&light),
+                    dot_nv,
+                    dot_nl,
+                ),
+                d_ggx_anisotropic(
+                    clamped_alpha_t,
+                    alpha,
+                    dot_nh,
+                    along_t(&half_dir),
+                    along_b(&half_dir),
+                ),
+            )
+        } else {
+            (
+                call(
+                    &v_ggx_smith_correlated(),
+                    vec![alpha.clone(), dot_nl, dot_nv],
+                ),
+                call(&d_ggx(), vec![alpha, dot_nh]),
+            )
+        };
+
+        f.mul(v).mul(d)
+    }
 }
 
 /// `D_Charlie( { roughness, dotNH } )` — Estevez and Kulla 2017, "Production
@@ -586,8 +619,9 @@ pub struct Physical {
     /// `this.clearcoat` — the flag that gives the model its three clearcoat
     /// accumulators and the extra lobe in `indirectSpecular()` / `finish()`.
     pub clearcoat: bool,
-    /// `this.anisotropy` — `indirect_radiance()` reflects about
-    /// `bentNormalView` rather than `normalView`.
+    /// `this.anisotropy` — `direct()` stretches its specular lobe, and
+    /// `indirect_radiance()` reflects about `bentNormalView` rather than
+    /// `normalView`.
     pub anisotropy: bool,
     /// `this.diffuseRoughness` — `useDiffuseRoughness`: the two diffuse
     /// terms take the EON lobe instead of Lambert's.
@@ -1021,17 +1055,22 @@ impl Physical {
                 .clamp(0.0, 1.0);
             let cc_irradiance = dot_nlcc.mul(light_color);
             out.push(
-                clearcoat_specular_direct().assign(clearcoat_specular_direct().add(
-                    cc_irradiance.mul(brdf_ggx_on(
-                        light_direction.clone(),
-                        position_view_direction(),
-                        vec3(0.04, 0.04, 0.04),
-                        float(1.0),
-                        clearcoat_roughness(),
-                        clearcoat_normal_view(),
-                        None,
-                    )),
-                )),
+                clearcoat_specular_direct().assign(
+                    clearcoat_specular_direct().add(
+                        cc_irradiance.mul(
+                            Ggx {
+                                roughness: clearcoat_roughness(),
+                                normal: clearcoat_normal_view(),
+                                ..Ggx::new(
+                                    light_direction.clone(),
+                                    vec3(0.04, 0.04, 0.04),
+                                    float(1.0),
+                                )
+                            }
+                            .build(),
+                        ),
+                    ),
+                ),
             );
         }
 
@@ -1055,15 +1094,16 @@ impl Physical {
             brdf_lambert(diffuse_contribution())
         };
 
-        let specular_brdf = brdf_ggx_on(
-            light_direction.clone(),
-            position_view_direction(),
-            specular_color_blended(),
-            specular_f90(),
-            roughness(),
-            normal_view(),
-            self.iridescence_fresnel.clone(),
-        );
+        let specular_lobe = || Ggx {
+            iridescence_fresnel: self.iridescence_fresnel.clone(),
+            anisotropic: self.anisotropy,
+            ..Ggx::new(
+                light_direction.clone(),
+                specular_color_blended(),
+                specular_f90(),
+            )
+        };
+        let specular_brdf = specular_lobe().build();
 
         // The lobe as the mirrored viewer would see it: its half vector meets
         // the normal when the light sits at the eye.
@@ -1078,15 +1118,11 @@ impl Physical {
                 .dot(retro_half_dir)
                 .clamp(0.0, 1.0);
             let retro_f = phong::f_schlick(specular_color(), specular_f90(), dot_retro_vh);
-            let retro_specular_brdf = brdf_ggx_on(
-                light_direction,
-                retro_view_direction,
-                specular_color_blended(),
-                specular_f90(),
-                roughness(),
-                normal_view(),
-                self.iridescence_fresnel.clone(),
-            );
+            let retro_specular_brdf = Ggx {
+                view_direction: retro_view_direction,
+                ..specular_lobe()
+            }
+            .build();
             (
                 mix(f, retro_f, retroreflectivity().saturate()),
                 mix(

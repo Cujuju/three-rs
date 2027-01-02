@@ -193,6 +193,15 @@ have their own sections after the release they ship with. The format follows [Ke
 - `materials`: a Phong or Lambert material reads `env_map`, `combine` says how
   a Basic, Phong or Lambert one blends it, and a `CubeRefraction` mapping
   refracts it by `refraction_ratio`.
+- `materials`: `sheen_color_map`, `sheen_roughness_map`,
+  `diffuse_roughness_map` and `specular_intensity_map`, which `GltfLoader` and
+  `ObjectLoader` fill, and the rest of the physical material's node inputs:
+  `ior_node`, `specular_intensity_node`, `specular_color_node`,
+  `diffuse_roughness_node`, `clearcoat_normal_node`, `sheen_node`,
+  `sheen_roughness_node`, `iridescence_node`, `iridescence_ior_node`,
+  `iridescence_thickness_node`, `anisotropy_node`, `transmission_node`,
+  `thickness_node`, `attenuation_distance_node` and `attenuation_color_node`.
+- `materials`: `ao_node` on every lit kind and `shininess_node` on Phong.
 
 ### Changed
 
@@ -265,6 +274,8 @@ have their own sections after the release they ship with. The format follows [Ke
   three.js. Drawing with the clone panicked.
 - A geometry without normals has the normal (0, 1, 0), as in three.js. On a
   mesh it was zero, and a `QuadMesh` whose material read it panicked.
+- An anisotropic material's highlight under a direct light is stretched, as
+  three's is. It was round, and the renderer warned so.
 
 ## [0.5.0] - 2026-12-30
 

@@ -330,6 +330,29 @@ fn an_image_can_be_a_data_uri() {
     assert!(!inner.flip_y);
 }
 
+#[test]
+fn a_physical_material_has_its_maps() {
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4\
+               nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+    let mut json = document(json!({ "type": "Mesh", "geometry": "g", "material": "m" }));
+    json["materials"][0] = json!({
+        "uuid": "m", "type": "MeshPhysicalMaterial", "sheenColorMap": "t",
+        "sheenRoughnessMap": "t", "specularIntensityMap": "t", "diffuseRoughnessMap": "t",
+    });
+    json["textures"] = json!([{ "uuid": "t", "image": "i" }]);
+    json["images"] = json!([{ "uuid": "i", "url": png }]);
+    let object = ObjectLoader::new().parse(&json).expect("it parses");
+    let object = object.borrow();
+    let Payload::Mesh(mesh) = &object.payload else {
+        panic!("a Mesh");
+    };
+    let material = mesh.material.as_ref().expect("one material");
+    assert!(material.sheen_color_map.is_some());
+    assert!(material.sheen_roughness_map.is_some());
+    assert!(material.specular_intensity_map.is_some());
+    assert!(material.diffuse_roughness_map.is_some());
+}
+
 /// What the port cannot draw the same is named, not dropped.
 #[test]
 fn what_is_not_ported_is_an_error() {

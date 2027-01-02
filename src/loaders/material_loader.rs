@@ -306,6 +306,10 @@ impl MaterialLoader {
             emissive_map = "emissiveMap",
             specular_map = "specularMap",
             specular_color_map = "specularColorMap",
+            specular_intensity_map = "specularIntensityMap",
+            diffuse_roughness_map = "diffuseRoughnessMap",
+            sheen_color_map = "sheenColorMap",
+            sheen_roughness_map = "sheenRoughnessMap",
             light_map = "lightMap",
             ao_map = "aoMap",
             gradient_map = "gradientMap",
@@ -338,15 +342,7 @@ impl MaterialLoader {
 /// that only qualify a rejected one (`combine`, `envMapIntensity`,
 /// `clipShadows`, …) are not listed.
 fn check_material_fields(json: &Value) -> Result<(), Error> {
-    for key in [
-        "envMap",
-        "specularIntensityMap",
-        "diffuseRoughnessMap",
-        "iridescenceMap",
-        "sheenColorMap",
-        "sheenRoughnessMap",
-        "shadowSide",
-    ] {
+    for key in ["envMap", "iridescenceMap", "shadowSide"] {
         if let Some(value) = get(json, key) {
             return Err(unsupported(key, value));
         }

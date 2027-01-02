@@ -44,8 +44,3 @@ not check this rung's new code. Two other things do:
 * The error against three's own screenshot. Over the sphere grid, the mean
   absolute error against `expected.jpg` is 1.35 levels with EON and 3.60
   with Lambert. Over the whole frame it is 0.69 and 1.62.
-
-## Not ported
-
-* `diffuseRoughnessMap` (`diffuseRoughnessTexture` in the extension). The
-  sweep does not use one.

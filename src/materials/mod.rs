@@ -622,6 +622,12 @@ pub struct MeshBasicNodeMaterial {
     pub sheen_color: Color,
     /// `MeshPhysicalMaterial.sheenRoughness`.
     pub sheen_roughness: f64,
+    /// `MeshPhysicalMaterial.sheenColorMap`: its colour multiplies
+    /// `sheen_color`.
+    pub sheen_color_map: Option<Texture>,
+    /// `MeshPhysicalMaterial.sheenRoughnessMap`: its **alpha** multiplies
+    /// `sheen_roughness`.
+    pub sheen_roughness_map: Option<Texture>,
     /// `MeshPhysicalMaterial.retroreflectivity`, in `[0, 1]`: how far the
     /// specular lobe is turned back towards the viewer. Above zero it is
     /// `MeshPhysicalNodeMaterial.useRetroreflection`, which builds a second
@@ -635,14 +641,19 @@ pub struct MeshBasicNodeMaterial {
     /// `MeshPhysicalMaterial.diffuseRoughness` — `KHR_materials_diffuse_roughness`.
     /// `diffuse_roughness > 0` is `MeshPhysicalNodeMaterial.useDiffuseRoughness`,
     /// which swaps the Lambert diffuse lobe of `PhysicalLightingModel` for
-    /// the energy-preserving Oren–Nayar one (EON). `diffuseRoughnessMap` is
-    /// not ported: no graded page carries one.
+    /// the energy-preserving Oren–Nayar one (EON).
     pub diffuse_roughness: f64,
+    /// `MeshPhysicalMaterial.diffuseRoughnessMap`: its **red** channel
+    /// multiplies `diffuse_roughness`.
+    pub diffuse_roughness_map: Option<Texture>,
     /// `MeshPhysicalMaterial.ior` — drives the dielectric F0 that
     /// `setupSpecular()` derives before `specular_color` modulates it.
     pub ior: f64,
     /// `MeshPhysicalMaterial.specularIntensity` — `KHR_materials_specular`.
     pub specular_intensity: f64,
+    /// `MeshPhysicalMaterial.specularIntensityMap`: its **alpha** multiplies
+    /// `specular_intensity`.
+    pub specular_intensity_map: Option<Texture>,
     /// `MeshPhysicalMaterial.specularColor` — `KHR_materials_specular`.
     pub specular_color: Color,
     /// `material.specularNode`.
@@ -877,6 +888,47 @@ pub struct MeshBasicNodeMaterial {
     /// `materialDispersion` uniform. Setting it turns dispersion on whatever
     /// `dispersion` is.
     pub dispersion_node: Option<NodeRef>,
+    /// `MeshPhysicalNodeMaterial`'s other `setupSpecular()` and
+    /// `setupVariants()` inputs. Each replaces the field it is named after,
+    /// and that field's map: here, `ior`.
+    pub ior_node: Option<NodeRef>,
+    /// Replaces `specular_intensity` and its map.
+    pub specular_intensity_node: Option<NodeRef>,
+    /// Replaces `specular_color` and its map.
+    pub specular_color_node: Option<NodeRef>,
+    /// Replaces `diffuse_roughness` and its map. Setting it turns the rough
+    /// diffuse lobe on.
+    pub diffuse_roughness_node: Option<NodeRef>,
+    /// Replaces the coat's normal: `clearcoat_normal_map`, or the geometry's.
+    pub clearcoat_normal_node: Option<NodeRef>,
+    /// Replaces `sheen * sheen_color` and its map. Setting it turns the sheen
+    /// lobe on.
+    pub sheen_node: Option<NodeRef>,
+    /// Replaces `sheen_roughness` and its map, without their clamp.
+    pub sheen_roughness_node: Option<NodeRef>,
+    /// Replaces `iridescence`. Setting it turns the thin film on.
+    pub iridescence_node: Option<NodeRef>,
+    /// Replaces `iridescence_ior`.
+    pub iridescence_ior_node: Option<NodeRef>,
+    /// Replaces the thickness range and its map, in nanometres.
+    pub iridescence_thickness_node: Option<NodeRef>,
+    /// A `vec2`, the direction scaled by the strength, in place of
+    /// `anisotropy`, `anisotropy_rotation` and the map. Setting it turns
+    /// anisotropy on.
+    pub anisotropy_node: Option<NodeRef>,
+    /// Replaces `transmission` and its map. Setting it makes the material
+    /// transmissive.
+    pub transmission_node: Option<NodeRef>,
+    /// Replaces `thickness` and its map.
+    pub thickness_node: Option<NodeRef>,
+    /// Replaces `attenuation_distance`.
+    pub attenuation_distance_node: Option<NodeRef>,
+    /// Replaces `attenuation_color`.
+    pub attenuation_color_node: Option<NodeRef>,
+    /// `MeshPhongNodeMaterial.shininessNode`, replacing `shininess`.
+    pub shininess_node: Option<NodeRef>,
+    /// `NodeMaterial.aoNode`, replacing `ao_map` on every lit kind.
+    pub ao_node: Option<NodeRef>,
     /// `MeshPhysicalNodeMaterial.clearcoatRoughnessNode` — see
     /// [`clearcoat_node`](Self::clearcoat_node).
     pub clearcoat_roughness_node: Option<NodeRef>,
@@ -1074,9 +1126,13 @@ impl Default for MeshBasicNodeMaterial {
             sheen: 0.0,
             sheen_color: Color::new(0.0, 0.0, 0.0),
             sheen_roughness: 1.0,
+            sheen_color_map: None,
+            sheen_roughness_map: None,
             diffuse_roughness: 0.0,
+            diffuse_roughness_map: None,
             ior: 1.5,
             specular_intensity: 1.0,
+            specular_intensity_map: None,
             specular_color: Color::new(1.0, 1.0, 1.0),
             specular_node: None,
             normal_map: None,
@@ -1146,6 +1202,23 @@ impl Default for MeshBasicNodeMaterial {
             clearcoat_node: None,
             retroreflectivity_node: None,
             dispersion_node: None,
+            ior_node: None,
+            specular_intensity_node: None,
+            specular_color_node: None,
+            diffuse_roughness_node: None,
+            clearcoat_normal_node: None,
+            sheen_node: None,
+            sheen_roughness_node: None,
+            iridescence_node: None,
+            iridescence_ior_node: None,
+            iridescence_thickness_node: None,
+            anisotropy_node: None,
+            transmission_node: None,
+            thickness_node: None,
+            attenuation_distance_node: None,
+            attenuation_color_node: None,
+            shininess_node: None,
+            ao_node: None,
             clearcoat_roughness_node: None,
             subclass: None,
             depth_node: None,
@@ -1316,6 +1389,23 @@ impl MeshBasicNodeMaterial {
             &self.thickness_scale_node,
             &self.clearcoat_node,
             &self.clearcoat_roughness_node,
+            &self.ior_node,
+            &self.specular_intensity_node,
+            &self.specular_color_node,
+            &self.diffuse_roughness_node,
+            &self.clearcoat_normal_node,
+            &self.sheen_node,
+            &self.sheen_roughness_node,
+            &self.iridescence_node,
+            &self.iridescence_ior_node,
+            &self.iridescence_thickness_node,
+            &self.anisotropy_node,
+            &self.transmission_node,
+            &self.thickness_node,
+            &self.attenuation_distance_node,
+            &self.attenuation_color_node,
+            &self.shininess_node,
+            &self.ao_node,
             &self.retroreflectivity_node,
             &self.dispersion_node,
             &self.depth_node,
@@ -1399,10 +1489,20 @@ impl MeshBasicNodeMaterial {
     }
 
     /// `RenderList.push()`'s choice of list: `transparent === true ||
-    /// transmission > 0 || backdropNode` — a material that reads the frame
+    /// transmission > 0 || transmissionNode || backdropNode` — a material that reads the frame
     /// has to be drawn after it.
     pub(crate) fn in_transparent_list(&self) -> bool {
-        self.transparent || self.transmission > 0.0 || self.has_backdrop_node()
+        self.transparent || self.transmits() || self.has_backdrop_node()
+    }
+
+    /// `transmission > 0 || transmissionNode`: whether the material refracts
+    /// the frame behind it.
+    pub(crate) fn transmits(&self) -> bool {
+        let has_node = match &self.node_material {
+            Some(node_material) => node_material.borrow().transmission_node.is_some(),
+            None => self.transmission_node.is_some(),
+        };
+        self.transmission > 0.0 || has_node
     }
 
     fn has_backdrop_node(&self) -> bool {
@@ -1761,6 +1861,10 @@ impl std::hash::Hash for TextureSamplerKey<'_> {
             &m.clearcoat_roughness_map,
             &m.normal_map,
             &m.specular_color_map,
+            &m.sheen_color_map,
+            &m.sheen_roughness_map,
+            &m.diffuse_roughness_map,
+            &m.specular_intensity_map,
             &m.anisotropy_map,
             &m.iridescence_thickness_map,
             &m.clearcoat_normal_map,

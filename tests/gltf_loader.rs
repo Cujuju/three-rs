@@ -783,3 +783,51 @@ fn dispersion_test_materials() {
         );
     }
 }
+
+/// `KHR_materials_sheen`'s, `_specular`'s and `_diffuse_roughness`'s textures
+/// become the material's maps, only the sheen colour one in sRGB.
+#[test]
+fn sheen_specular_and_diffuse_roughness_textures_are_maps() {
+    use three_rs::math::ColorSpace;
+
+    let positions: Vec<u8> = [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let json = format!(
+        r#"{{
+        "asset": {{ "version": "2.0" }},
+        "buffers": [ {{ "byteLength": 36, "uri": "data:application/octet-stream;base64,{}" }} ],
+        "bufferViews": [ {{ "buffer": 0, "byteLength": 36 }} ],
+        "accessors": [ {{ "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                          "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] }} ],
+        "images": [ {{ "uri": "NormalMapOpenGL.png" }}, {{ "uri": "NormalMapDirectX.png" }} ],
+        "textures": [ {{ "source": 0 }}, {{ "source": 1 }} ],
+        "materials": [ {{ "extensions": {{
+            "KHR_materials_sheen": {{
+                "sheenColorTexture": {{ "index": 0 }}, "sheenRoughnessTexture": {{ "index": 1 }}
+            }},
+            "KHR_materials_specular": {{ "specularTexture": {{ "index": 1 }} }},
+            "KHR_materials_diffuse_roughness": {{ "diffuseRoughnessTexture": {{ "index": 1 }} }}
+        }} }} ],
+        "meshes": [ {{ "primitives": [ {{ "attributes": {{ "POSITION": 0 }}, "material": 0 }} ] }} ],
+        "nodes": [ {{ "mesh": 0 }} ],
+        "scenes": [ {{ "nodes": [ 0 ] }} ],
+        "scene": 0
+    }}"#,
+        base64_encode(&positions)
+    );
+    let textures = three_rs::testing::three_js_dir().join("examples/textures");
+    let gltf = GltfLoader::parse(json.as_bytes(), textures).unwrap();
+    let node = gltf.primitives[0].node.borrow();
+    let material = node.payload.material().expect("a material");
+    let space = |map: &Option<three_rs::Texture>| map.as_ref().map(|map| map.color_space());
+    assert_eq!(space(&material.sheen_color_map), Some(ColorSpace::Srgb));
+    for map in [
+        &material.sheen_roughness_map,
+        &material.specular_intensity_map,
+        &material.diffuse_roughness_map,
+    ] {
+        assert_eq!(space(map), Some(ColorSpace::NoColorSpace));
+    }
+}

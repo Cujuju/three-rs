@@ -3080,7 +3080,7 @@ impl Renderer {
                 item.material(&object),
                 material,
             );
-            if material.transmission > 0.0 {
+            if material.transmits() {
                 transmits = true;
                 transmits_back |= material.side == Side::Back
                     || (transparent
@@ -3396,7 +3396,7 @@ impl Renderer {
             // texture per side for the whole pass, handed to whichever
             // materials transmit. `draw()` copies each before the first draw
             // that reads it.
-            let item_opaque_frame = (material.transmission > 0.0)
+            let item_opaque_frame = (material.transmits())
                 .then(|| match material.side {
                     Side::Back => back_side_frame.clone(),
                     _ => opaque_frame.clone(),
@@ -5454,7 +5454,7 @@ impl Renderer {
                     .setup
                     .viewport_opaque_mip
                     .as_ref()
-                    .filter(|_| item.material.transmission > 0.0)
+                    .filter(|_| item.material.transmits())
                 else {
                     continue;
                 };
