@@ -130,6 +130,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Css2DRenderer`, `Css2DObject`, `Css2DLabel` and `Css2DElement` in
   `addons::renderers` (port of `examples/jsm/renderers/CSS2DRenderer.js`).
 - `math`: port `ColorSpaces` (`DisplayP3`, `LinearDisplayP3`, `LinearRec2020`, primaries, luminance coefficients and XYZ conversion matrices) alongside `ExtendedSrgb`.
+- `GltfLoader`: support `EXT_materials_bump` (`bumpFactor` → `bump_scale`, `bumpTexture` → `bump_map`, and promotion to `MeshPhysicalMaterial`).
 
 ### Changed
 
