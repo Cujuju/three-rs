@@ -148,6 +148,7 @@ have their own sections after the release they ship with. The format follows [Ke
   lights in `user_data`. A bone that holds a mesh now keeps the mesh as a child
   instead of becoming it, as in three.js.
 - `GltfLoader` & `math`: port `GltfCubicSplineInterpolant` and `GltfCubicSplineQuaternionInterpolant` and preserve glTF `CUBICSPLINE` animation tangents across `KeyframeTrack`, `AnimationMixer` and `AnimationUtils`.
+- `BatchedMesh`: add `add_geometry_reserved`, `delete_geometry`, `delete_instance`, `optimize`, `set_instance_count`, `set_geometry_size`, `set_visible_at`/`visible_at`, `set_geometry_id_at`/`geometry_id_at`, `set_color_alpha_at`/`color_at`/`color_alpha_at`, `unused_vertex_count`/`unused_index_count`, `validate_instance_id`/`validate_geometry_id`, and `compute_bounding_sphere`.
 
 ### Changed
 
@@ -204,6 +205,7 @@ have their own sections after the release they ship with. The format follows [Ke
   material's own `pmrem_env`.
 - A geometry without vertices or indices draws nothing, as in three.js. It
   panicked in wgpu, which cannot bind an empty buffer.
+- `BatchedMesh`: avoid panicking when adding or editing geometries while the batch `Rc<BufferGeometry>` is shared (e.g. after rendering).
 
 ## [0.5.0] - 2026-12-30
 

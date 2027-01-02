@@ -630,6 +630,11 @@ impl TypedArray {
         }
     }
 
+    /// `array.copyWithin( to, from.start, from.end )`.
+    pub(crate) fn copy_within(&mut self, from: std::ops::Range<usize>, to: usize) {
+        each_array!(self, v => v.copy_within(from, to))
+    }
+
     /// `array[ to ] = other[ from ]` — an element copy, with the store's
     /// conversion when the two arrays differ in type.
     fn copy_element(&mut self, to: usize, other: &TypedArray, from: usize) {
