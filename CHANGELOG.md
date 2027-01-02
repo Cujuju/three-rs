@@ -30,6 +30,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `LightObject::power` and `set_power` use π for a `SpotLight`, `IesSpotLight`
   and `ProjectorLight`, as three.js does, not the point light's 4π. A spot light
   given its power in lumens was a quarter as bright as in three.js.
+- `make_clip_additive` multiplies a quaternion key by the reference's conjugate
+  on the left, as three.js does. Additive clips whose rotations do not commute
+  played the wrong rotation.
 
 ## [0.5.0] - 2026-12-30
 

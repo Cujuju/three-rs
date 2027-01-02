@@ -421,7 +421,7 @@ fn make_clip_additive_interpolates_an_interior_reference_frame() {
 
 #[test]
 fn make_clip_additive_multiplies_the_conjugate_for_quaternions() {
-    // Reference quaternion == the only target value, so target * conj(ref) is
+    // Reference quaternion == the only target value, so conj(ref) * target is
     // the identity.
     let values = vec![
         0.0,
@@ -474,4 +474,29 @@ fn make_clip_additive_uses_a_separate_reference_clip() {
 
     assert_eq!(target.tracks[0].values, vec![-199.0, -198.0]);
     assert_eq!(target.tracks[1].values, vec![5.0]);
+}
+
+#[test]
+fn make_clip_additive_puts_the_conjugate_on_the_left() {
+    // The reference is a quarter turn about x and the key a quarter turn about
+    // y, which do not commute: conj(ref) * key has z = -0.5, key * conj(ref)
+    // has z = 0.5.
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let values = vec![half, 0.0, 0.0, half, 0.0, half, 0.0, half];
+    let mut clip = AnimationClip::new(
+        "clip",
+        -1.0,
+        vec![KeyframeTrack::quaternion(".quaternion", vec![0.0, 1.0], values, None).unwrap()],
+        AnimationBlendMode::Normal,
+    );
+
+    make_clip_additive(&mut clip, 0.0, None, 30.0);
+
+    let expected = [0.0, 0.0, 0.0, 1.0, -0.5, 0.5, -0.5, 0.5];
+    for (i, (actual, expected)) in clip.tracks[0].values.iter().zip(expected).enumerate() {
+        assert!(
+            (actual - expected).abs() < 1e-12,
+            "quaternion[{i}]: {actual} != {expected}"
+        );
+    }
 }
