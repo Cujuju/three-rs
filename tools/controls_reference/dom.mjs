@@ -48,16 +48,21 @@ export function createDom( width, height ) {
 	const element = new Target();
 
 	Object.assign( window, { pageXOffset: 0, pageYOffset: 0, innerWidth: width, innerHeight: height, devicePixelRatio: 1 } );
-	Object.assign( document, { documentElement: { clientLeft: 0, clientTop: 0 } } );
+	Object.assign( document, {
+		documentElement: { clientLeft: 0, clientTop: 0 },
+		pointerLockElement: null,
+		exitPointerLock: () => dom.requests.push( 'exit' )
+	} );
 	Object.assign( element, {
 		ownerDocument: document,
 		getRootNode: () => document,
 		setPointerCapture: () => {},
-		releasePointerCapture: () => {}
+		releasePointerCapture: () => {},
+		requestPointerLock: ( { unadjustedMovement } ) => dom.requests.push( unadjustedMovement ? 'lock-unadjusted' : 'lock' )
 	} );
 
 	const dom = {
-		window, document, element,
+		window, document, element, requests: [],
 
 		resize( width, height ) {
 

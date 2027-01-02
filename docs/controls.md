@@ -2,8 +2,8 @@
 
 `three_rs::addons::controls` ports three.js' `examples/jsm/controls/` classes
 that the WebGPU example pages need, and more: `OrbitControls`, `MapControls`,
-`TrackballControls`, `FirstPersonControls`, `FlyControls` and
-`TransformControls`. The `three-rs-controls` workspace crate
+`TrackballControls`, `PointerLockControls`, `FirstPersonControls`, `FlyControls`
+and `TransformControls`. The `three-rs-controls` workspace crate
 (`addons/controls/`) is a different thing, a map camera over a ground that is
 not a port; see the README's "Addons".
 
@@ -212,6 +212,21 @@ over the poles and its `up` turns with it. The handlers only record input;
 | `keydown` / `keyup` on the window | `key_down(KeyCode)` / `key_up()` |
 | `addEventListener( 'start' \| 'change' \| 'end', … )` | `take_events() -> Vec<ControlsEvent>` |
 
+## PointerLockControls
+
+`examples/jsm/controls/PointerLockControls.js`: a captured mouse turns the
+camera. The host owns the capture: it makes the request `lock()` or `unlock()`
+returns, and reports what happened.
+
+| JS | port |
+|---|---|
+| `new PointerLockControls( camera, el )` | `PointerLockControls::new()` |
+| `lock( unadjustedMovement )` / `unlock()` | the same, returning a `PointerLockRequest` for the host to make |
+| `pointerlockchange` / `pointerlockerror` | `pointer_lock_change(locked)` / `pointer_lock_error()` |
+| `mousemove` | `mouse_move(&camera.node, movement_x, movement_y)` |
+| `getDirection( v )`, `moveForward( d )`, `moveRight( d )` | the same, with `&camera.node` first |
+| `addEventListener( 'change' \| 'lock' \| 'unlock', … )` | the `PointerLockControlsEvent` each call returns |
+
 ## The gate
 
 Each port is checked against three's own class, run under node:
@@ -225,6 +240,7 @@ Each port is checked against three's own class, run under node:
 | `TransformControls` | `tools/transform_controls_reference.mjs` | `tests/fixtures/transform_controls.json` | `tests/addons_transform_controls.rs` | 1e-9 |
 | `MapControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 | `TrackballControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
+| `PointerLockControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 
 A script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
 revision CI pins), constructs it with no element so it registers no listeners,
