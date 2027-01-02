@@ -1262,6 +1262,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             update_ranges: UpdateRanges::default(),
             instanced,
             mesh_per_attribute: 1,
+            packed: false,
         }
     }
 }
@@ -1312,6 +1313,8 @@ pub struct BufferAttribute {
     /// `InstancedBufferAttribute.meshPerAttribute`. An interleaved view uses
     /// its buffer's instead.
     mesh_per_attribute: usize,
+    /// `BufferAttribute.isPacked` — set by `GeometryCompressionUtils`.
+    pub(crate) packed: bool,
 }
 
 /// `BufferAttribute`'s typed constructors: `new Uint8BufferAttribute( array,
@@ -1347,6 +1350,7 @@ impl BufferAttribute {
             update_ranges: UpdateRanges::default(),
             instanced: false,
             mesh_per_attribute: 1,
+            packed: false,
         }
     }
 
@@ -1409,6 +1413,7 @@ impl BufferAttribute {
             update_ranges: UpdateRanges::default(),
             instanced: false,
             mesh_per_attribute: 1,
+            packed: false,
         }
     }
 
@@ -2029,6 +2034,7 @@ impl Clone for BufferAttribute {
             update_ranges: UpdateRanges::default(),
             instanced: self.instanced,
             mesh_per_attribute: self.mesh_per_attribute,
+            packed: self.packed,
         }
     }
 }

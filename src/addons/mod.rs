@@ -17,12 +17,14 @@
 //! over a ground, not a port of anything in three.js — and stays where it is.
 
 pub mod camera_utils;
+pub mod color_utils;
 pub mod controls;
 pub mod csm;
 pub mod curve_modifier_gpu;
 pub mod demuxer_mp4;
 pub mod generators;
 pub mod geometries;
+pub mod geometry_compression_utils;
 pub mod geometry_utils;
 pub mod gpgpu;
 pub mod grounded_skybox;
@@ -41,6 +43,8 @@ pub mod misc;
 pub mod modifiers;
 pub mod objects;
 pub mod raymarching;
+pub mod scene_optimizer;
+pub mod scene_utils;
 pub mod shadows;
 pub mod simplex_noise;
 pub mod text_geometry;

@@ -122,6 +122,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `environments`: port `ColorEnvironment` and `DebugEnvironment`.
 - `Gyroscope`, `RollerCoaster` geometries and `ConvexObjectBreaker` in
   `addons::misc`.
+- `addons`: port `SceneUtils`, `SceneOptimizer`, `ColorUtils` (colour temperature), and `GeometryCompressionUtils`.
 
 ### Changed
 
