@@ -247,6 +247,14 @@ textures.
   applies the transfer on sample and a mismatch is a wrong-looking frame rather
   than an error.
 
+- **`Texture::from_external_image( source )` / `set_external_image( source
+  )`**, on `wasm32` only: `CanvasTexture`, and the texture of a `<video>`, an
+  `<img>`, an `ImageBitmap`, an `ImageData` or a `VideoFrame`, over
+  `wgpu::ExternalImageSource`. They are constructors on `Texture` because
+  three's subclasses differ from it in their defaults alone. A source that
+  cannot be copied yet, or that the browser refuses, leaves the last copy in
+  place: a video that seeks does not flash.
+
 - **`Texture::set_data( data )` / `set_needs_update()` / `version()`** —
   `texture.needsUpdate = true`. A texture whose pixels change every frame at
   the same size and format (a screencast frame, an shm client buffer) had no

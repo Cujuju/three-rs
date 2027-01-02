@@ -96,6 +96,11 @@ jobs:
         run: cargo install wasm-bindgen-cli --version ${{ steps.wasm-bindgen.outputs.version }} --locked
 
       - run: web/build.sh
+      - name: Build the browser image probe
+        run: |
+          cargo build --target wasm32-unknown-unknown -p three-rs-web --example external_image_probe
+          wasm-bindgen --target web --out-dir target/web-probe --out-name external_image_probe \
+            target/wasm32-unknown-unknown/debug/examples/external_image_probe.wasm
 
       # Three's screenshots, image.js, puppeteer-core, pngjs and the Chrome
       # three.js' own `npm ci` downloads for its e2e suite.
@@ -117,6 +122,7 @@ jobs:
         working-directory: vendor/three.js
         run: npm ci --no-audit --no-fund
 
+      - run: node tools/web_canvas_texture.mjs
       - run: node tools/web_gate.mjs
       - if: always()
         uses: actions/upload-artifact@v7

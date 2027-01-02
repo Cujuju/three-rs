@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`Texture::from_external_image` and `set_external_image`**
+  (`CanvasTexture`, and `VideoTexture` over a `<video>`), on `wasm32`: a
+  texture over a canvas, video, image, `ImageBitmap`, `ImageData` or
+  `VideoFrame` the page holds, copied with `copyExternalImageToTexture`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

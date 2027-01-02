@@ -9,6 +9,8 @@ mod data3d_texture;
 mod data_array_texture;
 mod data_texture;
 mod depth_texture;
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod external_image;
 mod texture;
 mod video_texture;
 
@@ -22,6 +24,9 @@ pub use depth_texture::{
 };
 pub use texture::{MinFilter, Mipmap, Texture, TextureInner, Wrapping};
 pub use video_texture::{VideoFrameTexture, VideoTexture};
+
+/// The size of a texture whose browser image has never had anything to copy.
+pub(crate) const PLACEHOLDER_SIZE: (u32, u32) = (1, 1);
 
 /// `Texture.id` — three.js' `_textureId ++`, shared by every texture class the
 /// port has, the way `Source`/`Texture` ids are one counter upstream.
