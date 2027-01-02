@@ -21,6 +21,7 @@ pub mod pmrem;
 /// Additive seam for the interactive viewer; see `present.rs`.
 mod present;
 mod programs;
+mod readback;
 mod reflector;
 mod render_list;
 mod render_pipeline;
@@ -54,6 +55,7 @@ use programs::{
     ComputeProgramGpu, ExtraColorTarget, PipelineKey, Program, MAX_EXTRA_COLOR_ATTACHMENTS,
 };
 pub use programs::{LightState, SubCamera, UniformContext};
+pub use readback::{ReadbackBuffer, ReadbackSource, ReadbackView};
 pub(crate) use render_list::{project_object, ProjectCamera, RenderItem, RenderList};
 pub use render_pipeline::RenderPipeline;
 pub use render_target::{RenderTarget, RenderTargetOptions, OUTPUT_ATTACHMENT};
@@ -1664,6 +1666,8 @@ pub struct Renderer {
 
     /// `Backend.timestampQueryPool`; see [`GpuTimer`].
     timestamps: std::cell::RefCell<Option<gpu_timer::Pool>>,
+    /// The [`ReadbackBuffer`]s read into, for `info.memory`.
+    readback_buffers: readback::ReadbackTally,
 
     /// `renderer.info`: the frame's draw and build counts and the resident
     /// ones. Wired at the site of each piece of work; see [`Info`].
@@ -2149,6 +2153,7 @@ impl Renderer {
             cube_shadow_targets: HashMap::new(),
             float32_filterable,
             timestamps: Default::default(),
+            readback_buffers: Default::default(),
             info: Info::new(),
         }
     }
@@ -6428,14 +6433,7 @@ impl Renderer {
             components * 4,
             "three-rs: read_storage_buffer does not unpick a padded element stride"
         );
-        let buffer = self
-            .storage_buffer(
-                array.id().get(),
-                (array.count() * storage_stride(array.element_ty())) as u64,
-                None,
-            )
-            .gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(array, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -6448,14 +6446,7 @@ impl Renderer {
             Type::U32,
             "three-rs: read_storage_buffer_u32 reads u32 arrays"
         );
-        let buffer = self
-            .storage_buffer(
-                array.id().get(),
-                (array.count() * storage_stride(array.element_ty())) as u64,
-                None,
-            )
-            .gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(array, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -6466,9 +6457,7 @@ impl Renderer {
         &mut self,
         array: &crate::nodes::tsl::StructArray,
     ) -> Result<Vec<u32>, Error> {
-        let size = (array.count() * array.stride()) as u64;
-        let buffer = self.storage_buffer(array.id().get(), size, None).gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(array, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -6502,43 +6491,6 @@ impl Renderer {
         let bytes: &[u8] = bytemuck::cast_slice(values);
         let buffer = self.storage_buffer(array.id().get(), bytes.len() as u64, None);
         self.queue.write_buffer(&buffer.gpu, 0, bytes);
-    }
-
-    /// Copy a whole GPU buffer into a `MAP_READ` staging buffer and map it —
-    /// `getArrayBufferAsync()`, blocking.
-    fn read_buffer(&mut self, buffer: &wgpu::Buffer) -> Result<Vec<u8>, Error> {
-        let size = buffer.size();
-
-        let staging = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("three-rs storage readback"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("three-rs storage readback"),
-            });
-        encoder.copy_buffer_to_buffer(buffer, 0, &staging, 0, size);
-        self.queue.submit(Some(encoder.finish()));
-
-        let slice = staging.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |_| {});
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?;
-        let bytes = slice
-            .get_mapped_range()
-            .map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?
-            .to_vec();
-        staging.unmap();
-        Ok(bytes)
     }
 
     /// Reads the canvas's colour attachment back as `(width, height, rgba8)`.
@@ -6609,31 +6561,7 @@ impl Renderer {
         &self,
         readback: PendingReadback,
     ) -> Result<(u32, u32, Vec<u8>), Error> {
-        let slice = readback.buffer.slice(..);
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            slice.map_async(wgpu::MapMode::Read, |_| {});
-            self.device
-                .poll(wgpu::PollType::wait_indefinitely())
-                .map_err(|e| Error::Readback {
-                    reason: e.to_string(),
-                })?;
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            let mapped = MapFuture::default();
-            let done = mapped.state.clone();
-            slice.map_async(wgpu::MapMode::Read, move |result| {
-                let mut state = done.borrow_mut();
-                state.0 = Some(result);
-                if let Some(waker) = state.1.take() {
-                    waker.wake();
-                }
-            });
-            mapped.await.map_err(|e| Error::Readback {
-                reason: e.to_string(),
-            })?;
-        }
+        self.map_read_async(readback.buffer.slice(..)).await?;
         readback.finish()
     }
 
@@ -7636,8 +7564,7 @@ impl Renderer {
         &mut self,
         attribute: &crate::core::IndirectStorageBufferAttribute,
     ) -> Result<Vec<u32>, Error> {
-        let buffer = self.indirect_buffer(attribute).gpu;
-        let bytes = self.read_buffer(&buffer)?;
+        let bytes = self.read_buffer(attribute, 0, None)?;
         Ok(bytemuck::cast_slice(&bytes).to_vec())
     }
 
@@ -9408,6 +9335,7 @@ impl Renderer {
     }
 
     fn sweep_caches(&mut self) {
+        self.sweep_readback_buffers();
         self.geometries
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.info.memory.geometries = self.geometries.len();

@@ -6252,6 +6252,10 @@ impl StorageArray {
         self.buffer.id
     }
 
+    pub(crate) fn buffer_node(&self) -> &BufferNode {
+        &self.buffer
+    }
+
     /// The element count `instancedArray` was given.
     pub fn count(&self) -> usize {
         self.buffer.count
@@ -6786,6 +6790,10 @@ impl StructArray {
     /// The identity of the GPU buffer.
     pub fn id(&self) -> crate::nodes::node::BufferId {
         self.0.id
+    }
+
+    pub(crate) fn buffer_node(&self) -> &BufferNode {
+        &self.0
     }
 
     /// `node.bufferCount`.

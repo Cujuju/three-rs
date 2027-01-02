@@ -135,6 +135,13 @@ pub struct MemoryCounts {
     /// WGSL share one. A program goes once nothing has named it for a few
     /// frames (issue #237), so this falls as well as rises.
     pub programs: usize,
+    /// `info.memory.readbackBuffers`: the
+    /// [`ReadbackBuffer`](super::ReadbackBuffer)s this renderer has read into
+    /// that were still alive at its last render or read, and not the storage
+    /// it copies them from.
+    pub readback_buffers: usize,
+    /// `info.memory.readbackBuffersSize`: their size in bytes.
+    pub readback_buffers_size: u64,
 }
 
 impl Info {
