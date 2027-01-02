@@ -35,7 +35,12 @@ fn b4(data: &[u8], at: usize) -> Result<usize, Error> {
 
 /// `unzipSync( data )`: every file in the archive, by name.
 pub fn unzip_sync(data: &[u8]) -> Result<HashMap<String, Vec<u8>>, Error> {
-    let mut files = HashMap::new();
+    Ok(unzip_entries(data)?.into_iter().collect())
+}
+
+/// [`unzip_sync`] in the archive's order, for the loaders that go by it.
+pub(crate) fn unzip_entries(data: &[u8]) -> Result<Vec<(String, Vec<u8>)>, Error> {
+    let mut files = Vec::new();
     let l = data.len();
 
     // The end of central directory record: 22 bytes and a comment of up to
@@ -95,7 +100,7 @@ pub fn unzip_sync(data: &[u8]) -> Result<HashMap<String, Vec<u8>>, Error> {
             }
             other => return Err(invalid(format!("unknown compression type {other}"))),
         };
-        files.insert(name, bytes);
+        files.push((name, bytes));
     }
     Ok(files)
 }

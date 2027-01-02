@@ -202,6 +202,7 @@ mod implementations {
     use crate::textures::Texture;
 
     impl_loader! {
+        AmfLoader => ObjectRef,
         AnimationLoader => Vec<AnimationClip>,
         BufferGeometryLoader => BufferGeometry,
         BvhLoader => Bvh,
