@@ -628,8 +628,8 @@ pub struct UniformContext<'a> {
     pub material_attenuation_distance: f64,
     pub material_attenuation_color: Color,
     pub env_rotation: Matrix4,
-    /// `materialEnvIntensity`: `scene.environmentIntensity`, or 1 for a
-    /// material with its own environment.
+    /// `materialEnvIntensity`: the material's `env_map_intensity` if it has an
+    /// environment map of its own, and `scene.environmentIntensity` if not.
     pub material_env_intensity: f64,
     /// `MeshStandardMaterial.aoMapIntensity`.
     pub material_ao_map_intensity: f64,
@@ -641,11 +641,11 @@ pub struct UniformContext<'a> {
     pub background_rotation: Matrix4,
     pub background_blurriness: f64,
     pub background_intensity: f64,
-    /// `scene.environmentIntensity` of the scene being drawn — what
-    /// `materialEnvIntensity` takes on a draw whose environment is the
-    /// scene's (`EnvironmentNode`'s `reference( 'environmentIntensity',
-    /// 'float', scene )`) rather than the material's own `envMap`.
+    /// `scene.environmentIntensity` of the scene being drawn.
     pub scene_environment_intensity: f64,
+    /// `scene.environmentRotation` as `materialEnvRotation` holds it, `None`
+    /// while the scene has no environment.
+    pub scene_env_rotation: Option<Matrix4>,
     /// `scene.fog`'s colour (working space), `near`, `far` and `density` —
     /// whichever the fog kind has; the rest keep their defaults and are never
     /// read, because the other kind's node does not reference them.
@@ -806,6 +806,7 @@ impl Default for UniformContext<'_> {
             background_blurriness: 0.0,
             background_intensity: 1.0,
             scene_environment_intensity: 1.0,
+            scene_env_rotation: None,
             fog_color: Color::new(1.0, 1.0, 1.0),
             fog_near: 1.0,
             fog_far: 1000.0,

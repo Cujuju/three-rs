@@ -6,6 +6,17 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `env_map_intensity` and `env_map_rotation` on a material, as three.js's
+  `envMapIntensity` and `envMapRotation`.
+
+### Fixed
+
+- `Scene::environment_rotation` turns only the materials that read the scene's
+  environment, as in three.js. It also turned a `Background::Pmrem` and a
+  material's own `pmrem_env`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
