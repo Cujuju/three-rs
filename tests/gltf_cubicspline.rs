@@ -15,7 +15,7 @@
 //! Compares both direct interpolant evaluation and `AnimationMixer` scene
 //! playback against three.js live.
 //!
-//! Skipped, with a note, when there is no three.js checkout or no node.
+//! Needs node and a three.js checkout (`THREE_JS_DIR`).
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,18 +30,6 @@ const TOLERANCE: f64 = 1e-6;
 
 fn script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/gltf_cubicspline_reference.mjs")
-}
-
-fn three_js_present() -> bool {
-    let three = three_rs::testing::three_js_dir();
-    let loader = three.join("examples/jsm/loaders/GLTFLoader.js");
-    if !loader.exists() {
-        eprintln!(
-            "skipping: no GLTFLoader.js in the three.js checkout at {} (set THREE_JS_DIR)",
-            three.display()
-        );
-    }
-    loader.exists()
 }
 
 fn encode_base64(bytes: &[u8]) -> String {
@@ -458,27 +446,21 @@ fn build_test_glb() -> Vec<u8> {
     b.finish(doc)
 }
 
-fn run_reference(glb: &[u8], times: &[f64], mixer_times: &[f64]) -> Option<Value> {
+fn run_reference(glb: &[u8], times: &[f64], mixer_times: &[f64]) -> Value {
     let payload = json!({
         "glb": encode_base64(glb),
         "times": times,
         "mixerTimes": mixer_times,
     });
 
-    let mut child = match Command::new("node")
+    let mut child = Command::new("node")
         .arg(script())
         .arg(three_rs::testing::three_js_dir())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => {
-            eprintln!("skipping: cannot run node ({error})");
-            return None;
-        }
-    };
+        .expect("node runs the reference script");
 
     child
         .stdin
@@ -492,7 +474,7 @@ fn run_reference(glb: &[u8], times: &[f64], mixer_times: &[f64]) -> Option<Value
         "the reference script failed:\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    Some(serde_json::from_slice(&output.stdout).expect("reference JSON"))
+    serde_json::from_slice(&output.stdout).expect("reference JSON")
 }
 
 #[track_caller]
@@ -611,10 +593,6 @@ fn assert_mixer_matches(
 
 #[test]
 fn gltf_cubicspline_matches_three_js_live() {
-    if !three_js_present() {
-        return;
-    }
-
     let glb = build_test_glb();
     // Forward, interior, boundary, out-of-range, and reverse seeks.
     let sample_times = vec![
@@ -627,9 +605,7 @@ fn gltf_cubicspline_matches_three_js_live() {
         0.0, 0.25, 0.5, 0.8, 1.0, 1.25, 1.5, 1.9, 2.5, 2.75, 3.0, 1.1,
     ];
 
-    let Some(reference) = run_reference(&glb, &sample_times, &mixer_times) else {
-        return;
-    };
+    let reference = run_reference(&glb, &sample_times, &mixer_times);
 
     let gltf = GltfLoader::parse(&glb, Default::default()).expect("GLB parses");
     let ref_clips = reference["clips"].as_array().unwrap();
