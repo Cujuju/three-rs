@@ -158,7 +158,8 @@ fn init_material(scene: &Scene) -> ObjectRef {
 
     let object = FbxLoader::new()
         .load(examples_dir().join("models/fbx/stanford-bunny.fbx"))
-        .unwrap();
+        .unwrap()
+        .scene;
 
     let model = object.borrow().children[0].clone();
     {

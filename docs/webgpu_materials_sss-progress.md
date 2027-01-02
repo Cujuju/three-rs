@@ -15,12 +15,6 @@ lights on small spheres.
 | area | what |
 | --- | --- |
 | `src/materials/` | the `thickness_*_node` fields of a physical material and the scattering term, `MeshSSSNodeMaterial` (`docs/nodes.md` §99) |
-| `src/loaders/fbx_loader.rs` | `FbxLoader`, for ASCII files with static meshes |
+| `src/loaders/fbx/` | `FbxLoader`, then for ASCII files with static meshes only |
 | `tests/fbx/gen.mjs`, `tests/loaders_fbx.rs` | three's own `FBXLoader` as the oracle, on the bunny and on synthetic files |
 | `tests/nodes_display_wgsl.rs` | `materials_sss_matches_three`, against three's fragment module for the bunny |
-
-## What `FbxLoader` refuses
-
-The bunny is an ASCII file with one mesh and an untextured material. Binary
-files, skins and morph targets, animation, NURBS curves, cameras, lights, bones
-and textured materials are errors that say which it was.

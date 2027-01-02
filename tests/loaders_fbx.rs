@@ -178,7 +178,10 @@ fn check(case: &str, object: &ObjectRef, want: &Value) {
 #[test]
 fn stanford_bunny_matches_three() {
     let path = three_js_dir().join("examples/models/fbx/stanford-bunny.fbx");
-    let scene = FbxLoader::new().load(&path).expect("the bunny parses");
+    let scene = FbxLoader::new()
+        .load(&path)
+        .expect("the bunny parses")
+        .scene;
     check("bunny", &scene, &oracle()["bunny"]);
 }
 
@@ -186,8 +189,9 @@ fn stanford_bunny_matches_three() {
 fn synthetic_files_match_three() {
     for (case, want) in oracle()["synthetic"].as_object().unwrap() {
         let scene = FbxLoader::new()
-            .parse(want["text"].as_str().unwrap().as_bytes())
-            .unwrap_or_else(|e| panic!("{case}: {e}"));
+            .parse(want["text"].as_str().unwrap().as_bytes(), "")
+            .unwrap_or_else(|e| panic!("{case}: {e}"))
+            .scene;
         check(case, &scene, &want["scene"]);
     }
 }
@@ -195,40 +199,38 @@ fn synthetic_files_match_three() {
 /// What the port leaves out is an error, not a model with a part missing.
 #[test]
 fn unported_files_are_refused() {
-    let models = three_js_dir().join("examples/models/fbx");
-    for (file, reason) in [
-        ("mixamo.fbx", "a binary file"),
-        ("nurbs.fbx", "a NURBS curve"),
-        ("ball_anims_asc_2018.fbx", "a skin or morph target"),
-    ] {
-        let error = FbxLoader::new().load(models.join(file)).err();
-        let error = error.unwrap_or_else(|| panic!("{file} loads")).to_string();
-        assert_eq!(error, format!("unsupported FBX: {reason}"), "{file}");
-    }
-
     let oracle = oracle();
-    let text = oracle["synthetic"]["single_group"]["text"]
-        .as_str()
-        .unwrap();
-    for (from, to, reason) in [
-        ("\"Null\"", "\"LimbNode\"", "LimbNode model"),
-        ("\"Null\"", "\"Camera\"", "Camera model"),
-        ("FBXVersion: 7500", "FBXVersion: 6100", "FileVersion: 6100"),
+    for (case, from, to, reason) in [
         (
-            "Objects:  {\r\n",
-            "Objects:  {\r\n\tAnimationCurve: 5, \"AnimCurve::\", \"\" {\r\n\t}\r\n",
-            "an animation curve",
+            "single_group",
+            "FBXVersion: 7500",
+            "FBXVersion: 6100",
+            "FileVersion: 6100",
         ),
-        ("; FBX", "K FBX", "Unknown format."),
+        ("single_group", "; FBX", "K FBX", "Unknown format."),
         (
+            "single_group",
             "FBXVersion:",
             "FBXVersiom:",
             "Cannot find the version number for the file given.",
         ),
+        (
+            "layers_and_groups",
+            "\"ByPolygon\"",
+            "\"ByEdge\"",
+            "a layer mapped ByEdge",
+        ),
+        (
+            "group_past_the_materials",
+            "C: \"OO\",30,20",
+            "C: \"OO\",30,20\n\tC: \"OP\",40,30, \"ReflectionColor\"",
+            "material texture ReflectionColor",
+        ),
     ] {
+        let text = oracle["synthetic"][case]["text"].as_str().unwrap();
         assert!(text.contains(from), "{from}");
         let error = FbxLoader::new()
-            .parse(text.replacen(from, to, 1).as_bytes())
+            .parse(text.replacen(from, to, 1).as_bytes(), "")
             .err()
             .unwrap_or_else(|| panic!("{to} loads"));
         assert_eq!(error.to_string(), format!("unsupported FBX: {reason}"));

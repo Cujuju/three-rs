@@ -208,14 +208,18 @@ impl TgaLoader {
     /// `loader.load( url )`: the `DataTexture` `DataTextureLoader` builds, with
     /// `flipY`, a generated mip chain and linear filters.
     pub fn load(&self, path: impl AsRef<Path>) -> Result<Texture, Error> {
-        self.settings.load_with(path.as_ref(), |_, bytes| {
-            let image = self.parse(&bytes)?;
-            let texture = Texture::data_rgba8(image.width, image.height, image.data);
-            texture.set_flip_y(true);
-            texture.set_generate_mipmaps(true);
-            texture.set_filters(MinFilter::LinearMipmapLinear, TextureFilter::Linear);
-            Ok(texture)
-        })
+        self.settings
+            .load_with(path.as_ref(), |_, bytes| self.texture(&bytes))
+    }
+
+    /// What [`load`](Self::load) makes of a file's bytes.
+    pub(super) fn texture(&self, bytes: &[u8]) -> Result<Texture, Error> {
+        let image = self.parse(bytes)?;
+        let texture = Texture::data_rgba8(image.width, image.height, image.data);
+        texture.set_flip_y(true);
+        texture.set_generate_mipmaps(true);
+        texture.set_filters(MinFilter::LinearMipmapLinear, TextureFilter::Linear);
+        Ok(texture)
     }
 
     /// `TGALoader.parse( buffer )`.

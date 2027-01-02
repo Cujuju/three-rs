@@ -16,6 +16,7 @@ mod damaged;
 mod dds;
 mod describe;
 mod drc;
+mod fbx;
 mod kmz;
 mod ksplat;
 mod ktx;
