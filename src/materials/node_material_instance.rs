@@ -220,6 +220,7 @@ impl MeshBasicNodeMaterial {
             specular_color: _,
             specular_node: _,
             normal_map,
+            normal_map_type,
             normal_scale: _,
             specular_color_map,
             sheen_color_map,
@@ -424,6 +425,7 @@ impl MeshBasicNodeMaterial {
         alpha_hash.hash(&mut state);
         flat_shading.hash(&mut state);
         combine.hash(&mut state);
+        normal_map_type.hash(&mut state);
         lights.hash(&mut state);
         environment_specular.hash(&mut state);
         fog.hash(&mut state);

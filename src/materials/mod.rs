@@ -95,6 +95,16 @@ pub enum Side {
     Double,
 }
 
+/// `Material.normalMapType` — the space a normal map's vectors are in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum NormalMapType {
+    /// `TangentSpaceNormalMap`.
+    #[default]
+    TangentSpace,
+    /// `ObjectSpaceNormalMap`. `normal_scale` is not read.
+    ObjectSpace,
+}
+
 /// `three.js/src/constants.js` depth functions — `Material.depthFunc`, which
 /// `WebGPUPipelineUtils._getDepthCompare()` maps one-to-one onto a WebGPU
 /// compare function when `depthTest` is on.
@@ -663,6 +673,9 @@ pub struct MeshBasicNodeMaterial {
     /// `tangent` attribute (`useDerivativeTangents`), which is where Michelle's
     /// `( 1, -1 )` comes from — it is not in the asset.
     pub normal_map: Option<Texture>,
+    /// `Material.normalMapType` — the space [`normal_map`](Self::normal_map)
+    /// is in. The clearcoat normal map is always in tangent space.
+    pub normal_map_type: NormalMapType,
     /// `Material.normalScale` — scales [`normal_map`](Self::normal_map)'s `x`
     /// and `y` before it perturbs the surface normal.
     pub normal_scale: crate::math::Vector2,
@@ -1136,6 +1149,7 @@ impl Default for MeshBasicNodeMaterial {
             specular_color: Color::new(1.0, 1.0, 1.0),
             specular_node: None,
             normal_map: None,
+            normal_map_type: NormalMapType::TangentSpace,
             normal_scale: crate::math::Vector2::new(1.0, 1.0),
             specular_color_map: None,
             anisotropy: 0.0,

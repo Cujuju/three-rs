@@ -202,6 +202,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `iridescence_thickness_node`, `anisotropy_node`, `transmission_node`,
   `thickness_node`, `attenuation_distance_node` and `attenuation_color_node`.
 - `materials`: `ao_node` on every lit kind and `shininess_node` on Phong.
+- `normal_map_type`, for object-space normal maps, which `ObjectLoader` now
+  reads, and `normal_map_with`.
 
 ### Changed
 
@@ -279,6 +281,8 @@ have their own sections after the release they ship with. The format follows [Ke
   took the smooth normal's.
 - An anisotropic material's highlight under a direct light is stretched, as
   three's is. It was round, and the renderer warned so.
+- A two-channel normal map (`Rg8Unorm`, `Bc5RgUnorm`, `EacRg11Unorm`) derives
+  the normal's z, as three.js' `NormalRGPacking` does.
 
 ## [0.5.0] - 2026-12-30
 

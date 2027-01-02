@@ -7,7 +7,7 @@
 //! node tools/dump-webgpu.mjs normal_maps --html tools/dump-pages/normal_maps.html
 //! ```
 
-use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext, Side};
+use three_rs::materials::{setup, MeshBasicNodeMaterial, NormalMapType, SetupContext, Side};
 use three_rs::nodes::NodeBuilder;
 use three_rs::{MinFilter, Texture, TextureFilter};
 
@@ -75,6 +75,39 @@ fn assert_matches(fixture: &str, material: &MeshBasicNodeMaterial, context: &Set
         .build(&setup(material, context, None))
         .fragment_wgsl;
     assert_eq!(canonical(&ours), canonical(&theirs), "{fixture}\n{ours}");
+}
+
+fn with_map(map: Texture) -> MeshBasicNodeMaterial {
+    let mut material = MeshBasicNodeMaterial::normal();
+    material.normal_map = Some(map);
+    material
+}
+
+fn linear(format: wgpu::TextureFormat, data: Vec<u8>) -> Texture {
+    let map = Texture::new(4, 4, Some(data));
+    map.set_format(format);
+    map.set_min_filter(MinFilter::Linear);
+    map.set_mag_filter(TextureFilter::Linear);
+    map
+}
+
+#[test]
+fn an_object_space_map_is_turned_with_the_object() {
+    let context = SetupContext::default();
+    let mut material = with_map(map());
+    material.normal_map_type = NormalMapType::ObjectSpace;
+    assert_matches("object_space", &material, &context);
+    material.side = Side::Double;
+    assert_matches("object_space_double", &material, &context);
+}
+
+#[test]
+fn a_two_channel_map_derives_z() {
+    let context = SetupContext::default();
+    let rg = linear(wgpu::TextureFormat::Rg8Unorm, vec![128; 32]);
+    assert_matches("rg", &with_map(rg), &context);
+    let bc5 = linear(wgpu::TextureFormat::Bc5RgUnorm, vec![0; 16]);
+    assert_matches("bc5", &with_map(bc5), &context);
 }
 
 #[test]

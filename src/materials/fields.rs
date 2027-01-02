@@ -97,6 +97,7 @@ pub(crate) enum Field {
     SpecularColor,
     SpecularNode,
     NormalMap,
+    NormalMapType,
     NormalScale,
     SpecularColorMap,
     Anisotropy,
@@ -172,7 +173,7 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 125] = {
+    pub(crate) const ALL: [Field; 126] = {
         use Field::*;
         [
             Color,
@@ -233,6 +234,7 @@ impl Field {
             SpecularColor,
             SpecularNode,
             NormalMap,
+            NormalMapType,
             NormalScale,
             SpecularColorMap,
             Anisotropy,
@@ -365,6 +367,7 @@ impl Field {
             SpecularColor => "specularColor",
             SpecularNode => "specularNode",
             NormalMap => "normalMap",
+            NormalMapType => "normalMapType",
             NormalScale => "normalScale",
             SpecularColorMap => "specularColorMap",
             Anisotropy => "anisotropy",
@@ -545,6 +548,7 @@ impl Field {
             | Ior
             | SpecularIntensity
             | SpecularColor
+            | NormalMapType
             | NormalScale
             | Anisotropy
             | AnisotropyRotation
@@ -676,6 +680,7 @@ const NORMAL: &[Field] = &[
     FlatShading,
     NormalNode,
     NormalMap,
+    NormalMapType,
     NormalScale,
     BumpMap,
     BumpScale,
@@ -1170,7 +1175,7 @@ mod tests {
             AoMapIntensity => vec![AoMap],
             LightMapIntensity => vec![LightMap],
             BumpScale => vec![BumpMap],
-            NormalScale => vec![NormalMap],
+            NormalMapType | NormalScale => vec![NormalMap],
             ClearcoatRoughness
             | ClearcoatMap
             | ClearcoatRoughnessMap
@@ -1306,6 +1311,7 @@ mod tests {
             SpecularColor => m.specular_color = c,
             SpecularNode => m.specular_node = t.node(field).map(|n| n.xyz()),
             NormalMap => m.normal_map = t.map(field),
+            NormalMapType => m.normal_map_type = crate::materials::NormalMapType::ObjectSpace,
             NormalScale => m.normal_scale = Vector2::new(2.0, 2.0),
             SheenColorMap => m.sheen_color_map = t.map(field),
             SheenRoughnessMap => m.sheen_roughness_map = t.map(field),
@@ -1439,8 +1445,8 @@ mod tests {
             DashSize => Probe::Uniform(&[U::MaterialLineDashSize]),
             GapSize => Probe::Uniform(&[U::MaterialLineGapSize]),
             DashOffset => Probe::Uniform(&[U::MaterialLineDashOffset]),
-            AlphaHash | Combine | FlatShading | VertexColors | SizeAttenuation | WorldUnits
-            | Dashed => Probe::Changes,
+            AlphaHash | Combine | FlatShading | NormalMapType | VertexColors | SizeAttenuation
+            | WorldUnits | Dashed => Probe::Changes,
             _ => Probe::Texture,
         }
     }

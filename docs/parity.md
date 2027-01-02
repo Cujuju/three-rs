@@ -17,17 +17,17 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | lights | 11 | 10 | 0 | 0 | 1 | 100% |
 | helpers | 13 | 12 | 1 | 0 | 0 | 92% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
-| materials | 36 | 17 | 14 | 3 | 2 | 50% |
+| materials | 36 | 23 | 8 | 3 | 2 | 68% |
 | textures | 18 | 12 | 3 | 1 | 2 | 75% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
-| nodes | 142 | 108 | 24 | 4 | 6 | 79% |
+| nodes | 142 | 109 | 23 | 4 | 6 | 80% |
 | tsl | 702 | 604 | 52 | 21 | 25 | 89% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 61 | 4 | 20 | 22 | 72% |
-| **total** | **1340** | **1017** | **125** | **84** | **114** | **83%** |
+| **total** | **1340** | **1024** | **118** | **84** | **114** | **84%** |
 
 TSL by family:
 
@@ -363,7 +363,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## materials
 
-36 rows: 17 Present, 14 Partial, 3 Absent, 2 N.A..
+36 rows: 23 Present, 8 Partial, 3 Absent, 2 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -374,10 +374,10 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `PointsMaterial` | Partial | MaterialKind::Points, ::points (src/materials/mod.rs:1344) | tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | no size scalar (materialPointSize) or attenuated sprite-size branch (node_material.rs:880) |
 | `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:13) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection; tests/nodes_physical_inputs_wgsl.rs, tests/renderer_transmission_node.rs, tests/renderer_anisotropy.rs | raw envMap ignored (needs pmrem_env) |
 | `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:1498) | webgpu_lights_physical, webgpu_loader_gltf | raw envMap ignored (needs pmrem_env) |
-| `MeshPhongMaterial` | Partial | MaterialKind::Phong, ::phong (src/materials/mod.rs:12) | webgpu_lights_phong, webgpu_shadowmap; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs | no normalMapType |
+| `MeshPhongMaterial` | Present | MaterialKind::Phong, ::phong (src/materials/mod.rs:12) | webgpu_lights_phong, webgpu_shadowmap; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs |  |
 | `MeshToonMaterial` | Present | MaterialKind::Toon, ::toon (src/materials/mod.rs:14) | webgpu_materials_toon (graded) |  |
-| `MeshNormalMaterial` | Partial | MaterialKind::Normal, ::normal (src/materials/mod.rs:1410) | webgpu_materials | no normalMapType |
-| `MeshLambertMaterial` | Partial | MaterialKind::Lambert, ::lambert (src/materials/mod.rs:1456) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs | no normalMapType |
+| `MeshNormalMaterial` | Present | MaterialKind::Normal, ::normal (src/materials/mod.rs) | webgpu_materials, tests/nodes_normal_map_wgsl.rs |  |
+| `MeshLambertMaterial` | Present | MaterialKind::Lambert, ::lambert (src/materials/mod.rs:1456) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs |  |
 | `MeshDepthMaterial` | Absent | — | — | not ported |
 | `MeshDistanceMaterial` | Absent | — | — | not ported |
 | `MeshBasicMaterial` | Present | MeshBasicNodeMaterial (src/materials/mod.rs:314), MaterialKind::Basic | webgpu_materials_basic, webgpu_materials; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs |  |
@@ -390,10 +390,10 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LineBasicNodeMaterial` | Present | LineBasicNodeMaterial alias (src/materials/mod.rs:1571), ::line (src/materials/mod.rs:1571,1372) | tests/renderer_lines.rs; webgpu_modifier_curve |  |
 | `LineDashedNodeMaterial` | Present | LineDashedNodeMaterial alias (src/materials/mod.rs) | tests/nodes_dashed_lines_wgsl.rs, tests/renderer_dashed_lines.rs |  |
 | `Line2NodeMaterial` | Present | Line2NodeMaterial alias (src/materials/mod.rs:1567), src/materials/line2.rs | tests/nodes_line2_layout.rs, tests/nodes_dashed_lines_wgsl.rs; webgpu_lines_fat, webgpu_lines_fat_raycasting |  |
-| `MeshNormalNodeMaterial` | Partial | MeshNormalNodeMaterial alias (src/materials/mod.rs:1559) | webgpu_materials | no normalMapType |
+| `MeshNormalNodeMaterial` | Present | MeshNormalNodeMaterial alias (src/materials/mod.rs) | webgpu_materials, tests/nodes_normal_map_wgsl.rs |  |
 | `MeshBasicNodeMaterial` | Present | MeshBasicNodeMaterial (src/materials/mod.rs:314) | webgpu_materials_basic, webgpu_materials; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs |  |
-| `MeshLambertNodeMaterial` | Partial | MeshLambertNodeMaterial alias (src/materials/mod.rs:1528) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs | no normalMapType |
-| `MeshPhongNodeMaterial` | Partial | MeshPhongNodeMaterial alias (src/materials/mod.rs:1524), src/materials/phong.rs | webgpu_lights_phong; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs | no normalMapType |
+| `MeshLambertNodeMaterial` | Present | MeshLambertNodeMaterial alias (src/materials/mod.rs:1528) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs |  |
+| `MeshPhongNodeMaterial` | Present | MeshPhongNodeMaterial alias (src/materials/mod.rs:1524), src/materials/phong.rs | webgpu_lights_phong; tests/nodes_env_map_wgsl.rs, tests/renderer_env_map_combine.rs |  |
 | `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias (src/materials/mod.rs:1544), src/materials/physical.rs | webgpu_lights_physical, webgpu_deferred |  |
 | `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:1547), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection; tests/nodes_physical_inputs_wgsl.rs, tests/renderer_transmission_node.rs, tests/renderer_anisotropy.rs | raw envMap ignored (needs pmrem_env) |
 | `MeshSSSNodeMaterial` | Present | MeshSSSNodeMaterial (src/materials/physical.rs) | webgpu_materials_sss (graded) | docs/nodes.md §99 |
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 108 Present, 24 Partial, 4 Absent, 6 N.A..
+142 rows: 109 Present, 23 Partial, 4 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -581,7 +581,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BumpMapNode` | Present | bump_map (src/nodes/tsl.rs:5401) | webgpu_tsl_earth, webgpu_lights_physical |  |
 | `ColorSpaceNode` | Present | convert_color_space (src/nodes/display/color_space.rs) | tests/nodes_color_space_wgsl.rs | the working space is always linear sRGB |
 | `FrontFacingNode` | Present | front_facing / Builtin::FrontFacing (src/nodes/tsl.rs) | webgpu_loader_gltf_compressed |  |
-| `NormalMapNode` | Partial | normal_map (src/nodes/tsl.rs:2473) | webgpu_lights_phong, webgpu_clearcoat | tangent space only; no object-space normal map |
+| `NormalMapNode` | Present | normal_map, normal_map_with (src/nodes/tsl.rs) | webgpu_lights_phong, webgpu_clearcoat, tests/nodes_normal_map_wgsl.rs |  |
 | `PassNode` | Present | pass / PassNode (src/renderer/pass.rs:157,55) | webgpu_postprocessing_bloom; webgpu_portal (a pass of a second scene with its own `backgroundNode`, read at `screenUV` inside the main render) | `.context( { getUV } )` is the narrow `sample()` (#352) |
 | `RenderOutputNode` | Present | render_output (src/materials/node_material.rs:1370) | tests/nodes_custom.rs |  |
 | `ToneMappingNode` | Partial | tone_mapping_node (src/materials/node_material.rs:1457) | tests/nodes_custom.rs, tests/nodes_tsl_batch.rs (cineon_tone_mapping_node_matches), webgpu_custom_fog_background | no Custom tone mapping |
