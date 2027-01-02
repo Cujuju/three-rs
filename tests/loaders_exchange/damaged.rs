@@ -62,5 +62,6 @@ damaged! {
     spz: |bytes| SpzLoader::new().parse(bytes);
     tds: |bytes| TdsLoader::new().parse(bytes, "");
     tga: |bytes| TgaLoader::new().parse(bytes);
+    tiff: |bytes| TiffLoader::new().parse(bytes);
     vox: |bytes| VoxLoader::new().parse(bytes);
 }

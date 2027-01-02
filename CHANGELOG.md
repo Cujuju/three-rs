@@ -39,6 +39,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `KtxLoader`, for KTX 1.0 textures.
 - `PvrLoader`, which reads PowerVR textures. WebGPU has no PVRTC format, so
   they parse but do not load.
+- `TiffLoader`, for TIFF images, and `fflate::unzlib_sync`.
 
 ### Changed
 
