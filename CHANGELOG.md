@@ -158,6 +158,9 @@ existing ports follow r188, and 91 more pages are ported.
   `Renderer::compute_workgroups`, `pixel_ratio` and `read_struct_buffer`,
   `ReflectorNode::virtual_camera`, and `zoom()` and `reversed_depth()` on
   `RenderCamera`.
+- **`GpuTimer`.** three's `GPUTimer`: the GPU time of the render and compute
+  passes between `begin()` and `end()`, as a future or from
+  `Renderer::read_gpu_timing()`. Renderers ask for `TIMESTAMP_QUERY`.
 
 ### Changed
 

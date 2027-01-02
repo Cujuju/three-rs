@@ -502,7 +502,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `StandardNodeLibrary` | N.A. | — | — | static dispatch |
 | `WGSLNodeBuilder` | Present | NodeBuilder (src/nodes/builder.rs:926) | tests/nodes_*_wgsl.rs vs three dumps |  |
 | `StandardDrawingPipeline` | Absent | — | — | new at r188, the seam the meshlet pipelines replace |
-| `GPUTimer` | Absent | — | — | new at r188 |
+| `GPUTimer` | Present | GpuTimer (src/renderer/gpu_timer.rs) | tests/renderer_gpu_timer.rs | new at r188; `begin()` makes the timer and `end()` takes it |
 
 ## nodes
 

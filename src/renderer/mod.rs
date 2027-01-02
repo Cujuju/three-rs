@@ -11,6 +11,7 @@ mod bundles;
 pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
 mod direct_render_pipeline;
+mod gpu_timer;
 mod info;
 mod mipmap;
 mod occlusion;
@@ -39,6 +40,7 @@ use bindings::{
 use cube_map_generator::CubeMapSource;
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
+pub use gpu_timer::{GpuTime, GpuTimer, GpuTiming};
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
 use mipmap::{create_mipmap_pipeline, MipmapShader};
 pub use pass::{depth_pass, pass, CameraRef, PassNode, PassOptions, SceneRef, DEPTH_ATTACHMENT};
@@ -1644,6 +1646,9 @@ pub struct Renderer {
     /// Whether the device enabled `FLOAT32_FILTERABLE`; see `new()`.
     float32_filterable: bool,
 
+    /// `Backend.timestampQueryPool`; see [`GpuTimer`].
+    timestamps: std::cell::RefCell<Option<gpu_timer::Pool>>,
+
     /// `renderer.info`: the frame's draw and build counts and the resident
     /// ones. Wired at the site of each piece of work; see [`Info`].
     info: Info,
@@ -1889,6 +1894,9 @@ impl Renderer {
         // `FLOAT32_BLENDABLE` is WebGPU's `float32-blendable`, which
         // `LightMapper` sums its samples with (and checks for).
         //
+        // `TIMESTAMP_QUERY` is WebGPU's `timestamp-query`, which `GpuTimer`
+        // measures with. It costs nothing until a timer runs.
+        //
         // `CLIP_DISTANCES` is WebGPU's `clip-distances`, which
         // `NodeMaterial.setupHardwareClipping()` uses for a `ClippingGroup`'s
         // union planes. Without it the planes discard in the fragment stage.
@@ -1896,6 +1904,7 @@ impl Renderer {
             | wgpu::Features::FLOAT32_BLENDABLE
             | wgpu::Features::RG11B10UFLOAT_RENDERABLE
             | wgpu::Features::CLIP_DISTANCES
+            | wgpu::Features::TIMESTAMP_QUERY
             | wgpu::Features::DEPTH32FLOAT_STENCIL8
             | COMPRESSION_FEATURES
             | SUBGROUP_FEATURES;
@@ -2103,6 +2112,7 @@ impl Renderer {
             pending_shadow_matrices: HashMap::new(),
             cube_shadow_targets: HashMap::new(),
             float32_filterable,
+            timestamps: Default::default(),
             info: Info::new(),
         }
     }
@@ -5826,6 +5836,7 @@ impl Renderer {
             Some(layer) => target.depth_layers.get(layer),
             None => target.depth.as_ref(),
         };
+        let queries = self.pass_queries();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("three-rs pass"),
             color_attachments: &color_attachments,
@@ -5858,7 +5869,7 @@ impl Renderer {
                 }
             }),
             occlusion_query_set,
-            timestamp_writes: None,
+            timestamp_writes: queries.as_ref().map(gpu_timer::PassQueries::render),
             multiview_mask: None,
         });
 
@@ -6273,9 +6284,10 @@ impl Renderer {
             });
         {
             let gpu = &self.compute_pipelines[&program.cache_key].gpu;
+            let queries = self.pass_queries();
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("three-rs compute pass"),
-                timestamp_writes: None,
+                timestamp_writes: queries.as_ref().map(gpu_timer::PassQueries::compute),
             });
             pass.set_pipeline(&gpu.pipeline);
             for (index, group) in bind_groups.iter().enumerate() {
@@ -9237,6 +9249,9 @@ impl Renderer {
     /// Returns what [`end_frame`](Self::end_frame) needs: the outer render's
     /// id, and whether this render draws to the screen.
     fn begin_frame(&mut self) -> (u64, bool) {
+        if self.call_depth == 0 {
+            self.resolve_timestamps();
+        }
         let to_screen = self.render_target.is_none() && self.call_depth == 0;
         self.call_depth += 1;
         let previous = self.node_frame.begin_render(crate::utils::now_ms());

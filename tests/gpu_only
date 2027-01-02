@@ -48,6 +48,7 @@ three-rs/renderer_dynamic_lighting
 three-rs/renderer_external_device
 three-rs/renderer_first_frame_order
 three-rs/renderer_geometry_loft
+three-rs/renderer_gpu_timer
 three-rs/renderer_half_float_target
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
