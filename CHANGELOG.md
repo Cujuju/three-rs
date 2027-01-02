@@ -15,6 +15,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `decal_geometry`, `parametric_geometry` and `parametric_functions` in
   `addons::geometries`, and `hilbert_2d` and `gosper` in
   `addons::geometry_utils`.
+- `Gyroscope`, `RollerCoaster` geometries and `ConvexObjectBreaker` in
+  `addons::misc`.
 
 ## [0.5.0] - 2026-12-30
 

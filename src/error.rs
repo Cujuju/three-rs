@@ -171,6 +171,13 @@ pub enum Error {
         /// What wgpu said.
         reason: String,
     },
+    /// A geometry that cannot be processed by an addon operation.
+    InvalidGeometry {
+        /// The three.js function or method that rejected it.
+        operation: &'static str,
+        /// Why it was rejected.
+        reason: String,
+    },
     /// A material field that is set but that no part of the port reads for
     /// this kind of material — see
     /// [`MeshBasicNodeMaterial::check_supported`](crate::materials::MeshBasicNodeMaterial::check_supported)
@@ -317,6 +324,9 @@ impl fmt::Display for Error {
                  use Renderer::compute_workgroups(), Renderer::compute_indirect() \
                  or ComputeFlow::new()"
             ),
+            Self::InvalidGeometry { operation, reason } => {
+                write!(f, "THREE.{operation}: {reason}")
+            }
             Self::Unsupported { field, kind } => {
                 write!(
                     f,

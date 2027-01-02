@@ -70,6 +70,12 @@ pub enum Payload {
     /// `BundleGroup extends Group` — the version of what the renderer has
     /// recorded for everything below it.
     BundleGroup(BundleGroup),
+    /// `Gyroscope extends Object3D` — keeps its own orientation when its
+    /// parent turns; [`ObjectRef::update_matrix_world`] branches on it. See
+    /// [`crate::addons::misc::Gyroscope`].
+    ///
+    /// [`ObjectRef::update_matrix_world`]: crate::core::ObjectRef::update_matrix_world
+    Gyroscope,
 }
 
 impl fmt::Debug for Payload {
@@ -95,6 +101,7 @@ impl fmt::Debug for Payload {
             Payload::ClippingGroup(_) => "ClippingGroup",
             Payload::Lod(_) => "LOD",
             Payload::BundleGroup(_) => "BundleGroup",
+            Payload::Gyroscope => "Gyroscope",
         };
         f.write_str(name)
     }

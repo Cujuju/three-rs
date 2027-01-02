@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 37 | 6 | 42 | 22 | 44% |
-| **total** | **1340** | **924** | **137** | **164** | **115** | **75%** |
+| addons/other | 107 | 40 | 6 | 39 | 22 | 47% |
+| **total** | **1340** | **927** | **137** | **161** | **115** | **76%** |
 
 TSL by family:
 
@@ -851,16 +851,16 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `OBB` | Present | addons::math::Obb (src/addons/math/obb.rs) | tests/addons_math.rs (against three.js) |  |
 | `Octree` | Absent | — | — |  |
 | `SimplexNoise` | Present | addons::simplex_noise::SimplexNoise (src/addons/simplex_noise.rs:79) | unit test against three's JS (2D/3D/4D, seeded); DenoiseNode's noise texture | takes its random source as an argument (three reads `Math.random`) |
-| `ConvexObjectBreaker` | Absent | — | — |  |
+| `ConvexObjectBreaker` | Present | addons::misc::ConvexObjectBreaker (src/addons/misc/convex_object_breaker.rs) | tests/addons_misc.rs |  |
 | `GPUComputationRenderer` | N.A. | — | — | WebGL-only |
-| `Gyroscope` | Absent | — | — |  |
+| `Gyroscope` | Present | addons::misc::Gyroscope (src/addons/misc/gyroscope.rs) | tests/addons_misc.rs |  |
 | `MD2Character` | Absent | — | — |  |
 | `MD2CharacterComplex` | Absent | — | — |  |
 | `MorphAnimMesh` | Absent | — | — |  |
 | `MorphBlendMesh` | Absent | — | — |  |
 | `ProgressiveLightMap` | N.A. | — | — | WebGL-only |
 | `ProgressiveLightMapGPU` | Present | ProgressiveLightMap (src/addons/misc/progressive_light_map_gpu.rs:59) | tests/baking_shadowmap_frames.rs; webgpu_baking_shadowmap (ungraded: three.js fails its own reference here) |  |
-| `RollerCoaster` | Absent | — | — |  |
+| `RollerCoaster` | Present | addons::misc::roller_coaster_* (src/addons/misc/roller_coaster.rs) | tests/addons_misc.rs |  |
 | `Sculptor` | Absent | — | — |  |
 | `SculptorMesh` | Absent | — | — |  |
 | `SculptorTools` | Absent | — | — |  |

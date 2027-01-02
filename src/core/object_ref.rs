@@ -307,7 +307,12 @@ impl ObjectRef {
 
     /// `Object3D.updateMatrixWorld( force )`.
     pub fn update_matrix_world(&self, force: bool) {
-        let force = update_own_matrix_world(self, force);
+        let is_gyroscope = matches!(self.borrow().payload, crate::objects::Payload::Gyroscope);
+        let force = if is_gyroscope {
+            crate::addons::misc::gyroscope::update_own_matrix_world(self, force)
+        } else {
+            update_own_matrix_world(self, force)
+        };
 
         // make sure descendants are updated if required
         for child in self.children() {
