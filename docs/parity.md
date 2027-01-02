@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 39 | 4 | 42 | 22 | 46% |
-| **total** | **1340** | **935** | **134** | **156** | **115** | **76%** |
+| addons/other | 107 | 42 | 4 | 39 | 22 | 49% |
+| **total** | **1340** | **938** | **134** | **153** | **115** | **77%** |
 
 TSL by family:
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 39 Present, 4 Partial, 42 Absent, 22 N.A..
+107 rows: 42 Present, 4 Partial, 39 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -838,9 +838,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WorkerPool` | N.A. | — | — | Web Workers |
 | `CurveModifier` | N.A. | — | — | WebGL-only (onBeforeCompile GLSL); counterpart Flow (src/addons/curve_modifier_gpu.rs:259) |
 | `CurveModifierGPU` | Present | addons::curve_modifier_gpu::Flow (src/addons/curve_modifier_gpu.rs:259) | tests/geometries_shape_oracle.rs; webgpu_modifier_curve | Flow takes one mesh, not an Object3D clone |
-| `EdgeSplitModifier` | Absent | — | — |  |
-| `SimplifyModifier` | Absent | — | — |  |
-| `TessellateModifier` | Absent | — | — |  |
+| `EdgeSplitModifier` | Present | addons::modifiers::EdgeSplitModifier (src/addons/modifiers/edge_split.rs) | tests/addons_modifiers.rs (against three.js) |  |
+| `SimplifyModifier` | Present | addons::modifiers::SimplifyModifier (src/addons/modifiers/simplify.rs) | tests/addons_modifiers.rs (against three.js) | synchronous; meshoptimizer's algorithm in Rust |
+| `TessellateModifier` | Present | addons::modifiers::TessellateModifier (src/addons/modifiers/tessellate.rs) | tests/addons_modifiers.rs (against three.js) |  |
 | `Capsule` | Absent | — | — | raw hit is core CapsuleGeometry, not the math Capsule |
 | `ColorConverter` | Present | addons::math::ColorConverter (src/addons/math/color_converter.rs) | tests/addons_math.rs (against three.js; QUnit port) |  |
 | `ColorSpaces` | Absent | — | — | Display P3/Rec2020/extended sRGB absent; ColorSpace enum has NoColorSpace/Srgb/LinearSrgb only (src/math/color_management.rs:55) |

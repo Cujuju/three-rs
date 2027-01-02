@@ -28,6 +28,9 @@ have their own sections after the release they ship with. The format follows [Ke
   attributes and groups, MikkTSpace tangents, creased normals, morphed
   attributes, interleaving, and strips and fans to triangles. What cannot be
   merged or converted is the new `Error::InvalidGeometry`.
+- `addons::modifiers`: `EdgeSplitModifier`, `SimplifyModifier` and
+  `TessellateModifier`. Simplifying is a Rust port of the part of meshoptimizer
+  that three.js runs as WebAssembly.
 
 ### Fixed
 
