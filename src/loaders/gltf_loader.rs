@@ -8,7 +8,9 @@
 //! What is ported: GLB container, buffers/bufferViews/accessors (every component
 //! type, `normalized`, `byteStride`, `sparse`), meshes/primitives into
 //! [`BufferGeometry`] with three.js' attribute renaming, nodes into the
-//! `Object3D` tree, skins into [`Skeleton`], animations into [`AnimationClip`].
+//! `Object3D` tree, skins into [`Skeleton`], animations into [`AnimationClip`],
+//! and perspective and orthographic cameras into [`GltfCamera`] (on
+//! [`Gltf::cameras`] and as camera nodes in the scene graph).
 //! Each primitive's material is built as `GLTFParser.loadMaterial` builds it
 //! (standard, physical or basic), and the parsed records stay on [`Gltf`] as
 //! [`GltfMaterial`], [`GltfTexture`] and [`GltfImage`].
@@ -46,7 +48,7 @@
 //! Not ported (explicit TODOs): every other extension (among them
 //! `KHR_lights_punctual`, `EXT_texture_avif` and
 //! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
-//! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
+//! `GLTFCubicSplineInterpolant`), primitive-key geometry
 //! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
 //! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
 //! which load as if they were `TRIANGLES`.
@@ -59,6 +61,7 @@ use std::rc::Rc;
 use serde_json::Value;
 
 use crate::animation::{AnimationClip, InterpolationMode, KeyframeTrack, SceneResolver};
+use crate::cameras::{OrthographicCamera, PerspectiveCamera};
 use crate::core::{BufferAttribute, BufferGeometry, Index, Object3D, ObjectRef};
 use crate::error::{Error, GltfError};
 use crate::loaders::draco::{
@@ -68,9 +71,39 @@ use crate::loaders::meshopt::{self, Filter as MeshoptFilter, Mode as MeshoptMode
 use crate::loaders::{Ktx2Loader, TextureLoader};
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::ColorSpace;
-use crate::math::{Color, Matrix4, Vector2};
+use crate::math::{Color, Matrix4, Vector2, RAD2DEG};
 use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
+
+/// Default perspective `aspectRatio` when glTF omits or zeroes it (`params.aspectRatio || 1`).
+const DEFAULT_PERSPECTIVE_ASPECT: f64 = 1.0;
+/// Default perspective `znear` when glTF omits or zeroes it (`params.znear || 1`).
+const DEFAULT_PERSPECTIVE_NEAR: f64 = 1.0;
+/// Default perspective `zfar` when glTF omits or zeroes it (`params.zfar || 2e6`).
+const DEFAULT_PERSPECTIVE_FAR: f64 = 2e6;
+
+/// Reference/use counter matching `GLTFParser._addNodeRef` / `_getNodeRef`.
+#[derive(Default)]
+struct NodeRefCache {
+    refs: HashMap<usize, usize>,
+    uses: HashMap<usize, usize>,
+}
+
+impl NodeRefCache {
+    fn add_ref(&mut self, index: usize) {
+        *self.refs.entry(index).or_insert(0) += 1;
+    }
+
+    fn is_shared(&self, index: usize) -> bool {
+        self.refs.get(&index).copied().unwrap_or(0) > 1
+    }
+
+    fn next_use(&mut self, index: usize) -> usize {
+        let count = self.uses.entry(index).or_insert(0);
+        *count += 1;
+        *count
+    }
+}
 
 /// `WEBGL_CONSTANTS` component types and `WEBGL_COMPONENT_TYPES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -470,6 +503,76 @@ impl GltfPrimitive {
     }
 }
 
+/// A camera loaded from `json.cameras` (`GLTFParser.loadCamera`), implementing
+/// [`RenderCamera`](crate::cameras::RenderCamera).
+#[derive(Clone)]
+pub enum GltfCamera {
+    /// A glTF `perspective` camera.
+    Perspective(Box<PerspectiveCamera>),
+    /// A glTF `orthographic` camera paired with its scene-graph node.
+    Orthographic {
+        /// The orthographic projection state.
+        camera: Box<OrthographicCamera>,
+        /// The camera's scene-graph node.
+        node: ObjectRef,
+    },
+}
+
+impl GltfCamera {
+    /// The camera's scene-graph node.
+    pub fn node(&self) -> &ObjectRef {
+        match self {
+            Self::Perspective(camera) => &camera.node,
+            Self::Orthographic { node, .. } => node,
+        }
+    }
+
+    /// The inner [`PerspectiveCamera`], if this is a perspective camera.
+    pub fn as_perspective(&self) -> Option<&PerspectiveCamera> {
+        match self {
+            Self::Perspective(camera) => Some(camera),
+            Self::Orthographic { .. } => None,
+        }
+    }
+
+    /// The inner [`PerspectiveCamera`], mutably.
+    pub fn as_perspective_mut(&mut self) -> Option<&mut PerspectiveCamera> {
+        match self {
+            Self::Perspective(camera) => Some(camera),
+            Self::Orthographic { .. } => None,
+        }
+    }
+
+    /// The inner [`OrthographicCamera`], if this is an orthographic camera.
+    pub fn as_orthographic(&self) -> Option<&OrthographicCamera> {
+        match self {
+            Self::Perspective(_) => None,
+            Self::Orthographic { camera, .. } => Some(camera),
+        }
+    }
+
+    /// The inner [`OrthographicCamera`], mutably.
+    pub fn as_orthographic_mut(&mut self) -> Option<&mut OrthographicCamera> {
+        match self {
+            Self::Perspective(_) => None,
+            Self::Orthographic { camera, .. } => Some(camera),
+        }
+    }
+
+    /// `Camera.updateMatrixWorld()`.
+    pub fn update_matrix_world(&mut self) {
+        match self {
+            Self::Perspective(camera) => camera.update_matrix_world(),
+            Self::Orthographic { camera, node } => {
+                node.update_matrix_world(false);
+                camera.object.matrix_world = node.borrow().matrix_world;
+                camera.matrix_world_inverse = camera.object.matrix_world;
+                camera.matrix_world_inverse.invert();
+            }
+        }
+    }
+}
+
 /// The result of a load: `GLTF` as `GLTFLoader.parse`'s callback sees it, plus
 /// the side tables this crate needs because `Object3D` carries no geometry.
 pub struct Gltf {
@@ -477,6 +580,12 @@ pub struct Gltf {
     pub scene: ObjectRef,
     /// `gltf.scenes`.
     pub scenes: Vec<ObjectRef>,
+    /// `gltf.cameras` — one [`GltfCamera`] per valid `json.cameras` entry, in
+    /// index order.
+    pub cameras: Vec<GltfCamera>,
+    /// Cloned cameras attached to scene nodes when one `json.cameras` entry is
+    /// shared by multiple nodes (`_getNodeRef`).
+    camera_instances: Vec<GltfCamera>,
     /// One [`ObjectRef`] per glTF node index, in glTF order.
     pub nodes: Vec<ObjectRef>,
     /// `gltf.animations`.
@@ -530,6 +639,15 @@ impl Gltf {
         self.primitives
             .iter()
             .find(|primitive| ObjectRef::ptr_eq(&primitive.node, node))
+    }
+
+    /// The [`GltfCamera`] attached to a given scene-graph node, if any (covers
+    /// both `gltf.cameras` and cloned shared camera instances).
+    pub fn camera_for_node(&self, node: &ObjectRef) -> Option<&GltfCamera> {
+        self.cameras
+            .iter()
+            .chain(&self.camera_instances)
+            .find(|camera| ObjectRef::ptr_eq(camera.node(), node))
     }
 }
 
@@ -1111,14 +1229,91 @@ impl GltfLoader {
             ))));
         }
 
-        // meshes
+        // Count camera references per camera index (`_markDefs`).
+        let mut camera_refs = NodeRefCache::default();
+        for node_def in &node_defs {
+            if let Some(camera_idx) = json_usize(node_def, "camera") {
+                camera_refs.add_ref(camera_idx);
+            }
+        }
+
+        // meshes and cameras
         let mut primitives = Vec::new();
+        let mut cameras_cache: HashMap<usize, Option<GltfCamera>> = HashMap::new();
+        let mut camera_instances: Vec<GltfCamera> = Vec::new();
         for (index, node_def) in node_defs.iter().enumerate() {
-            let Some(mesh) = json_usize(node_def, "mesh") else {
-                continue;
+            let mesh = json_usize(node_def, "mesh");
+            let camera_idx = json_usize(node_def, "camera");
+            let is_joint = joints[index];
+
+            let camera_obj = match camera_idx {
+                Some(c_idx) => {
+                    self.ensure_camera(c_idx, &mut cameras_cache)?;
+                    match cameras_cache.get(&c_idx).and_then(Option::as_ref) {
+                        Some(template) if camera_refs.is_shared(c_idx) => {
+                            let cloned = clone_camera_instance(template);
+                            let use_idx = camera_refs.next_use(c_idx);
+                            cloned
+                                .node()
+                                .borrow_mut()
+                                .name
+                                .push_str(&format!("_instance_{use_idx}"));
+                            Some((cloned, true))
+                        }
+                        Some(template) => Some((template.clone(), false)),
+                        None => None,
+                    }
+                }
+                None => None,
             };
-            let skin = json_usize(node_def, "skin");
-            primitives.extend(self.load_mesh(mesh, &nodes[index], skin)?);
+
+            let has_multi_attachment = mesh.is_some() && camera_obj.is_some();
+            if let Some(mesh_idx) = mesh {
+                let skin = json_usize(node_def, "skin");
+                primitives.extend(self.load_mesh(
+                    mesh_idx,
+                    &nodes[index],
+                    skin,
+                    has_multi_attachment || is_joint,
+                )?);
+            }
+
+            if let Some((mut camera, is_cloned)) = camera_obj {
+                if mesh.is_none() && !is_joint {
+                    install_camera_on_node(&nodes[index], &mut camera);
+                    if is_cloned {
+                        camera_instances.push(camera);
+                    } else if let Some(c_idx) = camera_idx {
+                        cameras_cache.insert(c_idx, Some(camera));
+                    }
+                } else {
+                    if !is_joint {
+                        nodes[index].borrow_mut().object_type = "Group";
+                    }
+                    nodes[index].add(camera.node());
+                    if is_cloned {
+                        camera_instances.push(camera);
+                    } else if let Some(c_idx) = camera_idx {
+                        cameras_cache.insert(c_idx, Some(camera));
+                    }
+                }
+            }
+        }
+
+        // `getDependencies( 'camera' )`: every valid `json.cameras` entry in
+        // index order, including cameras not referenced by any node.
+        let camera_count = self
+            .json
+            .get("cameras")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        let mut cameras = Vec::new();
+        for c_idx in 0..camera_count {
+            self.ensure_camera(c_idx, &mut cameras_cache)?;
+            if let Some(Some(mut camera)) = cameras_cache.remove(&c_idx) {
+                camera.update_matrix_world();
+                cameras.push(camera);
+            }
         }
 
         // `SkinnedMesh.bind`: the skeletons' bind matrices come from the node's
@@ -1126,6 +1321,12 @@ impl GltfLoader {
         let scenes = self.load_scenes(&nodes);
         for scene in &scenes {
             scene.update_matrix_world(true);
+        }
+        for camera in &mut cameras {
+            camera.update_matrix_world();
+        }
+        for camera in &mut camera_instances {
+            camera.update_matrix_world();
         }
 
         let mut skinned_meshes = Vec::new();
@@ -1215,6 +1416,8 @@ impl GltfLoader {
         Ok(Gltf {
             scene,
             scenes,
+            cameras,
+            camera_instances,
             nodes,
             animations,
             skins,
@@ -1284,6 +1487,7 @@ impl GltfLoader {
         index: usize,
         node: &ObjectRef,
         skin: Option<usize>,
+        force_child: bool,
     ) -> Result<Vec<GltfPrimitive>, Error> {
         let mesh_def = self
             .json
@@ -1321,17 +1525,22 @@ impl GltfLoader {
         // GLTFParser.loadMesh gives a single primitive its mesh name before
         // _loadNodeShallow applies the optional node name. An empty name
         // would bind a weights track to the animation root instead.
-        if primitive_defs.len() == 1 && node.borrow().name.is_empty() {
-            let fallback = format!("mesh_{index}");
-            let name = mesh_def
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&fallback);
-            node.borrow_mut().name = self.create_unique_name(Some(name));
+        let single_direct = primitive_defs.len() == 1 && !force_child;
+        let mesh_fallback = format!("mesh_{index}");
+        let raw_mesh_name = mesh_def
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&mesh_fallback);
+        if single_direct && node.borrow().name.is_empty() {
+            node.borrow_mut().name = self.create_unique_name(Some(raw_mesh_name));
         }
         let mut out = Vec::new();
-        let mesh_name = node.borrow().name.clone();
+        let mesh_name = if force_child {
+            self.create_unique_name(Some(raw_mesh_name))
+        } else {
+            node.borrow().name.clone()
+        };
 
         for (i, primitive) in primitive_defs.iter().enumerate() {
             let mut geometry = BufferGeometry::new();
@@ -1417,12 +1626,16 @@ impl GltfLoader {
                 }
             }
 
-            // the node itself for a single primitive, a named child otherwise
-            let primitive_node = if primitive_defs.len() == 1 {
+            // the node itself for a single direct primitive, a named child otherwise
+            let primitive_node = if single_direct {
                 node.clone()
             } else {
                 let child = Object3D::new_node();
-                child.borrow_mut().name = format!("{mesh_name}_{i}");
+                child.borrow_mut().name = if primitive_defs.len() == 1 {
+                    mesh_name.clone()
+                } else {
+                    format!("{mesh_name}_{i}")
+                };
                 node.add(&child);
                 child
             };
@@ -1562,6 +1775,45 @@ impl GltfLoader {
         }
 
         Ok(out)
+    }
+
+    /// `GLTFParser.loadCamera`, cached by camera index.
+    fn ensure_camera(
+        &mut self,
+        index: usize,
+        cache: &mut HashMap<usize, Option<GltfCamera>>,
+    ) -> Result<(), Error> {
+        if cache.contains_key(&index) {
+            return Ok(());
+        }
+
+        let camera_def = self
+            .json
+            .pointer(&format!("/cameras/{index}"))
+            .ok_or(GltfError::MissingIndex {
+                kind: "camera",
+                index,
+            })?
+            .clone();
+
+        let Some(camera) = build_camera(&camera_def) else {
+            eprintln!("THREE.GLTFLoader: Missing camera parameters.");
+            cache.insert(index, None);
+            return Ok(());
+        };
+
+        if let Some(name) = camera_def
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            camera.node().borrow_mut().name = self.create_unique_name(Some(name));
+        }
+
+        assign_extras_to_user_data(camera.node(), &camera_def);
+
+        cache.insert(index, Some(camera));
+        Ok(())
     }
 
     /// `GLTFParser.loadMaterial`, as a data record.
@@ -2689,6 +2941,97 @@ fn draco_buffer_attribute(attribute: &DracoAttribute) -> BufferAttribute {
         BufferAttribute::uint32(values, attribute.item_size, false)
     } else {
         BufferAttribute::new(values, attribute.item_size)
+    }
+}
+
+/// Reads an optional `f64` matching JS `params[key] || default` (treats
+/// missing, `0.0`, and `NaN` as absent).
+fn nonzero_f64(value: &Value, key: &str) -> Option<f64> {
+    value
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|&v| v != 0.0 && !v.is_nan())
+}
+
+/// Builds a [`GltfCamera`] from a glTF `cameras[i]` definition, or `None` when
+/// `cameraDef[cameraDef.type]` is missing or the type is unknown.
+fn build_camera(camera_def: &Value) -> Option<GltfCamera> {
+    let camera_type = camera_def.get("type").and_then(Value::as_str)?;
+    let params = camera_def.get(camera_type).and_then(Value::as_object)?;
+    let params_val = Value::Object(params.clone());
+
+    match camera_type {
+        "perspective" => {
+            let yfov = params_val.get("yfov").and_then(Value::as_f64)?;
+            let aspect =
+                nonzero_f64(&params_val, "aspectRatio").unwrap_or(DEFAULT_PERSPECTIVE_ASPECT);
+            let near = nonzero_f64(&params_val, "znear").unwrap_or(DEFAULT_PERSPECTIVE_NEAR);
+            let far = nonzero_f64(&params_val, "zfar").unwrap_or(DEFAULT_PERSPECTIVE_FAR);
+            let camera = PerspectiveCamera::new(yfov * RAD2DEG, aspect, near, far);
+            camera.node.borrow_mut().object_type = "PerspectiveCamera";
+            Some(GltfCamera::Perspective(Box::new(camera)))
+        }
+        "orthographic" => {
+            let xmag = params_val.get("xmag").and_then(Value::as_f64)?;
+            let ymag = params_val.get("ymag").and_then(Value::as_f64)?;
+            let near = params_val.get("znear").and_then(Value::as_f64)?;
+            let far = params_val.get("zfar").and_then(Value::as_f64)?;
+            let camera = OrthographicCamera::new(-xmag, xmag, ymag, -ymag, near, far);
+            let node = Object3D::new_node();
+            node.borrow_mut().object_type = "OrthographicCamera";
+            Some(GltfCamera::Orthographic {
+                camera: Box::new(camera),
+                node,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Copies `def.extras` object keys into `node.user_data`, matching
+/// `assignExtrasToUserData`.
+fn assign_extras_to_user_data(node: &ObjectRef, def: &Value) {
+    if let Some(extras) = def.get("extras").and_then(Value::as_object) {
+        let mut object = node.borrow_mut();
+        for (key, value) in extras {
+            object.user_data.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+/// Clones a cached [`GltfCamera`] for `_getNodeRef` with a fresh [`ObjectRef`]
+/// rather than aliasing the template's `Rc`.
+fn clone_camera_instance(template: &GltfCamera) -> GltfCamera {
+    match template {
+        GltfCamera::Perspective(camera) => {
+            let mut cloned = camera.clone();
+            cloned.node = camera.node.borrow().clone().into_node();
+            GltfCamera::Perspective(cloned)
+        }
+        GltfCamera::Orthographic { camera, node } => GltfCamera::Orthographic {
+            camera: camera.clone(),
+            node: node.borrow().clone().into_node(),
+        },
+    }
+}
+
+/// Installs a single-attachment camera onto its existing scene-graph node
+/// without replacing the `ObjectRef` identity.
+fn install_camera_on_node(node: &ObjectRef, camera: &mut GltfCamera) {
+    {
+        let mut dst = node.borrow_mut();
+        let src = camera.node().borrow();
+        dst.object_type = src.object_type;
+        for (k, v) in &src.user_data {
+            dst.user_data.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+        if dst.name.is_empty() {
+            dst.name = src.name.clone();
+        }
+    }
+    match camera {
+        GltfCamera::Perspective(c) => c.node = node.clone(),
+        GltfCamera::Orthographic { node: cam_node, .. } => *cam_node = node.clone(),
     }
 }
 

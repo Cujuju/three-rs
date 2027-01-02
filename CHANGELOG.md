@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `GltfLoader`: load perspective and orthographic cameras into `Gltf::cameras` (`GltfCamera` implementing `RenderCamera`), with shared camera instancing, mesh+camera and bone+camera attachment, and camera `extras` in `user_data`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

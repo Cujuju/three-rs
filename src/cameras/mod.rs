@@ -20,6 +20,7 @@ mod sealed {
     impl Sealed for super::ArrayCamera {}
     impl Sealed for super::OrthographicCamera {}
     impl Sealed for super::PerspectiveCamera {}
+    impl Sealed for crate::loaders::GltfCamera {}
 }
 
 /// An example's camera as the viewer and the browser shell hand it to
@@ -278,6 +279,108 @@ impl RenderCamera for OrthographicCamera {
     }
     fn id(&self) -> u32 {
         self.object.id
+    }
+}
+
+impl RenderCamera for crate::loaders::GltfCamera {
+    fn node(&self) -> Option<&crate::core::ObjectRef> {
+        Some(self.node())
+    }
+    fn set_view_offset(
+        &mut self,
+        full_width: f64,
+        full_height: f64,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+    ) {
+        match self {
+            Self::Perspective(camera) => {
+                camera.set_view_offset(full_width, full_height, x, y, width, height)
+            }
+            Self::Orthographic { camera, .. } => {
+                camera.set_view_offset(full_width, full_height, x, y, width, height)
+            }
+        }
+    }
+    fn clear_view_offset(&mut self) {
+        match self {
+            Self::Perspective(camera) => camera.clear_view_offset(),
+            Self::Orthographic { camera, .. } => camera.clear_view_offset(),
+        }
+    }
+    fn far(&self) -> f64 {
+        match self {
+            Self::Perspective(camera) => camera.far,
+            Self::Orthographic { camera, .. } => camera.far,
+        }
+    }
+    fn zoom(&self) -> f64 {
+        match self {
+            Self::Perspective(camera) => camera.zoom,
+            Self::Orthographic { camera, .. } => camera.zoom,
+        }
+    }
+    fn near(&self) -> f64 {
+        match self {
+            Self::Perspective(camera) => camera.near,
+            Self::Orthographic { camera, .. } => camera.near,
+        }
+    }
+    fn is_perspective_camera(&self) -> bool {
+        matches!(self, Self::Perspective(_))
+    }
+    fn is_orthographic_camera(&self) -> bool {
+        matches!(self, Self::Orthographic { .. })
+    }
+    fn update_matrix_world(&mut self) {
+        self.update_matrix_world();
+    }
+    fn projection_matrix(&self) -> Matrix4 {
+        match self {
+            Self::Perspective(camera) => camera.projection_matrix,
+            Self::Orthographic { camera, .. } => camera.projection_matrix,
+        }
+    }
+    fn projection_matrix_inverse(&self) -> Matrix4 {
+        match self {
+            Self::Perspective(camera) => camera.projection_matrix_inverse,
+            Self::Orthographic { camera, .. } => camera.projection_matrix_inverse,
+        }
+    }
+    fn matrix_world_inverse(&self) -> Matrix4 {
+        match self {
+            Self::Perspective(camera) => camera.matrix_world_inverse,
+            Self::Orthographic { camera, .. } => camera.matrix_world_inverse,
+        }
+    }
+    fn coordinate_system(&self) -> CoordinateSystem {
+        match self {
+            Self::Perspective(camera) => camera.coordinate_system,
+            Self::Orthographic { camera, .. } => camera.coordinate_system,
+        }
+    }
+    fn reversed_depth(&self) -> bool {
+        match self {
+            Self::Perspective(camera) => camera.reversed_depth,
+            Self::Orthographic { camera, .. } => camera.reversed_depth,
+        }
+    }
+    fn use_reversed_depth(&mut self) {
+        match self {
+            Self::Perspective(camera) => RenderCamera::use_reversed_depth(camera.as_mut()),
+            Self::Orthographic { camera, .. } => RenderCamera::use_reversed_depth(camera.as_mut()),
+        }
+    }
+    fn matrix_world(&self) -> Matrix4 {
+        self.node().borrow().matrix_world
+    }
+    fn layers(&self) -> Layers {
+        self.node().borrow().layers
+    }
+    fn id(&self) -> u32 {
+        self.node().borrow().id
     }
 }
 
