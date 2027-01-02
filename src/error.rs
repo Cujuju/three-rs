@@ -420,6 +420,14 @@ impl Error {
         }
     }
 
+    /// A rejection by a loader with no variant of its own.
+    pub(crate) fn parse(loader: &'static str, reason: impl Into<String>) -> Self {
+        Self::Parse {
+            loader,
+            reason: reason.into(),
+        }
+    }
+
     /// A decode failure, with the file that produced it.
     pub(crate) fn image(path: impl Into<PathBuf>, reason: impl Into<String>) -> Self {
         Self::Image {

@@ -201,6 +201,7 @@ mod implementations {
 
     impl_loader! {
         BufferGeometryLoader => BufferGeometry,
+        BvhLoader => Bvh,
         ExrLoader => Texture,
         FbxLoader => ObjectRef,
         FileLoader => Vec<u8>,

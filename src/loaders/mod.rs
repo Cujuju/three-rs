@@ -1,6 +1,7 @@
 //! Ports of `three.js/src/loaders`.
 
 mod buffer_geometry_loader;
+mod bvh_loader;
 mod cache;
 mod cube_texture_loader;
 #[doc(hidden)]
@@ -36,6 +37,7 @@ mod ultra_hdr_loader;
 mod xyz_loader;
 
 pub use buffer_geometry_loader::BufferGeometryLoader;
+pub use bvh_loader::{Bvh, BvhLoader};
 pub use cache::Cache;
 pub use cube_texture_loader::CubeTextureLoader;
 pub use exr_loader::{ExrLoader, ExrTexData};
