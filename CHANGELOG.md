@@ -18,6 +18,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - A material's `depth_node` also writes the shadow map, as three.js's shadow
   pass does. A caster whose node moved its depth cast the shadow of its
   undisplaced surface.
+- `Scene::override_material` is drawn with each object's `displacement_map`,
+  scale and bias, as in three.js, so a displaced mesh keeps its shape in an
+  override pass.
 
 ## [0.5.0] - 2026-12-30
 
