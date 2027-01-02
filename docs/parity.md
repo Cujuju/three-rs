@@ -384,7 +384,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshMatcapMaterial` | Present | `MaterialKind::Matcap` (src/materials/mod.rs) | webgpu_materials_matcap (ungraded: three.js fails its own reference here) | not ported |
 | `LineDashedMaterial` | Absent | — | — | not ported; comment only: src/objects/line.rs |
 | `LineBasicMaterial` | Present | ::line (src/materials/mod.rs:1372), LineBasicNodeMaterial alias (src/materials/mod.rs:1372,1571) | tests/renderer_lines.rs, tests/renderer_vertex_colors.rs; webgpu_modifier_curve | same impl as LineBasicNodeMaterial |
-| `Material` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:314) carries Material fields | all graded examples; webgpu_clipping_stencil (stencil*, colorWrite) | no polygonOffset, toJSON; clippingPlanes is WebGLRenderer-only in three and not ported (docs/nodes.md §6); no QUnit port |
+| `Material` | Partial | MeshBasicNodeMaterial (src/materials/mod.rs:314) carries Material fields | all graded examples; webgpu_clipping_stencil (stencil*, colorWrite); tests/renderer_polygon_offset.rs | no toJSON; clippingPlanes is WebGLRenderer-only in three and not ported (docs/nodes.md §6); no QUnit port |
 | `NodeMaterialObserver` | Absent | — | — | no change detection; set_needs_update + per-frame uniform upload instead |
 | `NodeMaterial` | Partial | MeshBasicNodeMaterial node fields (src/materials/mod.rs:314,7), setup (src/materials/node_material.rs:312,673) | tests/nodes_*_wgsl.rs, webgpu_materials | no aoNode, receivedShadowNode |
 | `LineBasicNodeMaterial` | Present | LineBasicNodeMaterial alias (src/materials/mod.rs:1571), ::line (src/materials/mod.rs:1571,1372) | tests/renderer_lines.rs; webgpu_modifier_curve |  |

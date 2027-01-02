@@ -49,9 +49,6 @@ struct LightMapContainer {
 ///   `_progressiveLightMap2`, as three's do: it is drawn by every other update.
 /// - A material belongs to its object here, so each object has its own copies
 ///   of the uv-space materials.
-/// - `polygonOffset` on the blurring plane is not ported (no material has it
-///   yet). It does nothing there: the plane is drawn first, at depth 1, and
-///   writes no depth.
 /// - `material.dithering = true` is not set. No r188 node material reads it.
 /// - The maps are always `FloatType`; three takes `HalfFloatType` on a phone.
 ///   The device needs `FLOAT32_FILTERABLE`, which the renderer asks for.
@@ -402,6 +399,9 @@ fn uv_material(previous: &Texture, averaging_window: NodeRef) -> MeshPhongNodeMa
 /// at a uv seam meets the object's own light rather than black.
 fn blur_material(previous: &Texture, resolution: u32) -> MeshBasicNodeMaterial {
     let mut material = MeshBasicNodeMaterial::new();
+    material.polygon_offset = true;
+    material.polygon_offset_factor = -1.0;
+    material.polygon_offset_units = 3.0;
     material.vertex_node = Some(clip_position(uv()));
 
     let uv_node = to_var(None, uv().flip_y());

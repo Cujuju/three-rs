@@ -7,7 +7,7 @@
 use crate::addons::lighting::{batch_color, batch_count};
 use crate::core::{Layers, Object3D};
 use crate::lights::{LightKind, CASCADE_COUNT};
-use crate::materials::{DepthFunc, Side};
+use crate::materials::{DepthFunc, MeshBasicNodeMaterial, Side};
 use crate::math::{Color, Frustum, Matrix3, Matrix4, Vector2, Vector3, Vector4};
 use crate::nodes::wgsl::TextureKind;
 use crate::nodes::{BindingDesc, NodeProgram, Type, UniformMember, UniformSource};
@@ -40,6 +40,8 @@ pub(crate) struct RenderState {
     pub depth_write: bool,
     /// `Material.depthFunc`, read only while `depth_test` is on.
     pub depth_func: DepthFunc,
+    /// `Material.polygonOffset*`, if it is on and the draw is triangles.
+    pub depth_bias: DepthBias,
     /// `Material.colorWrite` — every attachment's write mask, all channels or
     /// none.
     pub color_write: bool,
@@ -67,6 +69,45 @@ pub(crate) struct RenderState {
     /// `_getPrimitiveState()`: set only for an indexed `Line` that is not a
     /// `LineSegments`, from the index array's type.
     pub strip_index_format: Option<wgpu::IndexFormat>,
+}
+
+/// `depthBias` and `depthBiasSlopeScale`. The slope is kept as its bits so
+/// that [`RenderState`] can be a hash key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct DepthBias {
+    constant: i32,
+    slope_scale_bits: u32,
+}
+
+impl DepthBias {
+    /// `createRenderPipeline()`'s `polygonOffset` branch. WebGPU refuses a
+    /// bias on any topology but triangles, and a reversed depth buffer flips
+    /// its sign.
+    pub fn new(
+        material: &MeshBasicNodeMaterial,
+        topology: wgpu::PrimitiveTopology,
+        reversed_depth_buffer: bool,
+    ) -> Self {
+        if !material.polygon_offset || topology != wgpu::PrimitiveTopology::TriangleList {
+            return Self::default();
+        }
+        let sign = if reversed_depth_buffer { -1.0 } else { 1.0 };
+        Self {
+            constant: (sign * material.polygon_offset_units) as i32,
+            slope_scale_bits: ((sign * material.polygon_offset_factor) as f32).to_bits(),
+        }
+    }
+}
+
+impl From<DepthBias> for wgpu::DepthBiasState {
+    fn from(bias: DepthBias) -> Self {
+        Self {
+            constant: bias.constant,
+            slope_scale: f32::from_bits(bias.slope_scale_bits),
+            // three.js has no setting for the clamp.
+            clamp: 0.0,
+        }
+    }
 }
 
 /// How many colour attachments past the first a pass may have here.
@@ -304,7 +345,7 @@ impl Program {
                         write_mask: state.stencil_write_mask,
                     }
                 },
-                bias: wgpu::DepthBiasState::default(),
+                bias: state.depth_bias.into(),
             }),
             multisample: wgpu::MultisampleState {
                 count: state.sample_count,

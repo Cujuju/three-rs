@@ -6,6 +6,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `polygon_offset`, `polygon_offset_factor` and `polygon_offset_units` on a
+  material, as three.js's `polygonOffset*`. `ObjectLoader` reads them.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
