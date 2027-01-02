@@ -168,6 +168,19 @@ pub enum StencilOp {
     Invert,
 }
 
+/// `three.js/src/constants.js` texture combine operations — `Material.combine`:
+/// how `BasicLightingModel.finish()` blends the environment into the light.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Combine {
+    /// `MultiplyOperation` — `mix( light, light * env, strength )`; the default.
+    #[default]
+    Multiply,
+    /// `MixOperation` — `mix( light, env, strength )`.
+    Mix,
+    /// `AddOperation` — `light + env * strength`.
+    Add,
+}
+
 /// `three.js/src/constants.js` tone-mapping modes — the ones the port needs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -300,7 +313,7 @@ impl std::fmt::Debug for SubclassProperties {
 ///
 /// - a field the *program* depends on — any node (`color_node`,
 ///   `position_node`, `fragment_node`, …), any map or `env_map`, `kind`,
-///   `lights`, `lights_node`, `lighting_model`, `environment_specular`, `flat_shading`, `fog`, `transparent`,
+///   `lights`, `lights_node`, `lighting_model`, `environment_specular`, `combine`, `flat_shading`, `fog`, `transparent`,
 ///   `blending`, `alpha_to_coverage`, `world_units`, `dashed`, `size_attenuation`, `mask_node`, `mask_shadow_node`,
 ///   `cast_shadow_node`, `cast_shadow_position_node`,
 ///   and `dash_offset` between zero and anything else — needs
@@ -332,8 +345,7 @@ pub struct MeshBasicNodeMaterial {
     pub color: Color,
     /// `Material.opacity`.
     pub opacity: f64,
-    /// `MeshBasicMaterial.reflectivity` — the mix factor `BasicEnvironmentNode`
-    /// blends the reflected environment colour in by.
+    /// `MeshBasicMaterial.reflectivity` — how much of `env_map` is blended in.
     pub reflectivity: f64,
     /// `MeshBasicMaterial.refractionRatio` — the index ratio
     /// [`refract_view`](crate::nodes::tsl::refract_view) bends the view ray by
@@ -349,8 +361,12 @@ pub struct MeshBasicNodeMaterial {
     /// written after that; the port writes this field every draw instead.
     pub refraction_ratio: f64,
     /// `MeshBasicMaterial.envMap` — `setupEnvironment()` turns it into
-    /// `BasicEnvironmentNode( cubeTexture( envMap ) )`.
+    /// `BasicEnvironmentNode( cubeTexture( envMap ) )` for Basic, Lambert and
+    /// Phong, read along the vector its `mapping` names.
     pub env_map: Option<CubeTexture>,
+    /// `MeshBasicMaterial.combine` — how `env_map` is blended into the light.
+    /// Read by Basic, Lambert and Phong.
+    pub combine: Combine,
     /// `MeshStandardMaterial.envMap` on a PBR material, which
     /// `NodeMaterial.setupEnvironment()` turns into `EnvironmentNode(
     /// pmremTexture( envMap ) )` rather than a plain cube read. The handle
@@ -1089,6 +1105,7 @@ impl Default for MeshBasicNodeMaterial {
             position_node: None,
             geometry_node: None,
             reflectivity: 1.0,
+            combine: Combine::Multiply,
             refraction_ratio: 0.98,
             env_map: None,
             pmrem_env: None,

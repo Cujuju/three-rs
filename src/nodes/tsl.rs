@@ -49,6 +49,7 @@ pub use lod_transition::*;
 pub use rnoise::*;
 pub use soft_particles::{soft_particles, SoftParticlesOptions};
 pub use specular_helpers::*;
+pub(crate) use uniform_texture::default_cube_uv;
 pub use uniform_texture::*;
 pub use utils::*;
 pub use wrappers::*;

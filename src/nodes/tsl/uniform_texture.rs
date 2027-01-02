@@ -97,7 +97,7 @@ pub fn uniform_texture(map: &Texture) -> NodeRef {
 
 /// `CubeTextureNode.getDefaultUV()`: `reflectVector`, or `refractVector` for a
 /// `CubeRefractionMapping` texture, of the material that reads the node.
-fn default_cube_uv(mapping: Mapping) -> NodeRef {
+pub(crate) fn default_cube_uv(mapping: Mapping) -> NodeRef {
     let def = inline_fn(0, Type::Vec3, move |_| match mapping {
         Mapping::CubeReflection => reflect_vector(),
         Mapping::CubeRefraction => refract_vector(),

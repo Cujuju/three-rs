@@ -99,8 +99,7 @@ tuned for it.
 ## What was ruled out
 
 * **Refraction and equirect.** See the correction above: out of the graded
-  frame, so out of the tree. `Mapping::CubeRefraction` stays an unread
-  constant.
+  frame, so out of this rung. Refraction was ported later.
 * **A `CubeTexture` per mip level.** The page builds one whole `CubeTexture`
   per level and then reads only `images` off each. The port loads the faces
   (`load_images()`), because a `CubeTexture` that never reaches the GPU would
@@ -116,8 +115,6 @@ tuned for it.
 * `EquirectangularReflectionMapping` / `EquirectangularRefractionMapping`, and
   a `Texture` (rather than a `CubeTexture`) in `material.env_map`. Needs
   `EquirectUVNode`.
-* `CubeRefractionMapping` and `material.refractionRatio` — `setupEnvironment()`
-  choosing `refractVector()` over `reflectVector()`.
 * `scene.backgroundRotation` and `material.envMapRotation` as *live* values.
   The uniform is in the shader (`materialEnvRotation`) and is the identity
   here; the page's three rotation toggles and `syncMaterial` default off.

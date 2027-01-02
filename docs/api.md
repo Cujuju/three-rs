@@ -348,7 +348,7 @@ Loud:
 
 | Field | On | Why |
 |---|---|---|
-| `env_map` | anything but Basic | The Basic flow's `BasicEnvironmentNode` is the only reader. Phong and Lambert wrap the same node in their own lighting model, which is not ported; a PBR material takes a PMREM through `pmrem_env` (or `scene.environment`) rather than a raw cube. |
+| `env_map` | anything but Basic, Phong and Lambert | Those three wrap it in `BasicEnvironmentNode`. A PBR material takes a PMREM through `pmrem_env` (or `scene.environment`) rather than a raw cube. |
 | `pmrem_env` | anything but Standard / Physical | Only `PhysicalLightingModel` reads a PMREM. |
 | `backdrop_node` | Normal | `MeshNormalNodeMaterial`'s flow packs the normal straight into the output, with no lighting step for the blend to sit in. |
 | `anisotropy` | Physical, lit by a point, spot or directional light (a draw rule) | The anisotropic `BRDF_GGX` (`V_GGX_SmithCorrelated_Anisotropic`, `D_GGX_Anisotropic`) is not ported, so the direct highlight would be the isotropic one. The indirect bent normal is ported, which is why an unlit anisotropic page such as `webgpu_loader_gltf_anisotropy` is quiet. |

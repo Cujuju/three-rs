@@ -190,6 +190,9 @@ have their own sections after the release they ship with. The format follows [Ke
   `cube_texture_base`, `sampler` and `sampler_comparison`. A `wgslFn` can
   declare a `sampler_comparison` parameter.
 - `textures`: `CubeTexture::set_mapping()`, which `cube_texture_base` reads.
+- `materials`: a Phong or Lambert material reads `env_map`, `combine` says how
+  a Basic, Phong or Lambert one blends it, and a `CubeRefraction` mapping
+  refracts it by `refraction_ratio`.
 
 ### Changed
 

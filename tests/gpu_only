@@ -54,6 +54,7 @@ three-rs/renderer_env_map_params
 three-rs/renderer_external_buffer
 three-rs/renderer_empty_geometry
 three-rs/renderer_external_device
+three-rs/renderer_env_map_combine
 three-rs/renderer_first_frame_order
 three-rs/renderer_geometry_loft
 three-rs/renderer_gpu_timer

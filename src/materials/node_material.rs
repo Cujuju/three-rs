@@ -10,15 +10,17 @@ use super::phong::{self, LightDesc};
 use super::physical::{self, Physical};
 use super::toon;
 use super::transmission;
-use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
+use super::{Blending, Combine, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
 use crate::addons::lighting::LightDataNode;
 use crate::lights::LightKind;
 use crate::math::{ColorSpace, Transfer};
 use crate::nodes::builder::current_context;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
+use crate::nodes::tsl::default_cube_uv;
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::*;
 use crate::nodes::{MaterialFlow, NodeRef};
+use crate::textures::CubeTexture;
 
 /// The per-render-object facts three.js reads off `builder.object` and
 /// `builder.geometry` during setup.
@@ -1559,10 +1561,7 @@ fn setup_unlit_flow(
     // and `Line2NodeMaterial` also reach this flow but override no
     // `setupEnvironment()`, and `NodeMaterial.lights` is false for them,
     // so three never samples their `envMap` (#253).
-    let basic_env_map = material
-        .env_map
-        .as_ref()
-        .filter(|_| material.kind.table().reads(Field::EnvMap));
+    let basic_env_map = basic_env_map(material, ctx);
 
     // `NodeMaterial.setupLighting()` for a material with no lighting model
     // of its own: `lights = this.lights || this.lightsNode !== null`, and
@@ -1629,18 +1628,9 @@ fn setup_unlit_flow(
         fragment.push(total_specular().assign(direct_specular().add(indirect_specular())));
         fragment.push(outgoing_light().assign(total_diffuse().add(total_specular())));
 
-        // `MeshBasicNodeMaterial.setupEnvironment()` →
-        // `BasicEnvironmentNode( cubeTexture( envMap ) )`, sampled along the
-        // reflect vector and blended in by `reflectivity`, times the
-        // `specularMap`.
         if let Some(env_map) = basic_env_map {
-            let dir = material_env_rotation().mul(vec4_join(vec![reflect_vector(), float(1.0)]));
-            let env = cube_texture(env_map, dir);
-            fragment.push(outgoing_light().assign(mix(
-                outgoing_light(),
-                outgoing_light().mul(env.xyz()),
-                material_specular_strength(material).mul(material_reflectivity()),
-            )));
+            let specular_strength = material_specular_strength(material);
+            basic_finish(material, env_map, specular_strength, fragment);
         }
         outgoing_light()
     } else {
@@ -1787,6 +1777,8 @@ fn setup_phong(
         // `indirectSpecular` in `totalSpecular`'s line.
         phong::ambient_lights(&lights, fragment);
 
+        // One node, so the lights and the environment share a tap.
+        let specular_strength = material_specular_strength(material);
         for light in &lights {
             if light.kind == LightKind::Ambient {
                 continue;
@@ -1804,7 +1796,7 @@ fn setup_phong(
                 phong::direct_light(
                     light,
                     material.received_shadow_position_node.as_ref(),
-                    specular.then(|| material_specular_strength(material)),
+                    specular.then(|| specular_strength.clone()),
                     fragment,
                 );
             }
@@ -1829,7 +1821,7 @@ fn setup_phong(
                         phong::direct(
                             light_direction,
                             light_color,
-                            specular.then(|| material_specular_strength(material)),
+                            specular.then(|| specular_strength.clone()),
                             dynamic,
                             body,
                         );
@@ -1875,6 +1867,9 @@ fn setup_phong(
         )));
         fragment.push(total_specular().assign(direct_specular().add(indirect_specular())));
         fragment.push(outgoing_light().assign(total_diffuse().add(total_specular())));
+        if let Some(env_map) = basic_env_map(material, ctx) {
+            basic_finish(material, env_map, specular_strength, fragment);
+        }
         outgoing_light()
     } else {
         // `lights = false` — the example's light spheres.
@@ -1944,6 +1939,39 @@ fn setup_light_map(material: &MeshBasicNodeMaterial) -> Option<NodeRef> {
         (None, Some(_)) => Some(material_light_map(material)),
         (None, None) => None,
     }
+}
+
+/// The `envMap` a kind wraps in `BasicEnvironmentNode`; `None` on kinds whose
+/// `setupEnvironment()` does not (#253), and with lighting disabled, when no
+/// material lighting is set up.
+fn basic_env_map<'a>(
+    material: &'a MeshBasicNodeMaterial,
+    ctx: &SetupContext,
+) -> Option<&'a CubeTexture> {
+    material
+        .env_map
+        .as_ref()
+        .filter(|_| material.kind.table().reads(Field::EnvMap) && !ctx.lighting_disabled)
+}
+
+/// `BasicLightingModel.finish()`, which `PhongLightingModel` inherits: the
+/// environment, along the vector its mapping names, blended into
+/// `outgoingLight` by `material.combine`.
+fn basic_finish(
+    material: &MeshBasicNodeMaterial,
+    env_map: &CubeTexture,
+    specular_strength: NodeRef,
+    fragment: &mut Vec<NodeRef>,
+) {
+    let direction = vec4_join(vec![default_cube_uv(env_map.mapping()), float(1.0)]);
+    let env = cube_texture(env_map, material_env_rotation().mul(direction)).xyz();
+    let strength = specular_strength.mul(material_reflectivity());
+    let light = outgoing_light();
+    fragment.push(light.assign(match material.combine {
+        Combine::Multiply => mix(light.clone(), light.mul(env), strength),
+        Combine::Mix => mix(light.clone(), env, strength),
+        Combine::Add => light.add(env.mul(strength)),
+    }));
 }
 
 /// `IrradianceNode( lightMap )` — `context.irradiance.addAssign( node )`. It
