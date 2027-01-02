@@ -56,6 +56,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `KmzLoader`, for zipped Google Earth files with a COLLADA model.
 - `SvgLoader`, for SVG files: paths, shapes, styles, `use` and gradients, with
   `points_to_stroke` for the outlines.
+- `UsdLoader`, for USD layers, as text and binary, and USDZ packages: meshes,
+  shapes, materials, skins, cameras, lights, variants, references and
+  animations.
 
 ### Changed
 

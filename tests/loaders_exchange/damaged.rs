@@ -3,6 +3,7 @@
 
 use three_rs::loaders::*;
 
+use crate::materials::Requests;
 use crate::{input, oracle};
 
 const CUTS: usize = 24;
@@ -70,5 +71,6 @@ damaged! {
     three_mf: |bytes| ThreeMfLoader::new().parse(bytes);
     tiff: |bytes| TiffLoader::new().parse(bytes);
     tiff_jpeg: |bytes| TiffLoader::new().parse(bytes);
+    usd: |bytes| UsdLoader::with_manager(Requests::default().manager()).parse(bytes, "");
     vox: |bytes| VoxLoader::new().parse(bytes);
 }

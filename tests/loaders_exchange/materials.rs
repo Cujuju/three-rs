@@ -49,7 +49,8 @@ impl Requests {
         out
     }
 
-    fn describe(&self, texture: Option<&Texture>) -> Value {
+    /// `texture( t )`.
+    pub fn describe(&self, texture: Option<&Texture>) -> Value {
         let Some(texture) = texture else {
             return Value::Null;
         };
@@ -85,11 +86,12 @@ impl Requests {
 
     /// `material( m )`.
     pub fn material(&self, m: &MeshBasicNodeMaterial) -> Value {
-        use MaterialKind::{Basic, Lambert, Phong, Standard};
+        use MaterialKind::{Basic, Lambert, Phong, Physical, Standard};
         let kind = match m.kind {
             Phong => "MeshPhongMaterial",
             Lambert => "MeshLambertMaterial",
             Standard => "MeshStandardMaterial",
+            Physical => "MeshPhysicalMaterial",
             // Only lines are not lit.
             Basic => "LineBasicMaterial",
             other => panic!("no loader here makes a {other:?}"),
@@ -118,14 +120,14 @@ impl Requests {
             "transparent": m.transparent,
             "vertexColors": m.vertex_colors,
             "flatShading": m.flat_shading,
-            "emissive": of(&[Phong, Lambert, Standard], color(&m.emissive)),
-            "emissiveIntensity": of(&[Phong, Lambert, Standard], number(m.emissive_intensity)),
+            "emissive": of(&[Phong, Lambert, Standard, Physical], color(&m.emissive)),
+            "emissiveIntensity": of(&[Phong, Lambert, Standard, Physical], number(m.emissive_intensity)),
             "reflectivity": of(&[Phong, Lambert], number(m.reflectivity)),
-            "bumpScale": of(&[Phong, Lambert, Standard], number(m.bump_scale)),
+            "bumpScale": of(&[Phong, Lambert, Standard, Physical], number(m.bump_scale)),
             "specular": of(&[Phong], color(&m.specular)),
             "shininess": of(&[Phong], number(m.shininess)),
-            "roughness": of(&[Standard], number(m.roughness)),
-            "metalness": of(&[Standard], number(m.metalness)),
+            "roughness": of(&[Standard, Physical], number(m.roughness)),
+            "metalness": of(&[Standard, Physical], number(m.metalness)),
             "maps": maps.map(|map| self.describe(map.as_ref())),
         })
     }

@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 32 | 10 | 31 | 0 | 44% |
+| addons/loaders | 73 | 37 | 10 | 26 | 0 | 51% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 28 | 8 | 49 | 22 | 33% |
-| **total** | **1340** | **941** | **146** | **138** | **115** | **77%** |
+| **total** | **1340** | **946** | **146** | **133** | **115** | **77%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 32 Present, 10 Partial, 31 Absent, 0 N.A..
+73 rows: 37 Present, 10 Partial, 26 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -722,8 +722,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:51) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `TIFFLoader` | Present | TiffLoader (src/loaders/tiff/mod.rs:54) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `TTFLoader` | Absent | — | — | sdf-text reads TTF via ttf-parser but is not a TTFLoader |
-| `USDLoader` | Absent | — | — |  |
-| `USDZLoader` | Absent | — | — |  |
+| `USDLoader` | Present | UsdLoader (src/loaders/usd/mod.rs:89) | tests/loaders_exchange (oracle against three's parse in Chrome) | textures that cannot be read and a third set of UVs are errors |
+| `USDZLoader` | Present | UsdzLoader (src/loaders/usd/mod.rs:95) | tests/loaders_exchange (oracle against three's parse in Chrome) | deprecated name of `UsdLoader`, as in three |
 | `UltraHDRLoader` | Present | UltraHdrLoader (src/loaders/ultra_hdr_loader.rs:191) | webgpu_loader_gltf, webgpu_custom_fog_background | ICC profile ignored (as upstream) |
 | `VOXLoader` | Present | VoxLoader, build_mesh, build_data_3d_texture (src/loaders/vox_loader.rs:66) | tests/loaders_exchange (bit oracle against three's parse under node) | the deprecated VOXMesh and VOXData3DTexture classes are left out |
 | `VRMLLoader` | Absent | — | — |  |
@@ -745,9 +745,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MaterialXUtils` | Absent | — | — |  |
 | `MaterialXCompileRegistry` | Absent | — | — |  |
 | `MaterialXParser` | Absent | — | — |  |
-| `USDAParser` | Absent | — | — |  |
-| `USDCParser` | Absent | — | — |  |
-| `USDComposer` | Absent | — | — |  |
+| `USDAParser` | Present | text::parse (src/loaders/usd/text.rs:695) | tests/loaders_exchange (oracle against three's parse in Chrome) |  |
+| `USDCParser` | Present | crate_file::parse (src/loaders/usd/crate_file.rs:223) | tests/loaders_exchange (oracle against three's parse in Chrome) | dictionaries, which nothing reads, are not parsed |
+| `USDComposer` | Present | Composer (src/loaders/usd/composer.rs:21) | tests/loaders_exchange (oracle against three's parse in Chrome) | a pivot is part of the position |
 | `JXLLoader` | Absent | — | — | new at r188 |
 | `MaterialXNodeDefs` | Absent | — | — | new at r188 |
 

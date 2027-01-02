@@ -36,6 +36,12 @@ impl<T> OrderedMap<T> {
         self.positions.get(key).map(|&i| &self.entries[i].1)
     }
 
+    /// `map.get( key )`, to change.
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut T> {
+        let &i = self.positions.get(key)?;
+        Some(&mut self.entries[i].1)
+    }
+
     /// `map.get( key )`, set to the default first if there is none.
     pub fn or_default(&mut self, key: &str) -> &mut T
     where

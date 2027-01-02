@@ -53,7 +53,7 @@ export function recordRequests( three, parse, ...others ) {
 
 }
 
-function texture( t ) {
+export function texture( t ) {
 
 	return t ? {
 		request: t.requested,
