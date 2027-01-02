@@ -13,6 +13,7 @@ mod damaged;
 mod dds;
 mod describe;
 mod ksplat;
+mod ktx;
 mod md2;
 mod mdd;
 mod nrrd;

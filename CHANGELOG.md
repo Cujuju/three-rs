@@ -75,6 +75,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `DdsLoader`, for DirectDraw surfaces, and `CompressedTexData`, what it and
   the other compressed texture containers parse to.
 - `EngineFormat` has DXT3, signed BC6H, 2-bit PVRTC and every ASTC block size.
+- `KtxLoader`, for KTX 1.0 textures.
 
 ### Changed
 
