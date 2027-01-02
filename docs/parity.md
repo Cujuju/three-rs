@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 34 | 6 | 45 | 22 | 40% |
-| **total** | **1340** | **930** | **136** | **159** | **115** | **76%** |
+| addons/other | 107 | 38 | 5 | 42 | 22 | 45% |
+| **total** | **1340** | **934** | **135** | **156** | **115** | **76%** |
 
 TSL by family:
 
@@ -784,16 +784,16 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 34 Present, 6 Partial, 45 Absent, 22 N.A..
+107 rows: 38 Present, 5 Partial, 42 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `BoxLineGeometry` | Present | box_line_geometry (src/geometries/box_line.rs:13) | tests/geometries_edges.rs |  |
 | `ConvexGeometry` | Present | addons::geometries::convex_geometry (src/addons/geometries/convex.rs) | tests/addons_geometries.rs (against three.js) |  |
-| `DecalGeometry` | Absent | — | — |  |
+| `DecalGeometry` | Present | addons::geometries::decal_geometry (src/addons/geometries/decal.rs) | tests/addons_geometries.rs (against three.js) |  |
 | `LoftGeometry` | Present | loft_geometry (src/addons/loft_geometry.rs:110) | tests/addons_loft_geometry.rs; webgpu_geometry_loft (graded) | no `geometry.parameters` |
-| `ParametricFunctions` | Absent | — | — |  |
-| `ParametricGeometry` | Absent | — | — |  |
+| `ParametricFunctions` | Present | addons::geometries::parametric_functions (src/addons/geometries/parametric_functions.rs) | tests/addons_geometries.rs (against three.js) |  |
+| `ParametricGeometry` | Present | addons::geometries::parametric_geometry (src/addons/geometries/parametric.rs) | tests/addons_geometries.rs (against three.js) |  |
 | `RoundedBoxGeometry` | Present | rounded_box_geometry (src/geometries/rounded_box.rs:98) | tests/geometry/rounded_box.rs (bit-exact) |  |
 | `TeapotGeometry` | Present | teapot_geometry (src/geometries/teapot.rs:105) | tests/geometry/teapot.rs; webgpu_materials |  |
 | `TextGeometry` | Present | text_geometry, TextGeometryOptions (src/addons/text_geometry.rs:51) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
@@ -824,7 +824,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ColorUtils` | Absent | — | — |  |
 | `GaussianSplatUtils` | Absent | — | — |  |
 | `GeometryCompressionUtils` | Absent | — | — |  |
-| `GeometryUtils` | Partial | hilbert_3d (src/addons/geometry_utils.rs:20) | tests/extras_spline_oracle.rs; webgpu_lines_fat | no hilbert2D, gosper |
+| `GeometryUtils` | Present | hilbert_2d, hilbert_3d, gosper (src/addons/geometry_utils.rs) | tests/addons_geometries.rs (against three.js), tests/extras_spline_oracle.rs; webgpu_lines_fat |  |
 | `LDrawUtils` | Absent | — | — |  |
 | `SceneOptimizer` | Absent | — | — |  |
 | `SceneUtils` | Absent | — | — |  |

@@ -21,6 +21,9 @@ have their own sections after the release they ship with. The format follows [Ke
   of `examples/jsm/math`.
 - `addons::math::ConvexHull` and `addons::geometries::convex_geometry`, ports of
   `ConvexHull` and `ConvexGeometry`.
+- `decal_geometry`, `parametric_geometry` and `parametric_functions` in
+  `addons::geometries`, and `hilbert_2d` and `gosper` in
+  `addons::geometry_utils`.
 
 ### Fixed
 

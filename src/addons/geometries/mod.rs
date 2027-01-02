@@ -6,8 +6,13 @@
 //! [`text_geometry`](super::text_geometry).
 
 mod convex;
+mod decal;
+mod parametric;
+pub mod parametric_functions;
 
 pub use convex::convex_geometry;
+pub use decal::decal_geometry;
+pub use parametric::{parametric_geometry, parametric_geometry_default};
 
 use crate::math::Vector3;
 
