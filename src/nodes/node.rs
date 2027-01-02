@@ -441,6 +441,8 @@ pub enum UniformSource {
     MaterialPointSize,
     /// `toneMappingExposure` — `renderer.toneMappingExposure`.
     ToneMappingExposure,
+    /// `rendererReference( property, type )`.
+    RendererReference(crate::nodes::reference::RendererProperty),
     /// `reference( 'bindMatrix', 'mat4' )` / `reference( 'bindMatrixInverse',
     /// 'mat4' )` — `SkinnedMesh`'s two bind matrices, in the object group.
     BindMatrix,
@@ -893,6 +895,9 @@ pub enum BufferSource {
     /// the elements already padded to four floats each; the buffer is rewritten
     /// per draw. Compares by identity, as [`UniformSource::Live`] does.
     Live(LiveValue),
+    /// `referenceBuffer( property, type, count )` — an array property of the
+    /// object being drawn, already padded.
+    ObjectUpdate(ObjectUpdate),
     /// [`Live`](Self::Live) with `setGroup( renderGroup ).setName( name )`.
     RenderLive {
         /// The binding's name in WGSL.
@@ -2725,6 +2730,7 @@ impl std::hash::Hash for UniformSource {
             // moves between draws while the program stays one program.
             UniformSource::Settable(cell) => cell.hash(state),
             UniformSource::Live(value) => value.hash(state),
+            UniformSource::RendererReference(property) => property.hash(state),
             _ => {}
         }
     }
@@ -2752,6 +2758,7 @@ impl std::hash::Hash for BufferSource {
             // The array is a value; `.toReadOnly()` is spelt into the WGSL.
             BufferSource::StorageData { read_only, .. } => read_only.hash(state),
             BufferSource::Live(value) => value.hash(state),
+            BufferSource::ObjectUpdate(update) => update.hash(state),
             BufferSource::LightData(kind, field) => (kind, field).hash(state),
             BufferSource::RenderLive { name, value } => {
                 name.hash(state);
@@ -2869,6 +2876,9 @@ impl std::fmt::Debug for BufferSource {
                 .field("read_only", read_only)
                 .finish(),
             BufferSource::Live(value) => f.debug_tuple("Live").field(value).finish(),
+            BufferSource::ObjectUpdate(update) => {
+                f.debug_tuple("ObjectUpdate").field(update).finish()
+            }
             BufferSource::LightData(kind, field) => {
                 f.debug_tuple("LightData").field(kind).field(field).finish()
             }

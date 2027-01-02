@@ -454,7 +454,7 @@ impl MeshBasicNodeMaterial {
             "anisotropy" => self.anisotropy.into(),
             "anisotropyRotation" => self.anisotropy_rotation.into(),
             "iridescence" => self.iridescence.into(),
-            "iridescenceIor" => self.iridescence_ior.into(),
+            "iridescenceIOR" | "iridescenceIor" => self.iridescence_ior.into(),
             "iridescenceThicknessMinimum" => self.iridescence_thickness_minimum.into(),
             "iridescenceThicknessMaximum" => self.iridescence_thickness_maximum.into(),
             "clearcoatNormalScale" => self.clearcoat_normal_scale.into(),

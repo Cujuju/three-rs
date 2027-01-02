@@ -14,6 +14,7 @@ pub(crate) mod mrt;
 pub mod node;
 pub mod pmrem_node;
 pub mod pmrem_utils;
+pub mod reference;
 pub mod reflector_node;
 pub mod skinning;
 pub mod tsl;

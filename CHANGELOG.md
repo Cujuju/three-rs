@@ -12,6 +12,11 @@ have their own sections after the release they ship with. The format follows [Ke
   three pads (integers, `vec4` and matrices as well as the float vectors),
   `array_of_type`, `to_array`, and the swizzle setters: `set_x`, `set_y`,
   `set_w` and `set( "xy", value )`. `set_z` works on a `vec3` too.
+- TSL `reference` and `reference_buffer`: a property of the object being
+  drawn by three's path for it (`"position.y"`, `"userData.level"`,
+  `"material.opacity"`), read before every draw. `reference_of`,
+  `reference_array` and `reference_buffer_of` read an object of the
+  application's, and `renderer_reference` the renderer.
 
 ## [0.5.0] - 2026-12-30
 

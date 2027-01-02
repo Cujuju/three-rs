@@ -21,13 +21,13 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
 | loaders | 20 | 3 | 3 | 11 | 3 | 18% |
 | renderers | 41 | 12 | 7 | 4 | 18 | 52% |
-| nodes | 142 | 109 | 23 | 4 | 6 | 80% |
-| tsl | 702 | 589 | 55 | 33 | 25 | 87% |
+| nodes | 142 | 110 | 23 | 3 | 6 | 81% |
+| tsl | 702 | 591 | 55 | 31 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **917** | **135** | **173** | **115** | **75%** |
+| **total** | **1340** | **920** | **135** | **170** | **115** | **75%** |
 
 TSL by family:
 
@@ -38,7 +38,7 @@ TSL by family:
 | conditionals/flow | 12 | 9 | 1 | 2 | 0 |
 | textures | 23 | 17 | 2 | 4 | 0 |
 | lighting/material | 122 | 104 | 10 | 8 | 0 |
-| accessors | 99 | 81 | 9 | 8 | 1 |
+| accessors | 99 | 83 | 9 | 6 | 1 |
 | display/postprocessing | 81 | 70 | 6 | 5 | 0 |
 | compute/storage | 54 | 46 | 8 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 109 Present, 23 Partial, 4 Absent, 6 N.A..
+142 rows: 110 Present, 23 Partial, 3 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -561,9 +561,9 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ModelNode` | Partial | model_world_matrix etc. (src/nodes/tsl.rs) | all *_wgsl gates | no modelPosition/Scale/Direction/ViewPosition/Radius |
 | `Object3DNode` | Partial | object_world_matrix (src/nodes/tsl.rs:6514) | webgpu_skinning_points | only objectWorldMatrix |
 | `PointUVNode` | N.A. | — | — | GLSL-only |
-| `ReferenceBaseNode` | Absent | — | — | no reference() |
-| `ReferenceNode` | Partial | user_data (src/nodes/tsl.rs:566) | webgpu_sprites | no reference()/referenceBuffer() |
-| `RendererReferenceNode` | Partial | tone_mapping_exposure (src/nodes/tsl.rs:2426) | tests/nodes_custom.rs | fixed exposure only; no rendererReference(name) |
+| `ReferenceBaseNode` | Partial | reference, reference_of (src/nodes/tsl/references.rs) | tests/nodes_references.rs; tests/renderer_references.rs | as `ReferenceNode` |
+| `ReferenceNode` | Partial | reference, reference_of, reference_array, reference_buffer (src/nodes/tsl/references.rs); ReferenceObject (src/nodes/reference.rs) | tests/nodes_references.rs; tests/renderer_references.rs; webgpu_sprites | no texture types |
+| `RendererReferenceNode` | Present | renderer_reference (src/nodes/tsl/references.rs) | tests/nodes_references.rs; tests/renderer_references.rs | the numeric and boolean properties, as an enum; no `renderer` argument |
 | `StorageBufferNode` | Present | instanced_array (src/nodes/tsl.rs:6141) | webgpu_compute_points, webgpu_particles |  |
 | `StorageTexture3DNode` | Present | storage_texture_3d (src/nodes/tsl.rs:5203) | tests/nodes_texture_wgsl.rs, tests/nodes_tsl_batch.rs |  |
 | `StorageTextureNode` | Present | StorageTextureNode (src/nodes/tsl.rs:5181) | webgpu_compute_texture |  |
@@ -1369,11 +1369,11 @@ Partial: `attenuationDistance`, `materialReference`, `lights`, `pointShadow`, `B
 
 ### accessors
 
-81 of 98 applicable present (9 Partial, 8 Absent, 1 N.A.).
+83 of 98 applicable present (9 Partial, 6 Absent, 1 N.A.).
 
-Missing (Absent): `bufferAttribute`, `dynamicBufferAttribute`, `instancedDynamicBufferAttribute`, `buffer`, `cameraIndex`, `rendererReference`, `reference`, `referenceAttribute`.
+Missing (Absent): `bufferAttribute`, `dynamicBufferAttribute`, `instancedDynamicBufferAttribute`, `buffer`, `cameraIndex`, `referenceAttribute`.
 
-Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, `instance`, `instancedMesh`, `batchIndirectIndex`, `referenceBuffer`, `textureMatrix`.
+Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, `instance`, `instancedMesh`, `batchIndirectIndex`, `textureMatrix`, `reference`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1414,7 +1414,7 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `batchColor` | Present | batch_color (src/nodes/batch.rs:37) | indirect: used by src/materials/node_material.rs |  |
 | `batchIndirectIndex` | Partial | batch_indirect_index (src/nodes/batch.rs:43, internal) | — | internal only |
 | `batch` | Present | batch (src/nodes/batch.rs:66) | examples/dump_wgsl.rs (manual WGSL diff) |  |
-| `rendererReference` | Absent | — | — |  |
+| `rendererReference` | Present | renderer_reference (src/nodes/tsl/references.rs) | tests/nodes_references.rs; tests/renderer_references.rs | takes a `RendererProperty` |
 | `morphReference` | Present | morph_reference (src/nodes/morph.rs:250) | indirect: used by src/materials/node_material.rs |  |
 | `modelDirection` | Present | model_direction (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (model_scopes_match) |  |
 | `modelWorldMatrix` | Present | model_world_matrix (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs |  |
@@ -1454,8 +1454,8 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `positionWorldDirection` | Present | position_world_direction (src/nodes/tsl.rs) | webgpu_equirectangular (graded) |  |
 | `positionView` | Present | position_view (src/nodes/tsl.rs:3820) | webgpu_deferred (graded) |  |
 | `positionViewDirection` | Present | position_view_direction (src/nodes/tsl.rs:3918) | webgpu_deferred (graded); webgpu_postprocessing_pixel (orthographic, ungraded) |  |
-| `reference` | Absent | — | — | uniform_object / uniform_settable / user_data cover the use; shadow_normal_bias hit is a false positive |
-| `referenceBuffer` | Partial | bone_matrices (src/nodes/skinning.rs, internal) | — | internal only; skinning |
+| `reference` | Partial | reference, reference_of, reference_array (src/nodes/tsl/references.rs) | tests/nodes_references.rs; tests/renderer_references.rs | no texture types |
+| `referenceBuffer` | Present | reference_buffer, reference_buffer_of (src/nodes/tsl/references.rs) | tests/nodes_references.rs; tests/renderer_references.rs |  |
 | `reflectView` | Present | reflect_view (src/nodes/tsl.rs:4430) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
 | `refractView` | Present | refract_view (src/nodes/tsl.rs:4441) | tests/nodes_tsl_batch.rs (reflect_refract_match) |  |
 | `reflectVector` | Present | reflect_vector (src/nodes/tsl.rs:4456) | webgpu_instance_uniform (graded) |  |
