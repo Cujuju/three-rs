@@ -1,9 +1,12 @@
 //! Ports of `three.js/examples/jsm/controls/`.
 //!
-//! [`OrbitControls`], which 159 of Three's 230 WebGPU example pages create
-//! and 25 of the 39 graded ones do, [`FirstPersonControls`],
-//! [`FlyControls`] and [`TransformControls`]. See `docs/controls.md`.
+//! All of them: [`OrbitControls`], which 159 of Three's 230 WebGPU example
+//! pages create and 25 of the 39 graded ones do, [`MapControls`],
+//! [`TrackballControls`], [`ArcballControls`], [`FirstPersonControls`],
+//! [`FlyControls`], [`PointerLockControls`], [`DragControls`] and
+//! [`TransformControls`]. See `docs/controls.md`.
 
+mod arcball_controls;
 mod drag_controls;
 mod events;
 mod first_person_controls;
@@ -15,6 +18,10 @@ mod pointer_lock_controls;
 mod trackball_controls;
 mod transform_controls;
 
+pub use arcball_controls::{
+    ArcballControls, ArcballInput, ArcballKey, ArcballMouseAction, ArcballOperation,
+    ArcballStateError,
+};
 pub use drag_controls::{DragControls, DragControlsEvent};
 pub use events::{ControlsEvent, CursorIcon};
 pub use first_person_controls::FirstPersonControls;

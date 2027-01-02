@@ -94,9 +94,10 @@ export function runScenario( THREE, Class, control, setup, script ) {
 	const dom = createDom( WIDTH, HEIGHT );
 	const camera = createCamera( THREE, setup.camera ?? {} );
 	const objects = control === 'drag' ? createObjects( THREE ) : null;
+	const scene = control === 'arcball' && setup.scene !== false ? createObjects( THREE ).scene : null;
 	const controls = objects
 		? new Class( ( setup.objects ?? [ 'a', 'outer' ] ).map( ( n ) => objects.all[ n ] ), camera, dom.element )
-		: new Class( camera, dom.element );
+		: control === 'arcball' ? new Class( camera, dom.element, scene ) : new Class( camera, dom.element );
 	if ( controls.listenToKeyEvents ) controls.listenToKeyEvents( dom.window );
 
 	const events = [];
@@ -106,12 +107,25 @@ export function runScenario( THREE, Class, control, setup, script ) {
 
 	}
 
+	// The fingers that are down; the first of them is the primary pointer.
+	const fingers = new Set();
+	let primary = null;
+	const isPrimary = ( op, { id = 1, type = 'mouse' } ) => {
+
+		if ( type !== 'touch' ) return true;
+		if ( op === 'down' && fingers.size === 0 ) primary = id;
+		if ( op === 'down' ) fingers.add( id );
+		if ( op === 'up' || op === 'cancel' ) fingers.delete( id );
+		return id === primary;
+
+	};
+
 	const pointerEvent = ( { id = 1, type = 'mouse', button = 'left', x, y, ctrl = false, meta = false, shift = false } ) => ( {
 		pointerId: id, pointerType: type, button: BUTTONS[ button ],
 		clientX: x + LEFT, clientY: y + TOP, pageX: x + LEFT, pageY: y + TOP,
-		ctrlKey: ctrl, metaKey: meta, shiftKey: shift
+		ctrlKey: ctrl, metaKey: meta, shiftKey: shift, timeStamp: dom.now
 	} );
-	const pointer = ( op, a ) => dom.dispatch( `pointer${ op }`, pointerEvent( a ) );
+	const pointer = ( op, a ) => dom.dispatch( `pointer${ op }`, { ...pointerEvent( a ), isPrimary: isPrimary( op, a ) } );
 
 	const ops = {
 		down: ( a ) => pointer( 'down', a ),
@@ -131,6 +145,29 @@ export function runScenario( THREE, Class, control, setup, script ) {
 			dom.dispatch( 'pointerlockchange', {} );
 
 		},
+		// Lets `ms` pass, and with `frame` runs the animation frames after it.
+		wait: ( { ms, frame = false } ) => {
+
+			dom.now += ms;
+			if ( frame ) dom.runFrames();
+
+		},
+		mouseaction: ( { operation, mouse, key = null } ) => {
+
+			const input = BUTTONS[ mouse ] ?? mouse;
+			return operation === null ? controls.unsetMouseAction( input, key ) : controls.setMouseAction( operation, input, key );
+
+		},
+		restore: ( { state } ) => controls.setStateFromJSON( JSON.stringify( state ) ),
+		setcamera: () => controls.setCamera( camera ),
+		resize: ( { width, height } ) => {
+
+			dom.resize( width, height );
+			camera.aspect = width / height;
+			camera.updateProjectionMatrix();
+			dom.dispatch( 'resize', {} );
+
+		},
 		// `controls.<field> = value`
 		set: ( { field, value } ) => assign( THREE, controls, field, value ),
 		// `controls.<method>( …args )`
@@ -140,7 +177,7 @@ export function runScenario( THREE, Class, control, setup, script ) {
 		// What a renderer does to the matrices.
 		render: () => {
 
-			objects?.scene.updateMatrixWorld();
+			( objects?.scene ?? scene )?.updateMatrixWorld();
 			( camera.parent ?? camera ).updateMatrixWorld();
 
 		}
@@ -179,6 +216,25 @@ export function runScenario( THREE, Class, control, setup, script ) {
 		if ( objects ) {
 
 			for ( const [ name, o ] of Object.entries( objects.all ) ) s[ name ] = [ ...o.position.toArray(), ...o.quaternion.toArray() ];
+
+		}
+
+		if ( control === 'arcball' ) {
+
+			const gizmos = controls._gizmos;
+			const grid = controls._grid;
+			Object.assign( s, {
+				near: camera.near,
+				far: camera.far,
+				gizmos: [ ...gizmos.position.toArray(), ...gizmos.quaternion.toArray(), ...gizmos.scale.toArray() ],
+				radius: gizmos.children[ 0 ].geometry.attributes.position.getX( 0 ),
+				opacity: gizmos.children[ 0 ].material.opacity,
+				visible: gizmos.visible,
+				grid: grid && [ ...grid.position.toArray(), ...grid.quaternion.toArray(), grid.geometry.attributes.position.getX( 0 ) ],
+				sceneChildren: scene ? scene.children.length : 0,
+				animating: dom.frames.size > 0,
+				copied: dom.clipboard
+			} );
 
 		}
 

@@ -7,6 +7,7 @@
 //! matches to [`replay::TOLERANCE`], and every event, cursor and return value
 //! exactly.
 
+mod arcball;
 mod drag;
 mod orbit;
 mod pointer_lock;

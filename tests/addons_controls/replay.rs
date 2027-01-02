@@ -219,6 +219,7 @@ pub fn wheel(args: &Value) -> WheelEvent {
     WheelEvent {
         client_x: args["x"].as_f64().unwrap_or(0.0),
         client_y: args["y"].as_f64().unwrap_or(0.0),
+        delta_x: args["dx"].as_f64().unwrap_or(0.0),
         delta_y: number(&args["dy"]),
         delta_mode: match args["mode"].as_str() {
             None | Some("pixel") => WheelDelta::Pixel,
@@ -227,6 +228,8 @@ pub fn wheel(args: &Value) -> WheelEvent {
             Some(other) => panic!("delta mode {other}"),
         },
         ctrl_key: flag(args, "ctrl"),
+        meta_key: flag(args, "meta"),
+        shift_key: flag(args, "shift"),
     }
 }
 

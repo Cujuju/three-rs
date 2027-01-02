@@ -73,3 +73,4 @@ export const wheel = ( next ) => [ 'wheel', {
 export const render = () => [ 'render' ];
 export const update = () => [ 'update' ];
 export const set = ( field, ...values ) => ( next ) => [ 'set', { field, value: values[ Math.floor( next() * values.length ) ] } ];
+export const frame = () => [ 'wait', { ms: 16, frame: true } ];

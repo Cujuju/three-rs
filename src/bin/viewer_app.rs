@@ -745,16 +745,19 @@ impl ApplicationHandler for Viewer {
                 // the same two through `deltaMode`, which the controls already
                 // normalise, so each maps straight across. The sign is the
                 // same as the DOM's: scrolling away from you is negative.
-                let (delta_y, delta_mode) = match delta {
-                    MouseScrollDelta::LineDelta(_, y) => (-y as f64, WheelDelta::Line),
-                    MouseScrollDelta::PixelDelta(p) => (-p.y, WheelDelta::Pixel),
+                let (delta_x, delta_y, delta_mode) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (-x as f64, -y as f64, WheelDelta::Line),
+                    MouseScrollDelta::PixelDelta(p) => (-p.x, -p.y, WheelDelta::Pixel),
                 };
                 let event = WheelEvent {
                     client_x: self.cursor.0,
                     client_y: self.cursor.1,
+                    delta_x,
                     delta_y,
                     delta_mode,
                     ctrl_key: self.modifiers.0,
+                    meta_key: false,
+                    shift_key: self.modifiers.1,
                 };
                 let Some(scene) = self.scene.as_mut() else {
                     return;
@@ -906,8 +909,7 @@ fn drive(
                 client_x: centre.0,
                 client_y: centre.1,
                 delta_y: -120.0 * zoom,
-                delta_mode: WheelDelta::Pixel,
-                ctrl_key: false,
+                ..Default::default()
             },
         );
     }

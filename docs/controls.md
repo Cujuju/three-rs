@@ -2,7 +2,7 @@
 
 `three_rs::addons::controls` ports three.js' `examples/jsm/controls/` classes
 that the WebGPU example pages need, and more: `OrbitControls`, `MapControls`,
-`TrackballControls`, `PointerLockControls`, `DragControls`,
+`TrackballControls`, `PointerLockControls`, `DragControls`, `ArcballControls`,
 `FirstPersonControls`, `FlyControls` and `TransformControls`. The
 `three-rs-controls` workspace crate (`addons/controls/`) is a different thing, a
 map camera over a ground that is not a port; see the README's "Addons".
@@ -241,6 +241,23 @@ pointer. Each value has its own drag, where three's share one per page.
 | `addEventListener( 'dragstart' \| 'drag' \| 'dragend' \| 'hoveron' \| 'hoveroff', … )` | the `Vec<DragControlsEvent>` each call returns |
 | `domElement.style.cursor` | `cursor_icon()`, for the host to apply |
 
+## ArcballControls
+
+`examples/jsm/controls/ArcballControls.js`: turn the camera as if rolling a
+ball, with inertia, touch gestures, focus on a double click, and circles that
+show the ball.
+
+| JS | port |
+|---|---|
+| `new ArcballControls( camera, el, scene )` | `ArcballControls::new(&mut camera, Some(&scene.node))` plus `set_element_size(w, h)` |
+| `pointerdown` / `pointermove` / `pointerup` / `pointercancel` | `pointer_down` / `pointer_move` / `pointer_up`, with the time in milliseconds, / `pointer_cancel` |
+| `wheel` | `wheel(&mut camera, &e)`, returning whether to `preventDefault()` |
+| `resize` on the window | `handle_resize(&camera)`, after the camera's own update |
+| `requestAnimationFrame` | `animate(&mut camera, now_ms)`, once a frame; `is_animating()` for a host that draws on demand |
+| `copyState()` / `pasteState()` | `copy_state(&camera)` returns the JSON / `set_state_from_json(&mut camera, text)`; the clipboard is the host's |
+| `dispose()` | `Drop`: the circles and the grid leave the scene |
+| `addEventListener( 'start' \| 'change' \| 'end', … )` | `take_events() -> Vec<ControlsEvent>` |
+
 ## The gate
 
 Each port is checked against three's own class, run under node:
@@ -256,6 +273,7 @@ Each port is checked against three's own class, run under node:
 | `TrackballControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 | `PointerLockControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 | `DragControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
+| `ArcballControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 
 A script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
 revision CI pins), constructs it with no element so it registers no listeners,

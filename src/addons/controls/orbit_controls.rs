@@ -7,7 +7,7 @@ use super::events::{ControlsEvent, CursorIcon, EventQueue};
 use super::map_controls::GroundPan;
 use super::PointerType;
 use crate::cameras::{ArrayCamera, CameraMut, OrthographicCamera, PerspectiveCamera};
-use crate::core::Raycaster;
+use crate::core::{Object3D, Raycaster};
 use crate::math::{Matrix4, Quaternion, Spherical, Vector2, Vector3};
 
 /// `_EPS` — the squared displacement below which `update()` reports "nothing
@@ -170,6 +170,9 @@ pub struct WheelEvent {
     pub client_x: f64,
     /// `event.clientY`, element-relative — see [`PointerEvent`].
     pub client_y: f64,
+    /// `event.deltaX`, which only [`ArcballControls`](super::ArcballControls)
+    /// reads.
+    pub delta_x: f64,
     /// `event.deltaY`.
     pub delta_y: f64,
     /// `event.deltaMode`.
@@ -177,6 +180,10 @@ pub struct WheelEvent {
     /// A trackpad pinch arrives as a ctrl-wheel; `_customWheelEvent`
     /// multiplies `deltaY` by 10 for it, unless Control is genuinely held.
     pub ctrl_key: bool,
+    /// `event.metaKey`.
+    pub meta_key: bool,
+    /// `event.shiftKey`.
+    pub shift_key: bool,
 }
 
 /// The four keys `controls.keys` names. Everything else is ignored, as in the
@@ -219,6 +226,7 @@ pub enum CursorStyle {
 /// The `isPerspectiveCamera` / `isOrthographicCamera` test the JS makes on
 /// `this.object`, as the two borrows it can come out as.
 #[doc(hidden)]
+#[derive(Clone, Copy)]
 pub enum Orbited<'a> {
     Perspective(&'a PerspectiveCamera),
     Orthographic(&'a OrthographicCamera),
@@ -264,6 +272,14 @@ impl Orbited<'_> {
         match self {
             Self::Perspective(camera) => camera.zoom,
             Self::Orthographic(camera) => camera.zoom,
+        }
+    }
+
+    /// `this.object.near` and `this.object.far`.
+    pub(super) fn near_far(&self) -> (f64, f64) {
+        match self {
+            Self::Perspective(camera) => (camera.near, camera.far),
+            Self::Orthographic(camera) => (camera.near, camera.far),
         }
     }
 
@@ -313,6 +329,21 @@ impl OrbitedMut<'_> {
         match self {
             Self::Perspective(camera) => Orbited::Perspective(camera),
             Self::Orthographic(camera) => Orbited::Orthographic(camera),
+        }
+    }
+
+    /// Runs `f` on the `Object3D` that `this.object` is.
+    pub(super) fn with_object(&mut self, f: impl FnOnce(&mut Object3D)) {
+        match self {
+            Self::Perspective(camera) => f(&mut camera.node.borrow_mut()),
+            Self::Orthographic(camera) => f(&mut camera.object),
+        }
+    }
+
+    pub(super) fn set_near_far(&mut self, near: f64, far: f64) {
+        match self {
+            Self::Perspective(camera) => (camera.near, camera.far) = (near, far),
+            Self::Orthographic(camera) => (camera.near, camera.far) = (near, far),
         }
     }
 
