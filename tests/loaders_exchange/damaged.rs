@@ -50,6 +50,7 @@ macro_rules! damaged {
 }
 
 damaged! {
+    dds: |bytes| DdsLoader::new().parse(bytes, true);
     ksplat: |bytes| KsplatLoader::new().parse(bytes);
     md2: |bytes| Md2Loader::new().parse(bytes);
     mdd: |bytes| MddLoader::new().parse(bytes);

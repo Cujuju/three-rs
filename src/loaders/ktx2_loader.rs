@@ -137,7 +137,7 @@ impl Ktx2Class {
     }
 }
 
-/// `texture.format` — the three.js constants `KTX2Loader` can produce. The
+/// `texture.format` — the three.js constants the texture loaders produce. The
 /// discriminant *is* the constant (`constants.js`), so `format as u32` is
 /// what three's texture holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -156,10 +156,14 @@ pub enum EngineFormat {
     RgbS3tcDxt1 = 33776,
     /// `RGBA_S3TC_DXT1_Format`.
     RgbaS3tcDxt1 = 33777,
+    /// `RGBA_S3TC_DXT3_Format`.
+    RgbaS3tcDxt3 = 33778,
     /// `RGBA_S3TC_DXT5_Format`.
     RgbaS3tcDxt5 = 33779,
     /// `RGB_PVRTC_4BPPV1_Format`.
     RgbPvrtc4bppV1 = 35840,
+    /// `RGB_PVRTC_2BPPV1_Format`.
+    RgbPvrtc2bppV1 = 35841,
     /// `RGBA_PVRTC_4BPPV1_Format`.
     RgbaPvrtc4bppV1 = 35842,
     /// `RGBA_PVRTC_2BPPV1_Format`.
@@ -176,6 +180,8 @@ pub enum EngineFormat {
     SignedRedGreenRgtc2 = 36286,
     /// `RGBA_BPTC_Format`.
     RgbaBptc = 36492,
+    /// `RGB_BPTC_SIGNED_Format`.
+    RgbBptcSigned = 36494,
     /// `RGB_BPTC_UNSIGNED_Format`.
     RgbBptcUnsigned = 36495,
     /// `R11_EAC_Format`.
@@ -192,8 +198,126 @@ pub enum EngineFormat {
     RgbaEtc2Eac = 37496,
     /// `RGBA_ASTC_4x4_Format`.
     RgbaAstc4x4 = 37808,
+    /// `RGBA_ASTC_5x4_Format`.
+    RgbaAstc5x4 = 37809,
+    /// `RGBA_ASTC_5x5_Format`.
+    RgbaAstc5x5 = 37810,
+    /// `RGBA_ASTC_6x5_Format`.
+    RgbaAstc6x5 = 37811,
     /// `RGBA_ASTC_6x6_Format`.
     RgbaAstc6x6 = 37812,
+    /// `RGBA_ASTC_8x5_Format`.
+    RgbaAstc8x5 = 37813,
+    /// `RGBA_ASTC_8x6_Format`.
+    RgbaAstc8x6 = 37814,
+    /// `RGBA_ASTC_8x8_Format`.
+    RgbaAstc8x8 = 37815,
+    /// `RGBA_ASTC_10x5_Format`.
+    RgbaAstc10x5 = 37816,
+    /// `RGBA_ASTC_10x6_Format`.
+    RgbaAstc10x6 = 37817,
+    /// `RGBA_ASTC_10x8_Format`.
+    RgbaAstc10x8 = 37818,
+    /// `RGBA_ASTC_10x10_Format`.
+    RgbaAstc10x10 = 37819,
+    /// `RGBA_ASTC_12x10_Format`.
+    RgbaAstc12x10 = 37820,
+    /// `RGBA_ASTC_12x12_Format`.
+    RgbaAstc12x12 = 37821,
+}
+
+impl EngineFormat {
+    /// `WebGPUTextureUtils.getFormat( texture )`: the GPU format three's
+    /// backend creates a texture of this format and type with.
+    ///
+    /// `RGBA16Unorm` is what three picks when the device has
+    /// `texture-formats-tier1`, and `RGBA16Uint` (which a float sampler
+    /// cannot read) when it does not; the port always asks for the former,
+    /// and wgpu gates it behind `TEXTURE_FORMAT_16BIT_NORM`.
+    ///
+    /// ASTC `SFLOAT` files (not Basis UASTC HDR, which transcodes) come out of
+    /// `FORMAT_MAP` as `RGBA_ASTC_4x4_Format` + `HalfFloatType`, and three
+    /// then creates an LDR `astc-4x4-unorm` texture for them — WebGPU has no
+    /// HDR ASTC at all. The port does the same rather than invent an HDR
+    /// path; no file in the three.js checkout is one.
+    pub(crate) fn gpu_format(
+        self,
+        texture_type: EngineType,
+        srgb: bool,
+    ) -> Result<wgpu::TextureFormat, Error> {
+        use wgpu::{AstcBlock, AstcChannel, TextureFormat as G};
+        let pick = |linear: G, srgb_format: G| if srgb { srgb_format } else { linear };
+        let astc = |block| {
+            if srgb {
+                G::Astc {
+                    block,
+                    channel: AstcChannel::UnormSrgb,
+                }
+            } else {
+                G::Astc {
+                    block,
+                    channel: AstcChannel::Unorm,
+                }
+            }
+        };
+
+        use EngineFormat as F;
+        use EngineType as T;
+        Ok(match (self, texture_type) {
+            (F::Rgba, T::UnsignedByte) => pick(G::Rgba8Unorm, G::Rgba8UnormSrgb),
+            (F::Rgba, T::HalfFloat) => G::Rgba16Float,
+            (F::Rgba, T::Float) => G::Rgba32Float,
+            (F::Rgba, T::UnsignedShort) => G::Rgba16Unorm,
+            (F::Rg, T::UnsignedByte) => G::Rg8Unorm,
+            (F::Rg, T::HalfFloat) => G::Rg16Float,
+            (F::Rg, T::Float) => G::Rg32Float,
+            (F::Red, T::UnsignedByte) => G::R8Unorm,
+            (F::Red, T::HalfFloat) => G::R16Float,
+            (F::Red, T::Float) => G::R32Float,
+            (F::Rgb, T::UnsignedInt5999) => G::Rgb9e5Ufloat,
+            (F::Rgb, T::UnsignedInt101111) => G::Rg11b10Ufloat,
+
+            (F::RgbS3tcDxt1 | F::RgbaS3tcDxt1, _) => pick(G::Bc1RgbaUnorm, G::Bc1RgbaUnormSrgb),
+            (F::RgbaS3tcDxt3, _) => pick(G::Bc2RgbaUnorm, G::Bc2RgbaUnormSrgb),
+            (F::RgbaS3tcDxt5, _) => pick(G::Bc3RgbaUnorm, G::Bc3RgbaUnormSrgb),
+            (F::RedRgtc1, _) => G::Bc4RUnorm,
+            (F::SignedRedRgtc1, _) => G::Bc4RSnorm,
+            (F::RedGreenRgtc2, _) => G::Bc5RgUnorm,
+            (F::SignedRedGreenRgtc2, _) => G::Bc5RgSnorm,
+            (F::RgbaBptc, _) => pick(G::Bc7RgbaUnorm, G::Bc7RgbaUnormSrgb),
+            (F::RgbBptcSigned, _) => G::Bc6hRgbFloat,
+            (F::RgbBptcUnsigned, _) => G::Bc6hRgbUfloat,
+
+            (F::RgbEtc1 | F::RgbEtc2, _) => pick(G::Etc2Rgb8Unorm, G::Etc2Rgb8UnormSrgb),
+            (F::RgbaEtc2Eac, _) => pick(G::Etc2Rgba8Unorm, G::Etc2Rgba8UnormSrgb),
+            (F::R11Eac, _) => G::EacR11Unorm,
+            (F::SignedR11Eac, _) => G::EacR11Snorm,
+            (F::Rg11Eac, _) => G::EacRg11Unorm,
+            (F::SignedRg11Eac, _) => G::EacRg11Snorm,
+
+            (F::RgbaAstc4x4, _) => astc(AstcBlock::B4x4),
+            (F::RgbaAstc5x4, _) => astc(AstcBlock::B5x4),
+            (F::RgbaAstc5x5, _) => astc(AstcBlock::B5x5),
+            (F::RgbaAstc6x5, _) => astc(AstcBlock::B6x5),
+            (F::RgbaAstc6x6, _) => astc(AstcBlock::B6x6),
+            (F::RgbaAstc8x5, _) => astc(AstcBlock::B8x5),
+            (F::RgbaAstc8x6, _) => astc(AstcBlock::B8x6),
+            (F::RgbaAstc8x8, _) => astc(AstcBlock::B8x8),
+            (F::RgbaAstc10x5, _) => astc(AstcBlock::B10x5),
+            (F::RgbaAstc10x6, _) => astc(AstcBlock::B10x6),
+            (F::RgbaAstc10x8, _) => astc(AstcBlock::B10x8),
+            (F::RgbaAstc10x10, _) => astc(AstcBlock::B10x10),
+            (F::RgbaAstc12x10, _) => astc(AstcBlock::B12x10),
+            (F::RgbaAstc12x12, _) => astc(AstcBlock::B12x12),
+
+            (format, texture_type) => {
+                return Err(Error::UnsupportedFormat {
+                    what: "texture format",
+                    value: format!("{format:?} / {texture_type:?} has no WebGPU format"),
+                })
+            }
+        })
+    }
 }
 
 /// `texture.type` — likewise the `constants.js` value.
@@ -966,79 +1090,10 @@ fn ktx2_error(reason: String) -> Error {
 }
 
 impl Ktx2Texture {
-    /// `WebGPUTextureUtils.getFormat( texture )`: the GPU format three's
-    /// backend creates this texture with.
-    ///
-    /// `RGBA16Unorm` is what three picks when the device has
-    /// `texture-formats-tier1`, and `RGBA16Uint` (which a float sampler
-    /// cannot read) when it does not; the port always asks for the former,
-    /// and wgpu gates it behind `TEXTURE_FORMAT_16BIT_NORM`.
-    ///
-    /// ASTC `SFLOAT` files (not Basis UASTC HDR, which transcodes) come out of
-    /// `FORMAT_MAP` as `RGBA_ASTC_4x4_Format` + `HalfFloatType`, and three
-    /// then creates an LDR `astc-4x4-unorm` texture for them — WebGPU has no
-    /// HDR ASTC at all. The port does the same rather than invent an HDR
-    /// path; no file in the three.js checkout is one.
+    /// [`EngineFormat::gpu_format`] of this texture.
     pub(crate) fn gpu_format(&self) -> Result<wgpu::TextureFormat, Error> {
-        use wgpu::{AstcBlock, AstcChannel, TextureFormat as G};
-        let srgb = self.color_space.is_srgb_transfer();
-        let pick = |linear: G, srgb_format: G| if srgb { srgb_format } else { linear };
-        let astc = |block| {
-            if srgb {
-                G::Astc {
-                    block,
-                    channel: AstcChannel::UnormSrgb,
-                }
-            } else {
-                G::Astc {
-                    block,
-                    channel: AstcChannel::Unorm,
-                }
-            }
-        };
-
-        use EngineFormat as F;
-        use EngineType as T;
-        Ok(match (self.format, self.texture_type) {
-            (F::Rgba, T::UnsignedByte) => pick(G::Rgba8Unorm, G::Rgba8UnormSrgb),
-            (F::Rgba, T::HalfFloat) => G::Rgba16Float,
-            (F::Rgba, T::Float) => G::Rgba32Float,
-            (F::Rgba, T::UnsignedShort) => G::Rgba16Unorm,
-            (F::Rg, T::UnsignedByte) => G::Rg8Unorm,
-            (F::Rg, T::HalfFloat) => G::Rg16Float,
-            (F::Rg, T::Float) => G::Rg32Float,
-            (F::Red, T::UnsignedByte) => G::R8Unorm,
-            (F::Red, T::HalfFloat) => G::R16Float,
-            (F::Red, T::Float) => G::R32Float,
-            (F::Rgb, T::UnsignedInt5999) => G::Rgb9e5Ufloat,
-            (F::Rgb, T::UnsignedInt101111) => G::Rg11b10Ufloat,
-
-            (F::RgbS3tcDxt1 | F::RgbaS3tcDxt1, _) => pick(G::Bc1RgbaUnorm, G::Bc1RgbaUnormSrgb),
-            (F::RgbaS3tcDxt5, _) => pick(G::Bc3RgbaUnorm, G::Bc3RgbaUnormSrgb),
-            (F::RedRgtc1, _) => G::Bc4RUnorm,
-            (F::SignedRedRgtc1, _) => G::Bc4RSnorm,
-            (F::RedGreenRgtc2, _) => G::Bc5RgUnorm,
-            (F::SignedRedGreenRgtc2, _) => G::Bc5RgSnorm,
-            (F::RgbaBptc, _) => pick(G::Bc7RgbaUnorm, G::Bc7RgbaUnormSrgb),
-            (F::RgbBptcUnsigned, _) => G::Bc6hRgbUfloat,
-
-            (F::RgbEtc1 | F::RgbEtc2, _) => pick(G::Etc2Rgb8Unorm, G::Etc2Rgb8UnormSrgb),
-            (F::RgbaEtc2Eac, _) => pick(G::Etc2Rgba8Unorm, G::Etc2Rgba8UnormSrgb),
-            (F::R11Eac, _) => G::EacR11Unorm,
-            (F::SignedR11Eac, _) => G::EacR11Snorm,
-            (F::Rg11Eac, _) => G::EacRg11Unorm,
-            (F::SignedRg11Eac, _) => G::EacRg11Snorm,
-
-            (F::RgbaAstc4x4, _) => astc(AstcBlock::B4x4),
-            (F::RgbaAstc6x6, _) => astc(AstcBlock::B6x6),
-
-            (format, texture_type) => {
-                return Err(Error::UnsupportedFormat {
-                    what: "KTX2 texture format",
-                    value: format!("{format:?} / {texture_type:?} has no WebGPU format"),
-                })
-            }
-        })
+        self.format
+            .gpu_format(self.texture_type, self.color_space.is_srgb_transfer())
     }
 
     /// The port's [`Texture`] for this result, carrying the same mipmaps,

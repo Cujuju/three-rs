@@ -51,6 +51,16 @@ impl<'a> ByteView<'a> {
         Ok(out)
     }
 
+    /// The `N` little-endian 32-bit words at `offset`, a container's header.
+    pub(super) fn words_le<const N: usize>(&self, offset: usize) -> Result<[u32; N], Error> {
+        let bytes = self.slice(offset, N * size_of::<u32>())?;
+        let mut words = [0; N];
+        for (word, bytes) in words.iter_mut().zip(bytes.as_chunks().0) {
+            *word = u32::from_le_bytes(*bytes);
+        }
+        Ok(words)
+    }
+
     readers! {
         u8: u8 = from_le_bytes;
         u16_le: u16 = from_le_bytes;

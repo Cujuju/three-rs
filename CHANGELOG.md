@@ -33,6 +33,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `SpzLoader`, for `.spz` Gaussian splats, and `fflate::gunzip_sync`.
 - `NrrdLoader`, for NRRD volumes, and `addons::misc::Volume`.
 - `TgaLoader`, for Targa images.
+- `DdsLoader`, for DirectDraw surfaces, and `CompressedTexData`, what it and
+  the other compressed texture containers parse to.
+- `EngineFormat` has DXT3, signed BC6H, 2-bit PVRTC and every ASTC block size.
 
 ### Changed
 

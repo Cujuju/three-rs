@@ -33,6 +33,10 @@ const vendor = {
 	three: await import( 'three' ),
 	addon: ( file, instance = '' ) => import( url( `examples/jsm/${ file }` ) + instance ),
 	asset: ( file ) => fs.readFileSync( path.join( THREE, 'examples', file ) ),
+	// A case for every file of a directory that has the extension.
+	assets: ( directory, extension, parse ) => fs.readdirSync( path.join( THREE, 'examples', directory ) )
+		.filter( ( name ) => name.endsWith( extension ) ).sort()
+		.map( ( name ) => ( { name, asset: `${ directory }/${ name }`, parse } ) ),
 };
 
 const here = import.meta.dirname;
