@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 16 | 6 | 51 | 0 | 22% |
+| addons/loaders | 73 | 17 | 6 | 50 | 0 | 23% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **923** | **139** | **163** | **115** | **75%** |
+| **total** | **1340** | **924** | **139** | **162** | **115** | **75%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 16 Present, 6 Partial, 51 Absent, 0 N.A..
+73 rows: 17 Present, 6 Partial, 50 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -704,7 +704,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LUTImageLoader` | Present | LutImageLoader (src/loaders/lut_image_loader.rs:58) | tests/loaders_lut.rs (byte oracle against three's loader in Chrome, flip off and on); webgpu_postprocessing_3dlut | an image with fewer than size slices of size² texels is refused in load() rather than left to fail at the upload; a longer one is cut to the size³ texels three's upload reads |
 | `LWOLoader` | Absent | — | — |  |
 | `MD2Loader` | Absent | — | — |  |
-| `MDDLoader` | Absent | — | — |  |
+| `MDDLoader` | Present | MddLoader (src/loaders/mdd_loader.rs:31) | tests/loaders_exchange (bit oracle against three's parse under node) | morph target names are returned beside the attributes, which have no `name` |
 | `MTLLoader` | Partial | MtlLoader, MaterialCreator (src/loaders/mtl_loader.rs:74) | tests/loaders_text.rs (bit oracle against three's parse under node) | MTL names not carried onto materials (Material.name is a &'static str); a texture that cannot be read is an error |
 | `MaterialXLoader` | Absent | — | — | mx_* TSL library exists (src/nodes/materialx), loader does not |
 | `NRRDLoader` | Absent | — | — |  |
