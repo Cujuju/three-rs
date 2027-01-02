@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- The browser shell's canvas sets `touch-action: none`, as three.js's controls
+  do on their element, so a touch drag reaches the example instead of scrolling
+  the page.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
