@@ -285,6 +285,15 @@ pub fn with_material_side<R>(side: Side, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+/// [`with_material_side`] with `builder.isFlatShading()`, for the normal nodes
+/// a material builds before its flow.
+pub(crate) fn with_material_shading<R>(side: Side, flat_shading: bool, f: impl FnOnce() -> R) -> R {
+    with_material_side(side, || {
+        let _flat = push_context(|cx| cx.flat_shading = flat_shading);
+        f()
+    })
+}
+
 /// `negateOnBackSide( vector )` — `FrontFacingNode.js`. A back-sided material
 /// inverts the vector outright; a double-sided one scales it by
 /// `faceDirection`, so only the back-facing fragments flip. `normalView` and
@@ -2497,6 +2506,13 @@ pub fn normal_map_scaled(node: impl Into<NodeRef>, scale: NodeRef) -> NodeRef {
 /// `fragmentNode`'s [`material_normal`].
 fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
     let unpacked = to_var(None, texel.mul(2.0).sub(1.0));
+    // A flat normal already faces the viewer, so the frame is not turned and
+    // the slopes are.
+    let scale = if current_context(|cx| cx.flat_shading) {
+        negate_on_back_side(scale)
+    } else {
+        scale
+    };
     tbn_view_matrix()
         .mul(vec3_join(vec![unpacked.xy().mul(scale), unpacked.z()]))
         .normalize()
