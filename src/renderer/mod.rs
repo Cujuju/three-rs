@@ -5536,9 +5536,10 @@ impl Renderer {
         }
 
         // The copy requests this pass's draws make; see `screen_reads.rs`.
-        let outer_screen_reads = self
-            .screen_reads
-            .replace(screen_reads::ScreenReads::new(target));
+        let outer_screen_reads = self.screen_reads.replace(screen_reads::ScreenReads::new(
+            target,
+            self.render_target.as_ref(),
+        ));
 
         for (index, item) in items.iter().enumerate() {
             if let Some(reads) = self.screen_reads.as_mut() {
@@ -5926,6 +5927,9 @@ impl Renderer {
         // order they asked. A stable sort keeps that order within an index.
         let screen_reads = std::mem::replace(&mut self.screen_reads, outer_screen_reads)
             .expect("three-rs: draw() installed its screen reads above");
+        if let Some(outer) = &self.screen_reads {
+            outer.rebind();
+        }
         let mut copies: Vec<(usize, screen_reads::FramebufferCopy)> = transmission_copies
             .into_iter()
             .map(|(index, texture)| (index, screen_reads::FramebufferCopy::OpaqueFrame(texture)))

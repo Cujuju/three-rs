@@ -5940,18 +5940,17 @@ scene has lights. That path now starts with three's
 
 ### 61.5 Divergences
 
-* **One texture per node, not per render target.** Three keeps a texture
-  per target the node is drawn into (`getTextureForReference`). The port
-  resizes the node's one texture to whichever pass copies into it. A node
-  read in two passes of different sizes or sample counts in one frame
-  reallocates twice a frame. A request keeps the `wgpu::Texture` it allocated, so the second
-  resize cannot redirect the first copy.
+* **One handle, a texture per render target.** Three keeps a texture per
+  target the node is drawn into (`getTextureForReference`), and so does the
+  renderer (`screen_reads::Destinations`). The port has one handle for them
+  all: each request points it at its pass's texture, and a nested render
+  points it back when it is done. The shared colour texture has one per
+  target too, where three resizes its only one.
 * **A shared texture outlives its renderer.** The shared colour and depth
   textures are thread-locals, so a second renderer on the same thread sees
   the first one's GPU texture on the handle. Each renderer keeps the
-  textures it made (`screen_reads::Destinations`, three's per-renderer
-  `backend.get( texture )`), and it reuses the handle's texture only when it
-  made it. The steady-frame strip, which renders every rung on one thread,
+  textures it made, three's per-renderer `backend.get( texture )`, and points
+  the handle at its own. The steady-frame strip, which renders every rung on one thread,
   is the gate.
 * **Occlusion queries go only in the first segment** (§39,
   last bullet). No page on the ladder puts an occlusion test on a pass that

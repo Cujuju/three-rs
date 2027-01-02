@@ -307,6 +307,11 @@ have their own sections after the release they ship with. The format follows [Ke
 - `renderer`: tone mapping and dithering apply to a canvas whose output colour
   space is `LinearSrgb`.
 
+### Fixed
+
+- A viewport texture node read by a pass and by a render nested inside it has
+  a copy for each, so the outer draw no longer reads the nested frame.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

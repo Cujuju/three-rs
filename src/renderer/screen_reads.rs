@@ -18,11 +18,11 @@
 //! The destination is (re)allocated by the request, not by the copy, because
 //! the reading draw's bind group is made right after the request returns and
 //! has to name the texture the copy will fill. The request also keeps the
-//! `wgpu::Texture` it allocated, so a later resize of a shared texture — a
-//! nested render into a target of another size — cannot redirect an earlier
-//! copy into a texture the earlier draws do not read.
+//! `wgpu::Texture` it allocated, and each render target has its own, so a
+//! nested render that reads the same node cannot redirect an earlier copy
+//! into a texture the earlier draws do not read.
 
-use super::{PassTarget, Renderer};
+use super::{PassTarget, RenderTarget, Renderer};
 use std::collections::HashMap;
 
 use crate::textures::{DepthTexture, Texture, TextureOwner, TextureType};
@@ -43,38 +43,124 @@ pub(super) struct ScreenReads {
     /// (`NodeBuilder::with_framebuffer_multisampled`).
     depth: bool,
     sample_count: u32,
+    /// `renderer.getRenderTarget()`, `None` for the canvas: each has its own
+    /// copy of a viewport texture.
+    render_target: Option<Owned>,
+    /// What each viewport texture this pass reads was pointed at. A nested
+    /// render points the same handles at its own copies, so
+    /// [`rebind`](Self::rebind) puts these back after it.
+    bound: Vec<BoundRead>,
     /// The index the draw being built will have in the pass.
     pub(super) draw_index: usize,
     /// The requests, in the order they were made.
     pub(super) copies: Vec<(usize, FramebufferCopy)>,
 }
 
-/// The `wgpu::Texture` this renderer allocated for each copy destination,
-/// by texture id: the port's half of three's per-renderer `backend.get(
-/// texture )`.
+/// A texture's id, and the handle that says whether it is still alive.
+type Owned = (usize, TextureOwner);
+
+/// The `wgpu::Texture` this renderer allocated for each copy destination:
+/// the port's half of three's per-renderer `backend.get( texture )`, and of
+/// `getTextureForReference()`'s texture per render target.
 ///
 /// A texture handle carries one GPU texture, but the shared textures behind
 /// `viewportSharedTexture()` and `viewportDepthTexture()` are thread-locals
-/// that outlive any one renderer. The texture a handle carries may have been
-/// made on another renderer's device, so it is reused only when it is the
-/// one this renderer made. Otherwise the request makes a new one. Two live
-/// renderers that read the same shared texture each re-point the handle at
-/// their own before they bind it.
+/// that outlive any one renderer, and one node can be drawn into several
+/// targets. So a request always points the handle at the texture made here
+/// for its own renderer and target, before the reading draw binds it.
 #[derive(Default)]
-pub(super) struct Destinations(HashMap<(bool, usize), (TextureOwner, wgpu::Texture)>);
+pub(super) struct Destinations(HashMap<DestinationKey, Destination>);
+
+/// The copied texture's id, and the id of the texture of the render target
+/// it is copied from: `None` for the canvas, and for a texture the caller
+/// holds, which has one GPU texture wherever it is copied from.
+type DestinationKey = (usize, Option<usize>);
+
+struct Destination {
+    texture: TextureOwner,
+    render_target: Option<TextureOwner>,
+    gpu: wgpu::Texture,
+}
+
+/// What a destination has to match to be used again.
+#[derive(Clone, Copy, PartialEq)]
+struct Shape {
+    width: u32,
+    height: u32,
+    format: wgpu::TextureFormat,
+    mip_level_count: u32,
+    sample_count: u32,
+}
 
 impl Destinations {
-    /// Whether `gpu` is the texture this renderer made for `key`.
-    fn owns(&self, key: (bool, usize), gpu: &wgpu::Texture) -> bool {
-        self.0.get(&key).is_some_and(|(_, made)| made == gpu)
+    /// The texture made for `key`, unless it is of another shape.
+    fn get(&self, key: &DestinationKey, shape: Shape) -> Option<wgpu::Texture> {
+        let gpu = &self.0.get(key)?.gpu;
+        let made = Shape {
+            width: gpu.width(),
+            height: gpu.height(),
+            format: gpu.format(),
+            mip_level_count: gpu.mip_level_count(),
+            sample_count: gpu.sample_count(),
+        };
+        (made == shape).then(|| gpu.clone())
     }
 
-    /// Record `gpu` as this renderer's texture for `key`, and forget the
-    /// textures of handles that have since been dropped.
-    fn insert(&mut self, key: (bool, usize), owner: TextureOwner, gpu: wgpu::Texture) {
-        self.0.retain(|_, (owner, _)| owner.strong_count() > 0);
-        self.0.insert(key, (owner, gpu));
+    /// Record a texture, and forget those whose handle or render target has
+    /// since been dropped.
+    fn insert(&mut self, key: DestinationKey, destination: Destination) {
+        self.0.retain(|_, made| {
+            let target = made.render_target.as_ref();
+            made.texture.strong_count() > 0 && target.is_none_or(|target| target.strong_count() > 0)
+        });
+        self.0.insert(key, destination);
     }
+}
+
+/// A viewport texture, and the GPU texture one pass reads through it.
+enum BoundRead {
+    Color(Texture, wgpu::Texture),
+    Depth(DepthTexture, wgpu::Texture),
+}
+
+impl BoundRead {
+    /// Ids are unique across the texture classes.
+    fn id(&self) -> usize {
+        match self {
+            Self::Color(texture, _) => texture.id(),
+            Self::Depth(depth, _) => depth.id(),
+        }
+    }
+
+    fn bind(&self) {
+        match self {
+            Self::Color(texture, gpu) => bind_color(texture, gpu),
+            Self::Depth(depth, gpu) => bind_depth(depth, gpu),
+        }
+    }
+}
+
+/// Make `gpu` the texture behind `texture`.
+fn bind_color(texture: &Texture, gpu: &wgpu::Texture) {
+    texture.set_size(gpu.width(), gpu.height());
+    texture.set_format(gpu.format());
+    texture.set_gpu(gpu.clone());
+}
+
+/// Make `gpu` the texture behind `depth`. The type follows the source, as
+/// three's `updateTexture( framebufferTexture, { renderTarget } )` does.
+fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
+    let texture_type = match gpu.format() {
+        wgpu::TextureFormat::Depth32Float => TextureType::Float,
+        _ => TextureType::UnsignedInt,
+    };
+    depth
+        .set_type(texture_type)
+        .expect("three-rs: a depth format maps to a depth type");
+    let mut inner = depth.inner().borrow_mut();
+    inner.width = gpu.width();
+    inner.height = gpu.height();
+    inner.gpu = Some(gpu.clone());
 }
 
 /// One copy between two segments of a pass.
@@ -92,7 +178,7 @@ pub(super) enum FramebufferCopy {
 }
 
 impl ScreenReads {
-    pub(super) fn new(target: &PassTarget) -> Self {
+    pub(super) fn new(target: &PassTarget, render_target: Option<&RenderTarget>) -> Self {
         Self {
             width: target.width,
             height: target.height,
@@ -101,13 +187,37 @@ impl ScreenReads {
             color: target.color_texture.is_some(),
             depth: target.depth_texture.is_some(),
             sample_count: target.sample_count,
+            render_target: render_target.map(|target| {
+                let texture = target.texture();
+                (texture.id(), texture.owner())
+            }),
+            bound: Vec::new(),
             draw_index: 0,
             copies: Vec::new(),
         }
     }
+
+    /// Point every handle this pass reads at this pass's copies again.
+    pub(super) fn rebind(&self) {
+        self.bound.iter().for_each(BoundRead::bind);
+    }
+
+    fn bind(&mut self, read: BoundRead) {
+        self.bound.retain(|other| other.id() != read.id());
+        self.bound.push(read);
+    }
 }
 
 impl Renderer {
+    /// Whether the pass being built has a copy in the texture `id`. A nested
+    /// render of the same node takes the node's once-a-render guard with it,
+    /// where three's is per render target.
+    pub(crate) fn has_framebuffer_copy(&self, id: usize) -> bool {
+        self.screen_reads
+            .as_ref()
+            .is_some_and(|reads| reads.bound.iter().any(|read| read.id() == id))
+    }
+
     /// `renderer.copyFramebufferToTexture( framebufferTexture )`: size
     /// `texture` to the pass being built and copy the colour attachment into
     /// it before the draw being built.
@@ -120,11 +230,21 @@ impl Renderer {
             None => (1, 1, wgpu::TextureFormat::Rgba8Unorm, false),
         };
 
-        let gpu = self.framebuffer_destination(texture, width, height, format, 1);
-        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
-            reads
-                .copies
-                .push((reads.draw_index, FramebufferCopy::Color(gpu)));
+        let shape = Shape {
+            width,
+            height,
+            format,
+            mip_level_count: 1,
+            sample_count: 1,
+        };
+        let gpu = self.color_destination(texture, self.current_target(), shape);
+        if let Some(reads) = self.screen_reads.as_mut() {
+            reads.bind(BoundRead::Color(texture.clone(), gpu.clone()));
+            if copy {
+                reads
+                    .copies
+                    .push((reads.draw_index, FramebufferCopy::Color(gpu)));
+            }
         }
     }
 
@@ -148,8 +268,13 @@ impl Renderer {
         }
     }
 
-    /// The GPU texture of a colour copy's destination, which is made again
-    /// when the one `texture` has is of another size, format or renderer.
+    /// The render target of the pass being built.
+    fn current_target(&self) -> Option<Owned> {
+        self.screen_reads.as_ref()?.render_target.clone()
+    }
+
+    /// The GPU texture of a copy into a `texture` the caller holds, which is
+    /// made again when the one it has is of another size, format or renderer.
     pub(super) fn framebuffer_destination(
         &mut self,
         texture: &Texture,
@@ -158,46 +283,72 @@ impl Renderer {
         format: wgpu::TextureFormat,
         mip_level_count: u32,
     ) -> wgpu::Texture {
-        let current = texture
-            .has_gpu()
-            .then(|| texture.with_gpu(|gpu| gpu.clone()))
-            .filter(|gpu| gpu.width() == width && gpu.height() == height && gpu.format() == format)
-            .filter(|gpu| gpu.mip_level_count() == mip_level_count)
-            .filter(|gpu| self.screen_read_textures.owns((false, texture.id()), gpu));
-        match current {
-            Some(gpu) => gpu,
-            None => {
-                let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("three-rs FramebufferTexture"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    // A mip chain is rendered.
-                    usage: wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | match mip_level_count {
-                            1 => wgpu::TextureUsages::empty(),
-                            _ => wgpu::TextureUsages::RENDER_ATTACHMENT,
-                        },
-                    view_formats: &[],
-                });
-                texture.set_size(width, height);
-                texture.set_format(format);
-                texture.set_gpu(gpu.clone());
-                self.screen_read_textures.insert(
-                    (false, texture.id()),
-                    texture.owner(),
-                    gpu.clone(),
-                );
-                gpu
-            }
+        let shape = Shape {
+            width,
+            height,
+            format,
+            mip_level_count,
+            sample_count: 1,
+        };
+        self.color_destination(texture, None, shape)
+    }
+
+    fn color_destination(
+        &mut self,
+        texture: &Texture,
+        render_target: Option<Owned>,
+        shape: Shape,
+    ) -> wgpu::Texture {
+        let usage = match shape.mip_level_count {
+            1 => wgpu::TextureUsages::empty(),
+            // A mip chain is rendered.
+            _ => wgpu::TextureUsages::RENDER_ATTACHMENT,
+        };
+        let gpu = self.copy_destination(
+            (texture.id(), texture.owner()),
+            render_target,
+            shape,
+            usage,
+            "three-rs FramebufferTexture",
+        );
+        bind_color(texture, &gpu);
+        gpu
+    }
+
+    /// This renderer's texture for copies of `render_target` into `texture`.
+    fn copy_destination(
+        &mut self,
+        (id, texture): Owned,
+        render_target: Option<Owned>,
+        shape: Shape,
+        usage: wgpu::TextureUsages,
+        label: &'static str,
+    ) -> wgpu::Texture {
+        let key = (id, render_target.as_ref().map(|(id, _)| *id));
+        if let Some(gpu) = self.screen_read_textures.get(&key, shape) {
+            return gpu;
         }
+        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: shape.width,
+                height: shape.height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: shape.mip_level_count,
+            sample_count: shape.sample_count,
+            dimension: wgpu::TextureDimension::D2,
+            format: shape.format,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING | usage,
+            view_formats: &[],
+        });
+        let destination = Destination {
+            texture,
+            render_target: render_target.map(|(_, owner)| owner),
+            gpu: gpu.clone(),
+        };
+        self.screen_read_textures.insert(key, destination);
+        gpu
     }
 
     /// `renderer.copyFramebufferToTexture( depthTexture )` — the depth
@@ -217,15 +368,25 @@ impl Renderer {
             None => (1, 1, 1, wgpu::TextureFormat::Depth24Plus, false),
         };
 
-        let gpu = self.depth_destination(depth, width, height, sample_count, format);
-        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
-            reads
-                .copies
-                .push((reads.draw_index, FramebufferCopy::Depth(gpu)));
+        let shape = Shape {
+            width,
+            height,
+            format,
+            mip_level_count: 1,
+            sample_count,
+        };
+        let gpu = self.depth_copy_destination(depth, self.current_target(), shape);
+        if let Some(reads) = self.screen_reads.as_mut() {
+            reads.bind(BoundRead::Depth(depth.clone(), gpu.clone()));
+            if copy {
+                reads
+                    .copies
+                    .push((reads.draw_index, FramebufferCopy::Depth(gpu)));
+            }
         }
     }
 
-    /// The GPU texture of a depth copy's destination, as
+    /// The GPU texture of a copy into a `depth` the caller holds, as
     /// [`framebuffer_destination`](Self::framebuffer_destination).
     pub(super) fn depth_destination(
         &mut self,
@@ -235,55 +396,34 @@ impl Renderer {
         sample_count: u32,
         format: wgpu::TextureFormat,
     ) -> wgpu::Texture {
-        let current = depth
-            .inner()
-            .borrow()
-            .gpu
-            .clone()
-            .filter(|gpu| gpu.width() == width && gpu.height() == height && gpu.format() == format)
-            .filter(|gpu| gpu.sample_count() == sample_count)
-            .filter(|gpu| self.screen_read_textures.owns((true, depth.id()), gpu));
-        match current {
-            Some(gpu) => gpu,
-            None => {
-                let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("three-rs viewport DepthTexture"),
-                    size: wgpu::Extent3d {
-                        width,
-                        height,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    // WebGPU makes a multisampled texture only with
-                    // `RENDER_ATTACHMENT`, which `createTexture()` asks for
-                    // whatever the texture is.
-                    usage: wgpu::TextureUsages::COPY_DST
-                        | wgpu::TextureUsages::TEXTURE_BINDING
-                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                });
-                // The type follows the source, as three's `updateTexture(
-                // framebufferTexture, { renderTarget } )` does.
-                let texture_type = match format {
-                    wgpu::TextureFormat::Depth32Float => TextureType::Float,
-                    _ => TextureType::UnsignedInt,
-                };
-                depth
-                    .set_type(texture_type)
-                    .expect("three-rs: a depth format maps to a depth type");
-                let mut inner = depth.inner().borrow_mut();
-                inner.width = width;
-                inner.height = height;
-                inner.gpu = Some(gpu.clone());
-                drop(inner);
-                self.screen_read_textures
-                    .insert((true, depth.id()), depth.owner(), gpu.clone());
-                gpu
-            }
-        }
+        let shape = Shape {
+            width,
+            height,
+            format,
+            mip_level_count: 1,
+            sample_count,
+        };
+        self.depth_copy_destination(depth, None, shape)
+    }
+
+    fn depth_copy_destination(
+        &mut self,
+        depth: &DepthTexture,
+        render_target: Option<Owned>,
+        shape: Shape,
+    ) -> wgpu::Texture {
+        let gpu = self.copy_destination(
+            (depth.id(), depth.owner()),
+            render_target,
+            shape,
+            // WebGPU makes a multisampled texture only with
+            // `RENDER_ATTACHMENT`, which `createTexture()` asks for whatever
+            // the texture is.
+            wgpu::TextureUsages::RENDER_ATTACHMENT,
+            "three-rs viewport DepthTexture",
+        );
+        bind_depth(depth, &gpu);
+        gpu
     }
 
     /// Run the copies queued for one segment boundary, after the segment
