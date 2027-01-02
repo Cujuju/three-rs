@@ -169,6 +169,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Scene::environment_rotation` turns only the materials that read the scene's
   environment, as in three.js. It also turned a `Background::Pmrem` and a
   material's own `pmrem_env`.
+- A geometry without vertices or indices draws nothing, as in three.js. It
+  panicked in wgpu, which cannot bind an empty buffer.
 
 ## [0.5.0] - 2026-12-30
 
