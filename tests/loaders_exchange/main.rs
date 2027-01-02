@@ -9,6 +9,7 @@
 
 mod bvh;
 mod describe;
+mod ksplat;
 mod md2;
 mod mdd;
 mod pcd;

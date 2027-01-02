@@ -209,6 +209,7 @@ mod implementations {
         GcodeLoader => ObjectRef,
         HdrLoader => Texture,
         IesLoader => Texture,
+        KsplatLoader => BufferGeometry,
         Ktx2Loader => Ktx2Texture,
         Lut3dlLoader => Lut3dl,
         LutCubeLoader => LutCube,
