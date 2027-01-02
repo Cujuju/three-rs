@@ -162,8 +162,8 @@ impl HoldsRendererState for Renderer {
             tone_mapping_exposure: self.tone_mapping_exposure,
             dithering: self.dithering,
             output_color_space: self.output_color_space,
-            pixel_ratio: self.pixel_ratio,
-            scissor_test: self.scissor_test,
+            pixel_ratio: self.pixel_ratio(),
+            scissor_test: self.scissor_test(),
         }
     }
 
@@ -195,10 +195,10 @@ impl HoldsRendererState for Renderer {
         self.output_color_space = state.output_color_space;
         // `setPixelRatio()` also drops the canvas target, so it is only
         // called when the ratio really changed inside the scope.
-        if self.pixel_ratio != state.pixel_ratio {
+        if self.pixel_ratio() != state.pixel_ratio {
             self.set_pixel_ratio(state.pixel_ratio);
         }
-        self.scissor_test = state.scissor_test;
+        self.set_scissor_test(state.scissor_test);
     }
 }
 

@@ -77,7 +77,8 @@ impl Renderer {
     ///
     /// Returns false when there is nothing to present yet (no frame rendered).
     pub fn present(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat) -> bool {
-        let drawn = |canvas: &super::CanvasTarget| canvas.color.is_some();
+        self.sync_canvas();
+        let drawn = |canvas: &super::CanvasFramebuffer| canvas.color.is_some();
         if !self.canvas.as_ref().is_some_and(drawn) {
             return false;
         }

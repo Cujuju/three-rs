@@ -196,7 +196,7 @@ pub use objects::{
     Lod, LodLevel, Mesh, Payload, Points, QuadMesh, Scene, SceneFog, Sprite,
 };
 pub use renderer::{
-    depth_pass, pass, BuildCounts, CameraRef, ComputeCounts, CubeRenderTarget,
+    depth_pass, pass, BuildCounts, CameraRef, CanvasTarget, ComputeCounts, CubeRenderTarget,
     DirectRenderPipeline, Info, MemoryCounts, PassNode, RenderCounts, RenderPipeline, RenderTarget,
     Renderer, RendererParameters, SceneRef, SsaaPassNode, BACKENDS,
 };
