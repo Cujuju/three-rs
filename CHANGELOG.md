@@ -63,6 +63,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `VoxLoader`, for MagicaVoxel models, with `build_mesh` and
   `build_data_3d_texture`.
 - `TdsLoader`, for Autodesk 3DS files.
+- `PcdLoader`, for Point Cloud Library files: ASCII, binary and compressed.
 
 ### Changed
 
