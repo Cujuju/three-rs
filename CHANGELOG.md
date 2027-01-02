@@ -54,6 +54,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `ColladaLoader`, for COLLADA files: meshes, lines, materials, skins, cameras,
   lights, animations and kinematics.
 - `KmzLoader`, for zipped Google Earth files with a COLLADA model.
+- `SvgLoader`, for SVG files: paths, shapes, styles, `use` and gradients, with
+  `points_to_stroke` for the outlines.
 
 ### Changed
 

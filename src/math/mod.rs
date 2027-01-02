@@ -1,5 +1,6 @@
 //! Ports of `three.js/src/math`.
 
+pub(crate) mod arc_trig;
 mod box2;
 mod box3;
 mod color;

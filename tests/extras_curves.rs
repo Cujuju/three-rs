@@ -18,6 +18,83 @@ use three_rs::extras::{
 };
 use three_rs::math::{Vector2, Vector3};
 
+#[test]
+fn ellipse_batches_match_direct_samples_and_path_resolution() {
+    let check = |curve: &EllipseCurve, divisions: usize| {
+        let points = curve.get_points(divisions);
+        assert_eq!(points.len(), divisions + 1);
+        for (d, point) in points.iter().enumerate() {
+            let expected = curve.get_point(d as f64 / divisions as f64);
+            assert_eq!(point.x.to_bits(), expected.x.to_bits());
+            assert_eq!(point.y.to_bits(), expected.y.to_bits());
+        }
+    };
+    let mut curve = EllipseCurve::default();
+    for (start, end, rotation, clockwise) in [
+        (0.0, std::f64::consts::TAU, 0.0, false),
+        (0.247, 0.247, 0.247, true),
+        (0.247, -1.0471972527314473, 2.215677039253929, true),
+        (
+            -1.973113186272426,
+            -0.6641161843563972,
+            2.215677039253929,
+            false,
+        ),
+    ] {
+        curve.a_start_angle = start;
+        curve.a_end_angle = end;
+        curve.a_rotation = rotation;
+        curve.a_clockwise = clockwise;
+        for divisions in [0, 1, 2, 7, 24] {
+            check(&curve, divisions);
+        }
+        let mut path = three_rs::extras::CurvePath::new();
+        path.add(curve.clone());
+        let mut expected = curve.get_points(24);
+        expected.dedup();
+        assert_eq!(path.get_points(12), expected);
+    }
+}
+
+#[test]
+fn zero_sweep_ellipse_is_one_point() {
+    let angle = 0.247;
+    for rotation in [0.0, angle] {
+        let curve = EllipseCurve::new(0.0, 0.0, 1.0, 1.0, angle, angle, false, rotation);
+        assert_eq!(curve.get_length(), 0.0);
+        let mut path = three_rs::extras::CurvePath::new();
+        path.add(curve);
+        assert_eq!(path.get_points(12).len(), 1);
+    }
+}
+
+#[test]
+fn ellipse_endpoints_preserve_exact_path_joins() {
+    let rotated = EllipseCurve::new(
+        49.596367676032436,
+        215.01173601553606,
+        9.02589437814534,
+        15.954097618145342,
+        -1.973113186272426,
+        -0.6641161843563972,
+        false,
+        2.215677039253929,
+    );
+    assert_eq!(rotated.get_point(1.0).x, 53.18266900954541);
+
+    let preceding_line = EllipseCurve::new(
+        167.56452858096762,
+        -95.79056307611911,
+        15.161935,
+        25.93924,
+        -2.4434612121099115,
+        -1.0471972527314473,
+        false,
+        0.0,
+    );
+    assert_eq!(preceding_line.get_point(1.0).y, -118.25459999999998);
+}
+
 /// `assert.numEqual`: `Math.abs( actual - expected ) < 0.1`.
 #[track_caller]
 fn num_equal(actual: f64, expected: f64, what: &str) {
