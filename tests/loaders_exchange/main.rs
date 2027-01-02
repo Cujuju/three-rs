@@ -12,6 +12,7 @@ mod describe;
 mod md2;
 mod mdd;
 mod pcd;
+mod pdb;
 mod tds;
 mod vox;
 

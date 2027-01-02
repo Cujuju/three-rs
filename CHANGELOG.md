@@ -25,6 +25,7 @@ have their own sections after the release they ship with. The format follows [Ke
   `build_data_3d_texture`.
 - `TdsLoader`, for Autodesk 3DS files.
 - `PcdLoader`, for Point Cloud Library files: ASCII, binary and compressed.
+- `PdbLoader`, for Protein Data Bank molecules.
 
 ### Changed
 
