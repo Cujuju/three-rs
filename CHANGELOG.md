@@ -17,6 +17,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `dashed` on a `Line2NodeMaterial`, with `scale`, `dash_size`, `gap_size`,
   `dash_offset` and a node for each. Call `compute_line_distances` on the line
   first. `ObjectLoader` reads a `LineDashedMaterial`.
+- `addons::math`: `Obb`, `MeshSurfaceSampler`, `Lut` and `ColorConverter`, ports
+  of `examples/jsm/math`.
 
 ### Fixed
 
