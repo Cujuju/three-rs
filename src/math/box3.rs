@@ -144,7 +144,7 @@ impl Box3 {
             // precise AABB computation based on vertex data requires at least a
             // position attribute. instancing and batching aren't supported so
             // far and use the normal (conservative) code path.
-            let position = geometry.get_attribute("position");
+            let position = geometry.readable_position();
 
             match position {
                 Some(position) if precise && !is_instanced_mesh && !is_batched_mesh => {

@@ -127,7 +127,7 @@ impl Line {
         let local_threshold_sq = local_threshold * local_threshold;
 
         let step = if self.is_line_segments { 2 } else { 1 };
-        let Some(position) = geometry.position() else {
+        let Some(position) = geometry.readable_position() else {
             return;
         };
         let end_of = |count: usize| match draw_range.count {

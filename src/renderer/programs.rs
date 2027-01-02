@@ -739,7 +739,10 @@ impl SubCamera {
                     || object
                         .payload
                         .bounding_sphere_in(&object.matrix_world)
-                        .is_some_and(|sphere| frustum.intersects_sphere(&sphere))
+                        .map_or_else(
+                            || object.geometry().is_some_and(|g| g.position().is_some()),
+                            |sphere| frustum.intersects_sphere(&sphere),
+                        )
             })
     }
 }

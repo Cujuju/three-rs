@@ -510,8 +510,9 @@ fn project_drawable(
                 .any(|frustum| frustum.intersects_sphere(&sphere)),
             Some(sphere) => camera.frustum.intersects_sphere(&sphere),
             // A geometry with no position attribute has no bounding sphere;
-            // three.js would throw, we treat it as nothing to draw.
-            None => false,
+            // three.js would throw, we treat it as nothing to draw. An
+            // external one is there to draw, somewhere.
+            None => geometry.position().is_some(),
         };
 
         if !inside {

@@ -324,6 +324,9 @@ impl MeshRaycast<'_> {
         intersects: &mut Vec<Intersection>,
     ) {
         let geometry = self.geometry;
+        if geometry.readable_position().is_none() {
+            return;
+        }
         let draw_end = |count: usize| match self.draw_count {
             Some(draw_count) => count.min(self.draw_start + draw_count),
             None => count,
@@ -394,6 +397,9 @@ impl MeshRaycast<'_> {
             Triangle::static_get_barycoord(&point, &v_a, &v_b, &v_c).unwrap_or(Vector3::ZERO);
         // The attributes as the surface was hit: morphed and skinned.
         let interpolate = |name: &str| {
+            if self.geometry.get_attribute(name)?.is_external() {
+                return None;
+            }
             let value_a = (self.vertex_attribute)(name, a)?;
             let value_b = (self.vertex_attribute)(name, b)?;
             let value_c = (self.vertex_attribute)(name, c)?;

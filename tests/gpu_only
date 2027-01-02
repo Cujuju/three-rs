@@ -45,6 +45,7 @@ three-rs/renderer_compute_water
 three-rs/renderer_cube_camera
 three-rs/renderer_dynamic_cubemap
 three-rs/renderer_dynamic_lighting
+three-rs/renderer_external_buffer
 three-rs/renderer_external_device
 three-rs/renderer_first_frame_order
 three-rs/renderer_geometry_loft

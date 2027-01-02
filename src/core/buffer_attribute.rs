@@ -829,15 +829,42 @@ fn panic_not_f32(kind: ArrayKind) -> ! {
     )
 }
 
+/// What an [`InterleavedBuffer::external`] holds in place of an array.
+#[derive(Clone, Debug)]
+struct ExternalBuffer {
+    gpu: wgpu::Buffer,
+    count: usize,
+}
+
+impl ExternalBuffer {
+    fn new(gpu: wgpu::Buffer, stride: u64, count: usize) -> Self {
+        assert!(
+            gpu.usage().contains(wgpu::BufferUsages::VERTEX),
+            "three-rs: an external buffer must be created with VERTEX"
+        );
+        assert!(
+            (count as u64)
+                .checked_mul(stride)
+                .is_some_and(|needed| needed <= gpu.size()),
+            "three-rs: {count} strides of {stride} bytes do not fit an external buffer of {} bytes",
+            gpu.size()
+        );
+        Self { gpu, count }
+    }
+}
+
 /// three.js' `InterleavedBuffer` / `InstancedInterleavedBuffer`: one typed
 /// array holding several attributes' items side by side, `stride` elements
 /// per vertex (or per instance). Attributes are views over it — see
 /// [`BufferAttribute::interleaved`]. Shared as `Rc<InterleavedBuffer>`; the
-/// renderer uploads it once, as one vertex buffer, keyed on [`id`](Self::id).
+/// renderer uploads it once, as one vertex buffer, keyed on [`id`](Self::id),
+/// or binds the caller's buffer if it is [`external`](Self::external).
 #[derive(Debug)]
 pub struct InterleavedBuffer {
     id: AttributeId,
+    /// Empty, and of the buffer's kind, where `external` is set.
     array: RefCell<TypedArray>,
+    external: Option<RefCell<ExternalBuffer>>,
     stride: usize,
     version: Cell<u32>,
     update_ranges: UpdateRanges,
@@ -851,6 +878,7 @@ impl InterleavedBuffer {
         Self {
             id: AttributeId::next(),
             array: RefCell::new(array.into()),
+            external: None,
             stride,
             version: Cell::new(0),
             update_ranges: UpdateRanges::default(),
@@ -873,6 +901,79 @@ impl InterleavedBuffer {
         }
     }
 
+    /// A `wgpu::Buffer` the caller created and goes on owning, as the vertex
+    /// buffer itself: `count` vertices (or instances, where `instanced`) of
+    /// `stride` elements of `kind`. The counterpart of
+    /// [`Texture::external`](crate::textures::Texture::external), and like it
+    /// for a buffer made on the renderer's device. Nothing is copied or
+    /// uploaded, and writes to the buffer are on screen without
+    /// [`set_needs_update`](Self::set_needs_update).
+    ///
+    /// The elements are only on the GPU, so reading or writing them here
+    /// panics. A geometry whose `position` is external has no computed bounds:
+    /// it is never culled and never hit by a raycast. Set
+    /// [`BufferGeometry::bounding_sphere`](super::BufferGeometry::bounding_sphere)
+    /// to have it culled.
+    ///
+    /// # Panics
+    ///
+    /// If `gpu` lacks the `VERTEX` usage or is shorter than `count` strides,
+    /// or if the stride is not a multiple of 4 bytes, as WebGPU requires.
+    pub fn external(
+        gpu: wgpu::Buffer,
+        kind: ArrayKind,
+        stride: usize,
+        count: usize,
+        instanced: bool,
+    ) -> Self {
+        let bytes = (stride * kind.bytes_per_element()) as u64;
+        assert!(
+            bytes > 0 && bytes.is_multiple_of(wgpu::VERTEX_ALIGNMENT),
+            "three-rs: an external buffer's stride is a multiple of 4 bytes, not {bytes}"
+        );
+        Self {
+            external: Some(RefCell::new(ExternalBuffer::new(gpu, bytes, count))),
+            instanced,
+            ..Self::new(TypedArray::zeros(kind, 0), stride)
+        }
+    }
+
+    /// Puts another buffer, or another `count` of the same one, behind an
+    /// [`external`](Self::external) buffer: how a host swaps in the buffer it
+    /// has just filled, or a longer one. The kind and the stride stay.
+    ///
+    /// # Panics
+    ///
+    /// As [`external`](Self::external), or if this buffer is not external.
+    pub fn set_external(&self, gpu: wgpu::Buffer, count: usize) {
+        let external = self
+            .external
+            .as_ref()
+            .expect("three-rs: set_external() is for an external buffer");
+        let bytes = (self.stride * self.kind().bytes_per_element()) as u64;
+        let replacement = ExternalBuffer::new(gpu, bytes, count);
+        *external.borrow_mut() = replacement;
+        self.set_needs_update();
+    }
+
+    /// Whether the elements are in a [caller's buffer](Self::external).
+    pub fn is_external(&self) -> bool {
+        self.external.is_some()
+    }
+
+    /// The elements, which an external buffer does not have.
+    fn cell(&self) -> &RefCell<TypedArray> {
+        assert!(
+            !self.is_external(),
+            "three-rs: an external buffer's elements are only on the GPU"
+        );
+        &self.array
+    }
+
+    fn kind(&self) -> ArrayKind {
+        self.array.borrow().kind()
+    }
+
     /// The identity the renderer's GPU buffer is keyed on. Drawn from the
     /// [`AttributeId`] counter, so it never equals an attribute's id.
     pub fn id(&self) -> usize {
@@ -885,23 +986,23 @@ impl InterleavedBuffer {
     ///
     /// If the array is another kind; read it with [`data`](Self::data).
     pub fn array(&self) -> Ref<'_, Vec<f32>> {
-        f32_ref(self.array.borrow())
+        f32_ref(self.cell().borrow())
     }
 
     /// [`array`](Self::array), for writing. Follow it with
     /// [`set_needs_update`](Self::set_needs_update).
     pub fn array_mut(&self) -> RefMut<'_, Vec<f32>> {
-        f32_ref_mut(self.array.borrow_mut())
+        f32_ref_mut(self.cell().borrow_mut())
     }
 
     /// `interleavedBuffer.array`, whatever its kind.
     pub fn data(&self) -> Ref<'_, TypedArray> {
-        self.array.borrow()
+        self.cell().borrow()
     }
 
     /// [`data`](Self::data), for writing.
     pub fn data_mut(&self) -> RefMut<'_, TypedArray> {
-        self.array.borrow_mut()
+        self.cell().borrow_mut()
     }
 
     /// `InterleavedBuffer.stride`, in elements.
@@ -909,9 +1010,13 @@ impl InterleavedBuffer {
         self.stride
     }
 
-    /// `InterleavedBuffer.count` — `array.length / stride`.
+    /// `InterleavedBuffer.count` — `array.length / stride`, or the count an
+    /// external buffer was given.
     pub fn count(&self) -> usize {
-        self.array.borrow().len() / self.stride
+        match &self.external {
+            Some(external) => external.borrow().count,
+            None => self.array.borrow().len() / self.stride,
+        }
     }
 
     /// `InterleavedBuffer.version`.
@@ -959,14 +1064,14 @@ impl InterleavedBuffer {
         let index1 = index1 * self.stride;
         let index2 = index2 * other.stride;
         if std::ptr::eq(self, other) {
-            let mut array = self.array.borrow_mut();
+            let mut array = self.cell().borrow_mut();
             for i in 0..self.stride {
                 let v = array.get(index2 + i);
                 array.set(index1 + i, v);
             }
         } else {
-            let source = other.array.borrow();
-            let mut array = self.array.borrow_mut();
+            let source = other.cell().borrow();
+            let mut array = self.cell().borrow_mut();
             for i in 0..self.stride {
                 array.copy_element(index1 + i, &source, index2 + i);
             }
@@ -976,7 +1081,7 @@ impl InterleavedBuffer {
 
     /// `InterleavedBuffer.set( value, offset )`.
     pub fn set(&self, value: &[f32], offset: usize) -> &Self {
-        let mut array = self.array.borrow_mut();
+        let mut array = self.cell().borrow_mut();
         for (i, v) in value.iter().enumerate() {
             array.set(offset + i, *v as f64);
         }
@@ -989,6 +1094,7 @@ impl InterleavedBuffer {
     /// `meshPerAttribute`.
     pub fn copy(&mut self, source: &InterleavedBuffer) -> &mut Self {
         *self.array.get_mut() = source.array.borrow().clone();
+        self.external = source.external.clone();
         self.stride = source.stride;
         if self.instanced {
             self.mesh_per_attribute = source.mesh_per_attribute;
@@ -998,12 +1104,14 @@ impl InterleavedBuffer {
 }
 
 /// `InterleavedBuffer.clone()` / `InstancedInterleavedBuffer.clone()`: a copy
-/// of the array under a fresh id, `version` 0, `meshPerAttribute` kept.
+/// of the array under a fresh id, `version` 0, `meshPerAttribute` kept. The
+/// clone of an external buffer is over the same `wgpu::Buffer`.
 impl Clone for InterleavedBuffer {
     fn clone(&self) -> Self {
         Self {
             id: AttributeId::next(),
             array: RefCell::new(self.array.borrow().clone()),
+            external: self.external.clone(),
             stride: self.stride,
             version: Cell::new(0),
             update_ranges: UpdateRanges::default(),
@@ -1305,6 +1413,47 @@ impl BufferAttribute {
         }
     }
 
+    /// An attribute that is all of a caller's `wgpu::Buffer`: a view over an
+    /// [`InterleavedBuffer::external`], whose notes apply here, of one item
+    /// per stride. The elements are read as they are, so integers keep their
+    /// width, and an item that is not a multiple of 4 bytes is padded to one.
+    ///
+    /// # Panics
+    ///
+    /// As [`InterleavedBuffer::external`], or if WebGPU has no vertex format
+    /// for the item (see [`ArrayKind::vertex_format`]).
+    pub fn external(
+        gpu: wgpu::Buffer,
+        kind: ArrayKind,
+        item_size: usize,
+        count: usize,
+        normalized: bool,
+        instanced: bool,
+    ) -> Self {
+        let (_, stride) = kind.vertex_format(item_size, normalized, true);
+        let data = InterleavedBuffer::external(gpu, kind, stride, count, instanced);
+        Self::interleaved(Rc::new(data), item_size, 0, normalized)
+    }
+
+    /// [`InterleavedBuffer::set_external`] on the buffer this is a view of.
+    pub fn set_external(&self, gpu: wgpu::Buffer, count: usize) {
+        self.data_buffer()
+            .expect("three-rs: set_external() is for an external attribute")
+            .set_external(gpu, count);
+    }
+
+    /// Whether this is a view of a caller's buffer, with no elements to read.
+    pub fn is_external(&self) -> bool {
+        self.data_buffer().is_some_and(|data| data.is_external())
+    }
+
+    /// The caller's buffer, for the renderer to bind.
+    pub(crate) fn external_buffer(&self) -> Option<wgpu::Buffer> {
+        let external = self.data_buffer()?.external.as_ref()?;
+        let gpu = external.borrow().gpu.clone();
+        Some(gpu)
+    }
+
     /// `attribute.isInstancedBufferAttribute`, or for an interleaved view
     /// `attribute.data.isInstancedInterleavedBuffer`.
     pub fn is_instanced(&self) -> bool {
@@ -1369,7 +1518,7 @@ impl BufferAttribute {
     fn cell(&self) -> &RefCell<TypedArray> {
         match &self.storage {
             Backing::Own(array) => array,
-            Backing::Interleaved { data, .. } => &data.array,
+            Backing::Interleaved { data, .. } => data.cell(),
             Backing::Storage(storage) => &storage.array,
         }
     }
@@ -1385,7 +1534,10 @@ impl BufferAttribute {
 
     /// The element type.
     pub fn kind(&self) -> ArrayKind {
-        self.cell().borrow().kind()
+        match &self.storage {
+            Backing::Interleaved { data, .. } => data.kind(),
+            _ => self.cell().borrow().kind(),
+        }
     }
 
     /// `attribute.array` as the `Float32Array` it usually is, for reading. A
@@ -1849,13 +2001,18 @@ impl BufferAttribute {
 /// An interleaved view is three's `InterleavedBufferAttribute.clone()` with no
 /// `data` argument, which **de-interleaves**: the clone is a plain attribute
 /// of the same kind holding just this view's items (three logs a warning; so
-/// does nothing here). Clone a whole geometry to keep the interleaving — see
+/// does nothing here). An external one has no items to take out, and stays a
+/// view of the caller's buffer. Clone a whole geometry to keep the interleaving — see
 /// `BufferGeometry`'s `Clone`. A storage attribute's clone is a new storage
 /// attribute (a new GPU buffer) with a copy of the initial contents.
 impl Clone for BufferAttribute {
     fn clone(&self) -> Self {
         let storage = match &self.storage {
             Backing::Own(array) => Backing::Own(RefCell::new(array.borrow().clone())),
+            Backing::Interleaved { data, offset } if data.is_external() => Backing::Interleaved {
+                data: Rc::new((**data).clone()),
+                offset: *offset,
+            },
             Backing::Interleaved { .. } => Backing::Own(RefCell::new(self.gather_array(None))),
             Backing::Storage(storage) => Backing::Storage(StorageBufferAttribute {
                 id: BufferId::next(),
