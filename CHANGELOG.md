@@ -13,6 +13,12 @@ have their own sections after the release they ship with. The format follows [Ke
   `dolly_out`, `rotate_left` and `rotate_up`; and `set_cursor_style`, whose
   cursor the host applies from `cursor_icon`. A `PointerEvent` carries a
   `pointer_type`, so a literal without `..Default::default()` needs the field.
+- **Views on a page's own canvases**: the unpublished `three-rs-web` crate is
+  now also a library. Its `Host` makes one WebGPU device that any number of
+  canvases share; each follows its own CSS size and the screen's pixel ratio,
+  feeds its own `OrbitControls`, and gives everything back when dropped.
+  `Renderer::request_device( adapter )` makes the device `Renderer::new` would,
+  for any host that shares one between renderers.
 
 ## [0.5.0] - 2026-12-30
 

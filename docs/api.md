@@ -233,7 +233,10 @@ textures.
   sdf-text's `r32float` atlas needs. With an adopted device the adapter's
   feature set says nothing about what was actually enabled, so the renderer
   reads `device.features()` and asserts at the point of use; the doc comment
-  tells a host that wants sdf-text to request it.
+  tells a host that wants sdf-text to request it. A host with no device yet
+  that wants several renderers on one, a page with several canvases say, gets
+  it from `Renderer::request_device( adapter )`, which asks for everything
+  `Renderer::new` does.
 
 - **`Texture::external( gpu, color_space )`** — three.js's `ExternalTexture`.
   Size and format come off the `wgpu::Texture` so they cannot drift from it;

@@ -28,6 +28,32 @@ Part of [issue #128](https://github.com/oneilltomhq/three-rs/issues/128).
 works under the `/three-rs/` sub-path as it does at a server's root; keep it
 that way.
 
+## Views on your own page
+
+The crate is also a library, for a page that wants three-rs on its own
+canvases rather than an example full screen:
+
+    let host = Host::new(|error| show(error)).await?;
+    let app = Plot::new(host.renderer(RendererParameters::default()));
+    let view = host.attach(canvas, app, true)?.run(Options::default(), show)?;
+
+`Host` owns one WebGPU device and every view shares it. `Plot` implements
+`App`: it owns its scene, camera and renderer, and draws a frame when asked.
+The view does the rest: it follows the canvas' CSS size and the screen's pixel
+ratio, translates the canvas' input for the app's `OrbitControls`, and draws
+when something changed (`view.invalidate()` says so) or, with
+`Options::continuous`, every frame. Dropping it removes every listener and
+gives the canvas back. `View::mount` wraps a start that has to load something
+first, so that one value cancels or stops it.
+
+Dropping a view leaves its GPU memory to the browser's garbage collector;
+dropping the last view and the host destroys the device, which frees it at
+once.
+
+`examples/embedded_views.rs` is two such views, and
+`tools/web_embedded_views.mjs` checks them in headless Chrome. Its header has
+the two commands that build the page.
+
 ## Build
 
     web/build.sh
