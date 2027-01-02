@@ -204,6 +204,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `materials`: `ao_node` on every lit kind and `shininess_node` on Phong.
 - `normal_map_type`, for object-space normal maps, which `ObjectLoader` now
   reads, and `normal_map_with`.
+- `blend_color` and `blend_alpha`, which the constant blend factors read.
+  Drawing with one of those factors was a validation error.
 
 ### Changed
 

@@ -255,6 +255,7 @@ fn materials_start_from_the_class_and_take_the_json() {
         "side": 2, "blending": 2, "transparent": true, "opacity": 0.5,
         "polygonOffset": true, "polygonOffsetFactor": 1, "polygonOffsetUnits": -2,
         "depthFunc": 7, "vertexColors": 2, "normalScale": 3, "normalMapType": 1, "blendSrcAlpha": 201,
+        "blendColor": 255, "blendAlpha": 0.25,
         // three's defaults for what the port has no field for
         "toneMapped": true, "dithering": true, "envMapIntensity": 2,
     }))
@@ -278,6 +279,7 @@ fn materials_start_from_the_class_and_take_the_json() {
         Some(three_rs::materials::BlendFactor::One)
     );
 
+    assert_eq!((m.blend_color, m.blend_alpha), (Color::from_hex(255), 0.25));
     let dashed = material(json!({
         "type": "LineDashedMaterial", "scale": 2, "dashSize": 0.5, "gapSize": 0.25,
     }))

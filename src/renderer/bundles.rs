@@ -119,10 +119,10 @@ impl Renderer {
     /// The bundle of each run of bundled draws, recorded here unless the last
     /// one was recorded from the same draws.
     ///
-    /// Two kinds of draw cannot go in a bundle and leave their run to be drawn
-    /// one by one: an `ArrayCamera`'s, which set a viewport, and one with a
-    /// stencil reference. Neither command exists on a bundle encoder; three
-    /// calls them on it regardless.
+    /// Three kinds of draw cannot go in a bundle and leave their run to be
+    /// drawn one by one: an `ArrayCamera`'s, which set a viewport, one with a
+    /// stencil reference and one with a blend constant. A bundle encoder has
+    /// none of these commands; three skips the last there and calls the others.
     pub(super) fn record_bundles(&mut self, draws: &[Draw], target: &PassTarget) -> Vec<BundleRun> {
         let mut runs = Vec::new();
         let mut start = 0;
@@ -137,9 +137,11 @@ impl Renderer {
             let Some(key) = key else { continue };
 
             let bundled = &draws[range.clone()];
-            let recordable = bundled
-                .iter()
-                .all(|draw| draw.sub_cameras.is_none() && draw.stencil_ref.is_none());
+            let recordable = bundled.iter().all(|draw| {
+                draw.sub_cameras.is_none()
+                    && draw.stencil_ref.is_none()
+                    && draw.blend_constant.is_none()
+            });
             if !recordable {
                 bundled.iter().for_each(|draw| self.count_draw(draw));
                 continue;

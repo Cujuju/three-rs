@@ -112,11 +112,13 @@ impl MaterialLoader {
             specular = "specular",
             specular_color = "specularColor",
             attenuation_color = "attenuationColor",
+            blend_color = "blendColor",
         );
         set!(number:
             polygon_offset_factor = "polygonOffsetFactor",
             polygon_offset_units = "polygonOffsetUnits",
             roughness = "roughness",
+            blend_alpha = "blendAlpha",
             metalness = "metalness",
             sheen = "sheen",
             sheen_roughness = "sheenRoughness",
@@ -350,11 +352,6 @@ fn check_material_fields(json: &Value) -> Result<(), Error> {
     for key in ["envMap", "iridescenceMap", "shadowSide"] {
         if let Some(value) = get(json, key) {
             return Err(unsupported(key, value));
-        }
-    }
-    for key in ["blendColor", "blendAlpha"] {
-        if number(json, key)?.is_some_and(|value| value != 0.0) {
-            return Err(unsupported(key, &json[key]));
         }
     }
     for (key, default) in [("allowOverride", true), ("toneMapped", true)] {
