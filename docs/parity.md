@@ -20,14 +20,14 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | materials | 36 | 12 | 17 | 5 | 2 | 35% |
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
 | loaders | 20 | 3 | 3 | 11 | 3 | 18% |
-| renderers | 41 | 12 | 7 | 4 | 18 | 52% |
+| renderers | 41 | 13 | 6 | 4 | 18 | 57% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **915** | **137** | **173** | **115** | **75%** |
 
 TSL by family:
 
@@ -458,7 +458,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## renderers
 
-41 rows: 12 Present, 7 Partial, 4 Absent, 18 N.A..
+41 rows: 13 Present, 6 Partial, 4 Absent, 18 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -486,7 +486,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RenderPipeline` | Present | RenderPipeline (src/renderer/render_pipeline.rs:31) | tests/renderer_pipeline_hooks.rs; webgpu_postprocessing_bloom |  |
 | `DirectRenderPipeline` | Present | DirectRenderPipeline (src/renderer/direct_render_pipeline.rs:37) | webgpu_postprocessing_direct |  |
 | `PostProcessing` | N.A. | — | — | deprecated alias; comment only: src/renderer/render_pipeline.rs |
-| `ReadbackBuffer` | Partial | Renderer::read_storage_buffer (src/renderer/mod.rs:6372) | tests/renderer_compute_points.rs | synchronous one-shot read; no reusable ReadbackBuffer object |
+| `ReadbackBuffer` | Present | ReadbackBuffer (src/renderer/readback.rs), Renderer::read_buffer_into | tests/renderer_readback_buffer.rs | dropping it is `dispose()` |
 | `CubeRenderTarget` | Present | CubeRenderTarget (src/renderer/cube_render_target.rs:70) | webgpu_sky, webgpu_cubemap_dynamic (graded); tests/renderer_cube_camera.rs | layered cube target for CubeCamera plus from_equirectangular_texture |
 | `StorageTexture` | Present | Texture::storage (src/textures/texture.rs:248), tsl::storage_texture (src/nodes/tsl.rs:6302,4956,5186) | webgpu_compute_texture |  |
 | `Storage3DTexture` | Present | Data3DTexture::storage (src/textures/data3d_texture.rs:117) | webgpu_compute_texture_3d (graded); tests/compute_texture_3d_frames.rs, tests/nodes_texture_wgsl.rs |  |

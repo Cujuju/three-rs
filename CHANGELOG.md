@@ -6,6 +6,14 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **Storage buffer readback (`Renderer.getArrayBufferAsync`, `ReadbackBuffer`)**:
+  `Renderer::read_buffer` returns the bytes of any storage buffer, whole or a
+  range, and `read_buffer_into` maps them into a `ReadbackBuffer` that is
+  allocated once and reused. Both have an `_async` form for wasm32.
+  `info.memory` counts the readback buffers.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
