@@ -8,6 +8,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
+- `addons`: port `SceneUtils`, `SceneOptimizer`, `ColorUtils` (colour temperature), and `GeometryCompressionUtils`.
+
+### Added
+
 - `addons::math`: `Obb`, `MeshSurfaceSampler`, `Lut` and `ColorConverter`, ports
   of `examples/jsm/math`.
 - `addons::math::ConvexHull` and `addons::geometries::convex_geometry`, ports of

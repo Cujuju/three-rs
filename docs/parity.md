@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 38 | 5 | 42 | 22 | 45% |
-| **total** | **1340** | **925** | **136** | **164** | **115** | **76%** |
+| addons/other | 107 | 42 | 5 | 38 | 22 | 49% |
+| **total** | **1340** | **929** | **136** | **160** | **115** | **76%** |
 
 TSL by family:
 
@@ -821,13 +821,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `WaterMesh` | Present | WaterMesh (src/addons/objects/water_mesh.rs:102) | webgpu_ocean (graded); tests/nodes_water_wgsl.rs | the mirror is created at construction rather than at first build; its target is still added at first build, as upstream (docs/nodes.md §76) |
 | `BufferGeometryUtils` | Present | addons::utils::merge_geometries and the rest (src/addons/utils/buffer_geometry_*.rs) | tests/addons_buffer_geometry_utils.rs (against three.js; QUnit port), tests/addons_unwrap_uvs.rs | MikkTSpace is built in, not an argument |
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
-| `ColorUtils` | Absent | — | — |  |
+| `ColorUtils` | Present | color_utils (src/addons/color_utils.rs) | tests/addons_scene_utils.rs |  |
 | `GaussianSplatUtils` | Absent | — | — |  |
-| `GeometryCompressionUtils` | Absent | — | — |  |
+| `GeometryCompressionUtils` | Present | geometry_compression_utils (src/addons/geometry_compression_utils.rs) | tests/addons_scene_utils.rs |  |
 | `GeometryUtils` | Present | hilbert_2d, hilbert_3d, gosper (src/addons/geometry_utils.rs) | tests/addons_geometries.rs (against three.js), tests/extras_spline_oracle.rs; webgpu_lines_fat |  |
 | `LDrawUtils` | Absent | — | — |  |
-| `SceneOptimizer` | Absent | — | — |  |
-| `SceneUtils` | Absent | — | — |  |
+| `SceneOptimizer` | Present | SceneOptimizer (src/addons/scene_optimizer.rs) | tests/addons_scene_utils.rs |  |
+| `SceneUtils` | Present | scene_utils (src/addons/scene_utils.rs) | tests/addons_scene_utils.rs |  |
 | `ShadowMapViewer` | N.A. | — | — | WebGL-only |
 | `ShadowMapViewerGPU` | Absent | — | — |  |
 | `SkeletonUtils` | Absent | — | — |  |
