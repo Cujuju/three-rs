@@ -81,6 +81,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `TiffLoader`, for TIFF images, and `fflate::unzlib_sync`.
 - `TiffLoader` reads JPEG strips and tiles.
 - `AnimationLoader`, for a JSON file of animation clips.
+- `MaterialLoader`, for a material's JSON, which `ObjectLoader` now reads its
+  materials with. Both read `ShadowMaterial`, and a `PointsMaterial` is no
+  longer transparent unless its JSON says so.
 
 ### Changed
 

@@ -15,6 +15,7 @@ mod dds;
 mod describe;
 mod ksplat;
 mod ktx;
+mod material;
 mod md2;
 mod mdd;
 mod nrrd;

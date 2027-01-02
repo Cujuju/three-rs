@@ -198,6 +198,7 @@ mod implementations {
     use crate::animation::AnimationClip;
     use crate::core::{BufferGeometry, ObjectRef};
     use crate::loaders::*;
+    use crate::materials::MeshBasicNodeMaterial;
     use crate::textures::Texture;
 
     impl_loader! {
@@ -218,6 +219,7 @@ mod implementations {
         Lut3dlLoader => Lut3dl,
         LutCubeLoader => LutCube,
         LutImageLoader => LutImage,
+        MaterialLoader => MeshBasicNodeMaterial,
         Md2Loader => Md2,
         MddLoader => Mdd,
         MtlLoader => MaterialCreator,

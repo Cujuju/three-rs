@@ -21,6 +21,7 @@ mod hdr_cube_texture_loader;
 mod hdr_loader;
 mod icc;
 mod ies_loader;
+mod json_fields;
 mod ksplat_loader;
 mod ktx2_loader;
 mod ktx_loader;
@@ -31,6 +32,7 @@ mod lut_3dl_loader;
 mod lut_cube_loader;
 mod lut_image_loader;
 mod lut_text;
+mod material_loader;
 mod md2_loader;
 mod mdd_loader;
 #[doc(hidden)]
@@ -80,6 +82,7 @@ pub use loading_manager::{default_loading_manager, HandlerId, LoadingManager, Te
 pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};
 pub use lut_cube_loader::{LutCube, LutCubeLoader};
 pub use lut_image_loader::{LutImage, LutImageLoader};
+pub use material_loader::MaterialLoader;
 pub use md2_loader::{Md2, Md2Loader};
 pub use mdd_loader::{Mdd, MddLoader};
 pub use mtl_loader::{MaterialCreator, MtlLoader, MtlMaterialOptions};
