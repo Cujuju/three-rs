@@ -254,6 +254,7 @@ fn materials_start_from_the_class_and_take_the_json() {
         "type": "MeshLambertMaterial",
         "side": 2, "blending": 2, "transparent": true, "opacity": 0.5,
         "depthFunc": 7, "vertexColors": 2, "normalScale": 3, "blendSrcAlpha": 201,
+        "blendColor": 255, "blendAlpha": 0.25,
         // three's defaults for what the port has no field for
         "polygonOffset": false, "toneMapped": true, "dithering": true, "envMapIntensity": 2,
     }))
@@ -267,6 +268,8 @@ fn materials_start_from_the_class_and_take_the_json() {
         m.blend_src_alpha,
         Some(three_rs::materials::BlendFactor::One)
     );
+
+    assert_eq!((m.blend_color, m.blend_alpha), (Color::from_hex(255), 0.25));
 
     // A physical material's reflectivity is its ior.
     let physical = material(json!({

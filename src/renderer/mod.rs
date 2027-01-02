@@ -1001,6 +1001,8 @@ struct Draw {
     /// `WebGPUBackend.draw()`'s `setStencilReference( material.stencilRef )`,
     /// set when the material writes the stencil.
     stencil_ref: Option<u32>,
+    /// `WebGPUBackend.draw()`'s `setBlendConstant()`.
+    blend_constant: Option<wgpu::Color>,
     /// The key of the render bundle the draw is recorded in.
     bundle: Option<u64>,
 }
@@ -5642,6 +5644,7 @@ impl Renderer {
                 wireframe: item.primitive.wireframe,
                 stencil_ref: (stencil && item.material.stencil_write)
                     .then_some(item.material.stencil_ref),
+                blend_constant: item.material.blend_constant(),
                 bundle: item.bundle.map(|bundle| bundle.key),
             };
             // A bundled draw is counted when its bundle is recorded.
@@ -5922,6 +5925,9 @@ impl Renderer {
             self.set_draw(&mut pass, draw);
             if let Some(reference) = draw.stencil_ref {
                 pass.set_stencil_reference(reference);
+            }
+            if let Some(constant) = draw.blend_constant {
+                pass.set_blend_constant(constant);
             }
 
             let Some(sub_cameras) = &draw.sub_cameras else {

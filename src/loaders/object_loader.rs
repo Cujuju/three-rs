@@ -476,9 +476,11 @@ fn parse_material(json: &Value, textures: &Textures) -> Result<MeshBasicNodeMate
         specular = "specular",
         specular_color = "specularColor",
         attenuation_color = "attenuationColor",
+        blend_color = "blendColor",
     );
     set!(number:
         roughness = "roughness",
+        blend_alpha = "blendAlpha",
         metalness = "metalness",
         sheen = "sheen",
         sheen_roughness = "sheenRoughness",
@@ -707,10 +709,8 @@ fn check_material_fields(json: &Value) -> Result<(), Error> {
             return Err(unsupported(key, value));
         }
     }
-    for key in ["blendColor", "blendAlpha", "normalMapType"] {
-        if number(json, key)?.is_some_and(|value| value != 0.0) {
-            return Err(unsupported(key, &json[key]));
-        }
+    if number(json, "normalMapType")?.is_some_and(|value| value != 0.0) {
+        return Err(unsupported("normalMapType", &json["normalMapType"]));
     }
     for (key, default) in [
         ("polygonOffset", false),

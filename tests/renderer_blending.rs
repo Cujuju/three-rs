@@ -12,7 +12,7 @@
 use std::rc::Rc;
 
 use three_rs::geometries::plane_geometry;
-use three_rs::materials::Blending;
+use three_rs::materials::{BlendFactor, Blending};
 use three_rs::{
     Color, Mesh, MeshBasicNodeMaterial, PerspectiveCamera, Renderer, RendererParameters, Scene,
     Vector3,
@@ -104,4 +104,16 @@ fn blending_reaches_the_pipeline() {
         r > 200 && g > 200 && b < 40,
         "an additive overlay over red should be yellow, got {r} {g} {b}"
     );
+
+    // `CustomBlending` with `ConstantColorFactor`: the white overlay comes out
+    // in `blendColor`, with `blendAlpha` for its alpha.
+    let constant = render(|material| {
+        material.color = Color::new(1.0, 1.0, 1.0);
+        material.blending = Blending::Custom;
+        material.blend_src = BlendFactor::ConstantColor;
+        material.blend_dst = BlendFactor::Zero;
+        material.blend_color = Color::new(0.0, 1.0, 0.0);
+        material.blend_alpha = 1.0;
+    });
+    assert_eq!(overlap(&constant), overlap(&opaque));
 }

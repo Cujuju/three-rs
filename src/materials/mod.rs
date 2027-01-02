@@ -884,6 +884,11 @@ pub struct MeshBasicNodeMaterial {
     pub blend_dst_alpha: Option<BlendFactor>,
     /// `Material.blendEquationAlpha`.
     pub blend_equation_alpha: Option<BlendEquation>,
+    /// `Material.blendColor` — what the constant blend factors read, for a
+    /// colour's components.
+    pub blend_color: Color,
+    /// `Material.blendAlpha` — the same for its alpha.
+    pub blend_alpha: f64,
     /// `Material.depthTest`.
     pub depth_test: bool,
     /// `Material.depthWrite`.
@@ -1076,6 +1081,8 @@ impl Default for MeshBasicNodeMaterial {
             blend_src_alpha: None,
             blend_dst_alpha: None,
             blend_equation_alpha: None,
+            blend_color: Color::new(0.0, 0.0, 0.0),
+            blend_alpha: 0.0,
             depth_test: true,
             depth_write: true,
             depth_func: DepthFunc::LessEqual,
@@ -1250,6 +1257,19 @@ impl MeshBasicNodeMaterial {
             blend_dst_alpha: self.blend_dst_alpha,
             blend_equation_alpha: self.blend_equation_alpha,
         }
+    }
+
+    /// The pass's blend constant for this material, if its blend reads one.
+    /// Three sets it for every `CustomBlending` material.
+    pub(crate) fn blend_constant(&self) -> Option<wgpu::Color> {
+        let blend = self.blend_state()?;
+        let read = blend.color.uses_constant() || blend.alpha.uses_constant();
+        read.then_some(wgpu::Color {
+            r: self.blend_color.r,
+            g: self.blend_color.g,
+            b: self.blend_color.b,
+            a: self.blend_alpha,
+        })
     }
 
     /// `WebGPUPipelineUtils.createRenderPipeline()`'s `materialBlending`: the
