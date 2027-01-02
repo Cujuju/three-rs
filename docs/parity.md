@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| addons/other | 107 | 31 | 7 | 47 | 22 | 36% |
+| **total** | **1340** | **918** | **138** | **169** | **115** | **75%** |
 
 TSL by family:
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 27 Present, 7 Partial, 51 Absent, 22 N.A..
+107 rows: 31 Present, 7 Partial, 47 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -842,13 +842,13 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SimplifyModifier` | Absent | — | — |  |
 | `TessellateModifier` | Absent | — | — |  |
 | `Capsule` | Absent | — | — | raw hit is core CapsuleGeometry, not the math Capsule |
-| `ColorConverter` | Absent | — | — |  |
+| `ColorConverter` | Present | addons::math::ColorConverter (src/addons/math/color_converter.rs) | tests/addons_math.rs (against three.js; QUnit port) |  |
 | `ColorSpaces` | Absent | — | — | Display P3/Rec2020/extended sRGB absent; ColorSpace enum has NoColorSpace/Srgb/LinearSrgb only (src/math/color_management.rs:55) |
 | `ConvexHull` | Absent | — | — |  |
 | `ImprovedNoise` | Present | addons::improved_noise::ImprovedNoise (src/addons/improved_noise.rs:55) | webgpu_volume_perlin |  |
-| `Lut` | Absent | — | — |  |
-| `MeshSurfaceSampler` | Absent | — | — |  |
-| `OBB` | Absent | — | — |  |
+| `Lut` | Present | addons::math::Lut (src/addons/math/lut.rs) | tests/addons_math.rs (against three.js) | `create_canvas()` returns RGBA bytes; an added color map belongs to its `Lut`, not to the module |
+| `MeshSurfaceSampler` | Present | addons::math::MeshSurfaceSampler (src/addons/math/mesh_surface_sampler.rs) | tests/addons_math.rs (against three.js) | takes its random source as an argument |
+| `OBB` | Present | addons::math::Obb (src/addons/math/obb.rs) | tests/addons_math.rs (against three.js) |  |
 | `Octree` | Absent | — | — |  |
 | `SimplexNoise` | Present | addons::simplex_noise::SimplexNoise (src/addons/simplex_noise.rs:79) | unit test against three's JS (2D/3D/4D, seeded); DenoiseNode's noise texture | takes its random source as an argument (three reads `Math.random`) |
 | `ConvexObjectBreaker` | Absent | — | — |  |
