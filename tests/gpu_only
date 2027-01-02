@@ -30,6 +30,7 @@ three-rs/renderer_blending
 three-rs/renderer_batched_mesh
 three-rs/renderer_bundle
 three-rs/renderer_depth_textures
+three-rs/renderer_compressed_cube
 three-rs/renderer_compute_birds
 three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry

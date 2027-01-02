@@ -8711,6 +8711,21 @@ impl Renderer {
         let format = texture.gpu_format();
         let mip_level_count = texture.mip_level_count();
 
+        // As for a 2D texture: fail here, not as a wgpu validation error.
+        let missing = format.required_features() - self.device.features();
+        assert!(
+            missing.is_empty(),
+            "three-rs: a {format:?} cube texture needs {missing:?}, which this device does not have"
+        );
+        // COPY_SRC lets tests read a PMREM face back
+        // (`read_cube_pixels_rgba16f`).
+        let mut usage = wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::TEXTURE_BINDING;
+        if texture.borrow().compressed_format.is_none() {
+            usage |= wgpu::TextureUsages::RENDER_ATTACHMENT;
+        }
+
         let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("three-rs cube texture"),
             size: wgpu::Extent3d {
@@ -8722,21 +8737,9 @@ impl Renderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            // COPY_SRC lets tests read a PMREM face back
-            // (`read_cube_pixels_rgba16f`).
-            usage: wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage,
             view_formats: &[],
         });
-
-        // The row stride comes from the format, not from a hardcoded RGBA8:
-        // an `HDRCubeTextureLoader` face is `rgba16float`, eight bytes a texel,
-        // and a four-byte stride would shear every face into diagonal garbage.
-        let bytes_per_texel = format
-            .block_copy_size(None)
-            .expect("three-rs: the cube texture format has no single block size");
 
         let has_mipmaps = {
             let inner = texture.inner().borrow();
@@ -8751,16 +8754,9 @@ impl Renderer {
                 if image.data.is_empty() {
                     continue;
                 }
-                write_face(&self.queue, &gpu, 0, layer as u32, image, bytes_per_texel);
+                write_face(&self.queue, &gpu, 0, layer as u32, image);
                 for (j, level) in inner.mipmaps.iter().enumerate() {
-                    write_face(
-                        &self.queue,
-                        &gpu,
-                        j as u32 + 1,
-                        layer as u32,
-                        &level[layer],
-                        bytes_per_texel,
-                    );
+                    write_face(&self.queue, &gpu, j as u32 + 1, layer as u32, &level[layer]);
                 }
             }
             !inner.mipmaps.is_empty()
@@ -10508,14 +10504,25 @@ fn depth_buffer_format(stencil: bool, reversed: bool) -> wgpu::TextureFormat {
 /// size of the level it goes to, so the extent comes from the image and not
 /// from the texture descriptor (`_copyImageToTexture()` does the same,
 /// `( mipLevel > 0 ) ? image.width : textureDescriptorGPU.size.width`).
+///
+/// The row stride comes from the format: an `HDRCubeTextureLoader` face has
+/// eight bytes a texel, and a `CompressedCubeTexture`'s rows are rows of
+/// blocks, its extent rounded up to whole ones
+/// (`_copyCompressedBufferToTexture()`).
 fn write_face(
     queue: &wgpu::Queue,
     gpu: &wgpu::Texture,
     mip_level: u32,
     layer: u32,
     image: &crate::textures::Image,
-    bytes_per_texel: u32,
 ) {
+    let format = gpu.format();
+    let (block_width, block_height) = format.block_dimensions();
+    let block_bytes = format
+        .block_copy_size(None)
+        .expect("three-rs: the cube texture format has no single block size");
+    let blocks_x = image.width.div_ceil(block_width);
+    let blocks_y = image.height.div_ceil(block_height);
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: gpu,
@@ -10530,12 +10537,12 @@ fn write_face(
         &image.data,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(image.width * bytes_per_texel),
-            rows_per_image: Some(image.height),
+            bytes_per_row: Some(blocks_x * block_bytes),
+            rows_per_image: Some(blocks_y),
         },
         wgpu::Extent3d {
-            width: image.width,
-            height: image.height,
+            width: blocks_x * block_width,
+            height: blocks_y * block_height,
             depth_or_array_layers: 1,
         },
     );
