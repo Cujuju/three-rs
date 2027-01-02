@@ -38,6 +38,7 @@ mod lod_transition;
 mod rnoise;
 mod soft_particles;
 mod specular_helpers;
+mod stack;
 mod utils;
 mod wrappers;
 pub use depth_aware_blur::depth_aware_blur;
@@ -48,6 +49,7 @@ pub use lod_transition::*;
 pub use rnoise::*;
 pub use soft_particles::{soft_particles, SoftParticlesOptions};
 pub use specular_helpers::*;
+pub use stack::*;
 pub use utils::*;
 pub use wrappers::*;
 

@@ -233,6 +233,41 @@
 
 			} );
 			probe( 'analytic_noise', () => bindAnalyticNoise( uniform( new THREE.Vector2( 800, 500 ) ), 47 )( uv(), int( 3 ) ) );
+			probe( 'switch_case', () => Fn( () => {
+				const c = vec3( 0 ).toVar( 'c' );
+				T.Switch( int( x().mul( 4 ) ) )
+					.Case( 0, () => { c.assign( vec3( 1, 0, 0 ) ); } )
+					.Case( 1, 2, () => { c.assign( vec3( 0, 1, 0 ) ); } )
+					.Default( () => { c.assign( vec3( 0, 0, 1 ) ); } );
+				return vec4( c, 1 );
+			} )() );
+			probe( 'else_if', () => Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				T.If( x().lessThan( 0.25 ), () => { c.assign( 0.25 ); } )
+					.ElseIf( x().lessThan( 0.5 ), () => { c.assign( 0.5 ); } )
+					.Else( () => { c.assign( 1 ); } );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'stack_node', () => {
+				const c = T.property( 'float', 'c' );
+				const s = T.stack();
+				s.assign( c, x() );
+				s.If( y().greaterThan( 0.5 ), () => { c.assign( 1 ); } );
+				s.outputNode = c;
+				return vec4( s, 0, 0, 1 );
+			} );
+			probe( 'parameter', () => Fn( () => {
+				const c = float( 0 ).toVar( 'c' );
+				T.Loop( { start: int( 0 ), end: int( 4 ), name: 'k' }, () => { c.addAssign( float( T.parameter( 'int', 'k' ) ) ); } );
+				return vec4( c, 0, 0, 1 );
+			} )() );
+			probe( 'overloading_fn', () => {
+				const one = Fn( ( [ a ] ) => a.mul( 2 ) ).setLayout( { name: 'pick_float', type: 'float', inputs: [ { name: 'a', type: 'float' } ] } );
+				const two = Fn( ( [ a ] ) => a.x.add( a.y ) ).setLayout( { name: 'pick_vec2', type: 'float', inputs: [ { name: 'a', type: 'vec2' } ] } );
+				const both = Fn( ( [ a, b ] ) => a.add( b ) ).setLayout( { name: 'pick_both', type: 'float', inputs: [ { name: 'a', type: 'float' }, { name: 'b', type: 'float' } ] } );
+				const pick = T.overloadingFn( [ one, two, both ] );
+				return vec4( pick( x() ), pick( uv() ), pick( x(), y() ), pick( int( 1 ) ) );
+			} );
 
 			// Compute probes: each is `Fn( build )().compute( count ).setName( name )`,
 			// dispatched once after `renderer.init()`; the dump names its module

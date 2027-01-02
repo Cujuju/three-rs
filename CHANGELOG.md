@@ -6,6 +6,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- TSL `stack` with `if_`, `else_if`, `else_`, `switch`, `case` and
+  `default_case`; `switch` on its own; `parameter`; and `overloading_fn`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

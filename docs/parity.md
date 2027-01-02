@@ -21,21 +21,21 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
 | loaders | 20 | 3 | 3 | 11 | 3 | 18% |
 | renderers | 41 | 12 | 7 | 4 | 18 | 52% |
-| nodes | 142 | 106 | 26 | 4 | 6 | 78% |
-| tsl | 702 | 589 | 55 | 33 | 25 | 87% |
+| nodes | 142 | 107 | 25 | 4 | 6 | 79% |
+| tsl | 702 | 593 | 54 | 30 | 25 | 88% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **919** | **136** | **170** | **115** | **75%** |
 
 TSL by family:
 
 | family | rows | Present | Partial | Absent | N.A. |
 |---|---|---|---|---|---|
 | math | 109 | 108 | 1 | 0 | 0 |
-| operators | 66 | 51 | 1 | 2 | 12 |
-| conditionals/flow | 12 | 9 | 1 | 2 | 0 |
+| operators | 66 | 52 | 1 | 1 | 12 |
+| conditionals/flow | 12 | 12 | 0 | 0 | 0 |
 | textures | 23 | 17 | 2 | 4 | 0 |
 | lighting/material | 122 | 104 | 10 | 8 | 0 |
 | accessors | 99 | 81 | 9 | 8 | 1 |
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 106 Present, 26 Partial, 4 Absent, 6 N.A..
+142 rows: 107 Present, 25 Partial, 4 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -541,7 +541,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `OverrideContextNode` | Partial | OverrideNodes / with_override_nodes (src/nodes/tsl.rs:85,113) | webgpu_deferred | fixed to positionView/positionViewDirection/normalView |
 | `ParameterNode` | Present | Node::Param (src/nodes/node.rs) | webgpu_tsl_interoperability |  |
 | `PropertyNode` | Present | Node::Property (src/nodes/node.rs), property (src/nodes/tsl.rs:772) | all *_wgsl gates |  |
-| `StackNode` | Present | Node::Block (src/nodes/node.rs) + builder stacks | all *_wgsl gates |  |
+| `StackNode` | Present | StackNode (src/nodes/tsl/stack.rs:47), Node::Block (src/nodes/node.rs) + builder stacks | all *_wgsl gates; tests/nodes_tsl_batch.rs |  |
 | `StackTrace` | N.A. | — | — | JS diagnostics |
 | `StructNode` | Absent | — | — | no struct value constructor; struct_type only declares storage layouts |
 | `StructTypeNode` | Present | struct_type (src/nodes/tsl.rs:6557) | webgpu_struct_drawindirect |  |
@@ -634,7 +634,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DebugNode` | Present | Node::Debug (src/nodes/node.rs), debug (src/nodes/tsl/utils.rs:271,212) | tests/nodes_tsl_batch.rs |  |
 | `EventNode` | Partial | EventNode / on_*_update (src/nodes/tsl/utils.rs:350), on_before_render (src/renderer/render_pipeline.rs:89) | tests/nodes_frame.rs, tests/renderer_pipeline_hooks.rs | callbacks get the Renderer, not the NodeFrame; the render-pipeline events are pipeline methods |
 | `FlipNode` | Present | flip_y (src/nodes/tsl.rs:2872) | webgpu_materials |  |
-| `FunctionOverloadingNode` | Partial | by_position (src/nodes/materialx/mx_noise.rs:786) | tests/nodes_mx_noise.rs | internal MaterialX use only; no overloadingFn() |
+| `FunctionOverloadingNode` | Present | OverloadedFn (src/nodes/tsl/stack.rs:187) | tests/nodes_tsl_batch.rs; tests/nodes_mx_noise.rs |  |
 | `JoinNode` | Present | Node::Join (src/nodes/node.rs), vec4 (src/nodes/tsl.rs:394) | all *_wgsl gates |  |
 | `LoopNode` | Present | Node::Loop (src/nodes/node.rs), loop_index (src/nodes/tsl.rs:7416) | webgpu_volume_perlin, webgpu_tsl_raging_sea |  |
 | `MaxMipLevelNode` | Present | max_mip_level (src/nodes/tsl.rs:5677) | tests/nodes_tsl_batch.rs | a live object uniform, read when the buffer is written |
@@ -1102,9 +1102,9 @@ Partial: `bitcast`.
 
 ### operators
 
-51 of 54 applicable present (1 Partial, 2 Absent, 12 N.A.).
+52 of 54 applicable present (1 Partial, 1 Absent, 12 N.A.).
 
-Missing (Absent): `Switch`, `Stack`.
+Missing (Absent): `Stack`.
 
 Partial: `mat4`.
 
@@ -1125,7 +1125,7 @@ Partial: `mat4`.
 | `setCurrentStack` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `getCurrentStack` | N.A. | — | — | JS metaprogramming; TSLCore.js |
 | `If` | Present | if_else (src/nodes/tsl.rs:8433) | webgpu_texturegather (graded) | a condition that is not a bool is converted, as in three |
-| `Switch` | Absent | — | — | comment only: src/animation/animation_action.rs (false positive) |
+| `Switch` | Present | switch (src/nodes/tsl/stack.rs:108) | tests/nodes_tsl_batch.rs |  |
 | `Stack` | Absent | — | — | bodies are Vec<NodeRef>; block() at src/nodes/tsl.rs:8253 |
 | `color` | Present | color (src/nodes/tsl/wrappers.rs:82) | tests/nodes_tsl_batch.rs | takes hex only |
 | `float` | Present | float (src/nodes/tsl.rs:363) | tests/nodes_custom.rs, webgpu_compute_texture (graded) |  |
@@ -1179,17 +1179,13 @@ Partial: `mat4`.
 
 ### conditionals/flow
 
-9 of 12 applicable present (1 Partial, 2 Absent, 0 N.A.).
-
-Missing (Absent): `parameter`, `stack`.
-
-Partial: `overloadingFn`.
+12 of 12 applicable present (0 Partial, 0 Absent, 0 N.A.).
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `parameter` | Absent | — | — | Fn parameters are Rust closures |
-| `stack` | Absent | — | — | bodies are Vec<NodeRef>; block() at src/nodes/tsl.rs:8253 |
-| `overloadingFn` | Partial | by_position (src/nodes/materialx/mx_noise.rs:786, internal) | — | internal dispatch in MaterialX only |
+| `parameter` | Present | parameter (src/nodes/tsl/stack.rs:179) | tests/nodes_tsl_batch.rs |  |
+| `stack` | Present | stack (src/nodes/tsl/stack.rs:56) | tests/nodes_tsl_batch.rs |  |
+| `overloadingFn` | Present | overloading_fn (src/nodes/tsl/stack.rs:204) | tests/nodes_tsl_batch.rs |  |
 | `Loop` | Present | loop_n (src/nodes/tsl.rs:8258) | webgpu_volume_perlin (graded) |  |
 | `Continue` | Present | continue_loop (src/nodes/tsl.rs:8419) | tests/nodes_display_wgsl.rs |  |
 | `Break` | Present | break_loop (src/nodes/tsl.rs:8414) | webgpu_volume_perlin (graded) |  |
