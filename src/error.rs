@@ -84,6 +84,14 @@ pub enum Error {
         /// What is wrong with the range.
         reason: &'static str,
     },
+    /// A geometry, or a set of attributes, that an addon cannot work on. `reason`
+    /// is three.js' own message where it has one, less its prefix.
+    InvalidGeometry {
+        /// The three.js name of the addon, e.g. `"BufferGeometryUtils"`.
+        operation: &'static str,
+        /// What is wrong with it.
+        reason: String,
+    },
     /// An IES photometric profile `IesLoader` could not read.
     Ies {
         /// What is wrong with it.
@@ -272,6 +280,9 @@ impl fmt::Display for Error {
             Self::Zip { reason } => write!(f, "cannot read the zip archive: {reason}"),
             Self::Lut { loader, reason } => write!(f, "THREE.{loader}: {reason}"),
             Self::LightProbeGrid { reason } => write!(f, "THREE.LightProbeGrid: {reason}"),
+            Self::InvalidGeometry { operation, reason } => {
+                write!(f, "THREE.{operation}: {reason}")
+            }
             Self::Ies { reason } => write!(f, "THREE.IESLoader: {reason}"),
             Self::UnsupportedFormat { what, value } => {
                 write!(f, "unsupported {what}: {value}")
