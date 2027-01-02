@@ -8,6 +8,7 @@
 # Vulkan, except those with a reason after the name, which the reason explains.
 # A name that is not a test target fails both jobs.
 
+three-rs/addons_webgpu_texture_utils
 three-rs/ao_modes_frames
 three-rs/background_blur
 three-rs/baking_pipeline              compared with three's frame from real hardware, with no pixel off; not measured on lavapipe
