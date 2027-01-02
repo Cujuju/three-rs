@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `Object3D::pivot`, the point an object is turned and scaled around.
+  `ObjectLoader` reads it, and `GltfLoader` restores it from the nodes
+  `GLTFExporter` writes for it.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
