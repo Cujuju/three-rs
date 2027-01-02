@@ -14,6 +14,7 @@ use std::fmt;
 
 use std::rc::Rc;
 
+use crate::addons::renderers::Css2DObject;
 use crate::core::BufferGeometry;
 use crate::lights::LightObject;
 use crate::materials::MeshBasicNodeMaterial;
@@ -70,6 +71,10 @@ pub enum Payload {
     /// `BundleGroup extends Group` — the version of what the renderer has
     /// recorded for everything below it.
     BundleGroup(BundleGroup),
+    /// `CSS2DObject extends Object3D` — a 2D label projected by
+    /// [`crate::addons::renderers::Css2DRenderer`]. Ignored by the WebGPU
+    /// renderer and raycaster.
+    Css2DObject(Css2DObject),
 }
 
 impl fmt::Debug for Payload {
@@ -95,6 +100,7 @@ impl fmt::Debug for Payload {
             Payload::ClippingGroup(_) => "ClippingGroup",
             Payload::Lod(_) => "LOD",
             Payload::BundleGroup(_) => "BundleGroup",
+            Payload::Css2DObject(_) => "Css2DObject",
         };
         f.write_str(name)
     }
@@ -198,6 +204,27 @@ impl Payload {
     /// `object.isBundleGroup`.
     pub fn is_bundle_group(&self) -> bool {
         matches!(self, Payload::BundleGroup(_))
+    }
+
+    /// `object.isCSS2DObject`.
+    pub fn is_css2d_object(&self) -> bool {
+        matches!(self, Payload::Css2DObject(_))
+    }
+
+    /// The [`Css2DObject`] this node is, if it is one.
+    pub fn css2d_object(&self) -> Option<&Css2DObject> {
+        match self {
+            Payload::Css2DObject(label) => Some(label),
+            _ => None,
+        }
+    }
+
+    /// The [`Css2DObject`] this node is, mutably, if it is one.
+    pub fn css2d_object_mut(&mut self) -> Option<&mut Css2DObject> {
+        match self {
+            Payload::Css2DObject(label) => Some(label),
+            _ => None,
+        }
     }
 
     /// The `BundleGroup` this node is, if it is one.

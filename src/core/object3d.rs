@@ -135,6 +135,8 @@ pub struct Object3D {
     /// What three.js would get from subclassing: the `Mesh`/`InstancedMesh`
     /// state that makes this node drawable. See [`Payload`].
     pub payload: Payload,
+    /// Optional presentation binding for [`Payload::Css2DObject`].
+    pub css2d: Option<Box<crate::addons::renderers::Css2DBinding>>,
     /// `object._listeners` — the [`SceneEvent`](crate::core::SceneEvent)
     /// listeners, added and dispatched through
     /// [`ObjectRef::add_event_listener`] and its siblings.
@@ -185,6 +187,7 @@ impl std::fmt::Debug for Object3D {
             .field("matrix_world", &self.matrix_world)
             .field("user_data", &self.user_data)
             .field("payload", &self.payload)
+            .field("css2d", &self.css2d.is_some())
             .field("listeners", &self.listeners)
             .field("on_before_render", &self.on_before_render.is_some())
             .field("on_after_render", &self.on_after_render.is_some())
@@ -226,6 +229,7 @@ impl Default for Object3D {
             matrix_world: Matrix4::identity(),
             user_data: serde_json::Map::new(),
             payload: Payload::None,
+            css2d: None,
             listeners: SceneEventListeners::default(),
             on_before_render: None,
             on_after_render: None,
@@ -272,6 +276,7 @@ impl Clone for Object3D {
             // `JSON.parse( JSON.stringify( source.userData ) )`: a deep copy.
             user_data: self.user_data.clone(),
             payload: self.payload.clone(),
+            css2d: self.css2d.clone(),
             listeners: SceneEventListeners::default(),
             on_before_render: None,
             on_after_render: None,
@@ -361,6 +366,23 @@ impl Object3D {
     /// `object.isLineSegments`.
     pub fn is_line_segments(&self) -> bool {
         self.payload.is_line_segments()
+    }
+
+    /// `object.isCSS2DObject` — see [`Payload::is_css2d_object`].
+    pub fn is_css2d_object(&self) -> bool {
+        self.payload.is_css2d_object()
+    }
+
+    /// The [`Css2DObject`](crate::addons::renderers::Css2DObject) state when
+    /// this node is a 2D label.
+    pub fn css2d_object(&self) -> Option<&crate::addons::renderers::Css2DObject> {
+        self.payload.css2d_object()
+    }
+
+    /// The [`Css2DObject`](crate::addons::renderers::Css2DObject) state,
+    /// mutably, when this node is a 2D label.
+    pub fn css2d_object_mut(&mut self) -> Option<&mut crate::addons::renderers::Css2DObject> {
+        self.payload.css2d_object_mut()
     }
 
     /// `Line.geometry` / `Line.material` when this node is a line.

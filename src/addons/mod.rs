@@ -38,6 +38,7 @@ pub mod materials;
 pub mod misc;
 pub mod objects;
 pub mod raymarching;
+pub mod renderers;
 pub mod shadows;
 pub mod simplex_noise;
 pub mod text_geometry;

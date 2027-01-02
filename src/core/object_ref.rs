@@ -68,7 +68,14 @@ impl WeakObjectRef {
 impl ObjectRef {
     /// `object`, moved into a fresh scene-graph node.
     pub fn new(object: Object3D) -> Self {
-        Self(Rc::new(RefCell::new(object)))
+        let label = object.is_css2d_object();
+        let node = Self(Rc::new(RefCell::new(object)));
+        if label {
+            node.add_event_listener(SceneEventType::Removed, |_, root| {
+                crate::addons::renderers::detach_subtree(root);
+            });
+        }
+        node
     }
 
     /// `a === b`: whether two handles are the same object. Was `Rc::ptr_eq`.
