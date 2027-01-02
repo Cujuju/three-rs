@@ -1,5 +1,4 @@
-//! Port of `three.js/src/loaders/ObjectLoader.js` and the parts of
-//! `MaterialLoader.js` and `Material.fromJSON()` it runs: the JSON
+//! Port of `three.js/src/loaders/ObjectLoader.js`: the JSON
 //! `Object3D.toJSON()` and the three.js editor write.
 //!
 //! Ported:
@@ -10,8 +9,7 @@
 //! * images: a file beside the JSON, or a `data:` URI;
 //! * textures: `Texture`, with its transform, wrapping, filters, channel,
 //!   colour space, anisotropy, `flipY` and `generateMipmaps`;
-//! * materials: the mesh types with a kind here, `LineBasicMaterial`,
-//!   `PointsMaterial` and `SpriteMaterial`;
+//! * materials: what [`MaterialLoader`] reads;
 //! * objects: `Object3D`, `Group`, `Bone`, `Mesh`, `Line`, `LineSegments`,
 //!   `Points`, `Sprite`, and the ambient, directional, point, spot and
 //!   hemisphere lights with their targets and shadow settings.
@@ -37,9 +35,10 @@ use std::rc::Rc;
 use serde_json::Value;
 
 use super::gltf_loader::decode_data_uri;
+use super::json_fields::*;
 use super::loader::{parse_json, LoaderSettings};
 use super::texture_loader::decode_image;
-use super::{BufferGeometryLoader, LoadingManager};
+use super::{BufferGeometryLoader, LoadingManager, MaterialLoader};
 use crate::core::{BufferGeometry, Object3D, ObjectRef};
 use crate::error::Error;
 use crate::geometries::{box_geometry, plane_geometry, sphere_geometry_full};
@@ -47,11 +46,8 @@ use crate::lights::{
     AmbientLight, DirectionalLight, HemisphereLight, LightObject, PointLight, ShadowCamera,
     SpotLight,
 };
-use crate::materials::{
-    BlendEquation, BlendFactor, Blending, DepthFunc, MaterialKind, MeshBasicNodeMaterial, Side,
-    StencilFunc, StencilOp,
-};
-use crate::math::{Color, ColorSpace, Euler, EulerOrder, Quaternion, Vector2, Vector3};
+use crate::materials::MeshBasicNodeMaterial;
+use crate::math::{Color, ColorSpace, Euler, EulerOrder, Quaternion};
 use crate::objects::{Bone, Group, Line, LineSegments, Mesh, Payload, Points, Sprite};
 use crate::textures::{Image, MinFilter, Texture, TextureFilter, TextureType, Wrapping};
 
@@ -146,86 +142,6 @@ impl ObjectLoader {
 
         Ok(object)
     }
-}
-
-fn unsupported(what: &'static str, value: &Value) -> Error {
-    Error::UnsupportedFormat {
-        what,
-        value: value.to_string(),
-    }
-}
-
-/// `json[ key ]` as a list; absent or null is the empty one.
-fn list<'a>(json: &'a Value, key: &str) -> &'a [Value] {
-    json[key].as_array().map_or(&[], Vec::as_slice)
-}
-
-/// `json[ key ] !== undefined`. A `NaN` or infinity is written as null, and no
-/// setting read through these helpers can use one, so null is absent too.
-fn get<'a>(json: &'a Value, key: &str) -> Option<&'a Value> {
-    json.get(key).filter(|value| !value.is_null())
-}
-
-fn number(json: &Value, key: &'static str) -> Result<Option<f64>, Error> {
-    get(json, key)
-        .map(|value| value.as_f64().ok_or_else(|| unsupported(key, value)))
-        .transpose()
-}
-
-fn boolean(json: &Value, key: &'static str) -> Result<Option<bool>, Error> {
-    get(json, key)
-        .map(|value| value.as_bool().ok_or_else(|| unsupported(key, value)))
-        .transpose()
-}
-
-fn color(json: &Value, key: &'static str) -> Result<Option<Color>, Error> {
-    get(json, key)
-        .map(|value| {
-            value
-                .as_u64()
-                .and_then(|hex| u32::try_from(hex).ok())
-                .map(Color::from_hex)
-                .ok_or_else(|| unsupported(key, value))
-        })
-        .transpose()
-}
-
-/// `vector.fromArray( json[ key ] )`: the first `N` numbers.
-fn array<const N: usize>(json: &Value, key: &'static str) -> Result<Option<[f64; N]>, Error> {
-    get(json, key)
-        .map(|value| {
-            let mut out = [0.0; N];
-            for (i, slot) in out.iter_mut().enumerate() {
-                *slot = value[i].as_f64().ok_or_else(|| unsupported(key, value))?;
-            }
-            Ok(out)
-        })
-        .transpose()
-}
-
-fn vector2(json: &Value, key: &'static str) -> Result<Option<Vector2>, Error> {
-    Ok(array(json, key)?.map(|[x, y]| Vector2::new(x, y)))
-}
-
-fn vector3(json: &Value, key: &'static str) -> Result<Option<Vector3>, Error> {
-    Ok(array(json, key)?.map(|[x, y, z]| Vector3::new(x, y, z)))
-}
-
-/// One of three's numeric constants, looked up in `table`.
-fn constant<T: Copy>(
-    json: &Value,
-    key: &'static str,
-    table: &[(u64, T)],
-) -> Result<Option<T>, Error> {
-    get(json, key)
-        .map(|value| {
-            value
-                .as_u64()
-                .and_then(|n| table.iter().find(|(constant, _)| *constant == n))
-                .map(|&(_, constant)| constant)
-                .ok_or_else(|| unsupported(key, value))
-        })
-        .transpose()
 }
 
 /// `parseConstant( value, type )`: a texture constant, which older files spell
@@ -437,311 +353,12 @@ fn parse_textures(json: &Value, images: &HashMap<String, Image>) -> Result<Textu
 
 fn parse_materials(json: &Value, textures: &Textures) -> Result<Materials, Error> {
     let mut materials = Materials::new();
+    let mut loader = MaterialLoader::new();
+    loader.set_textures(textures.clone());
     for data in list(json, "materials") {
-        materials.insert(uuid(data), parse_material(data, textures)?);
+        materials.insert(uuid(data), loader.parse(data)?);
     }
     Ok(materials)
-}
-
-/// `MaterialLoader.createMaterialFromType( type )`: the class's defaults, that
-/// `fromJSON()` then writes over.
-fn create_material_from_type(kind: &Value) -> Result<MeshBasicNodeMaterial, Error> {
-    let white = Color::from_hex(0xffffff);
-    Ok(match kind.as_str() {
-        Some("MeshBasicMaterial") => MeshBasicNodeMaterial::new(),
-        Some("MeshPhongMaterial") => MeshBasicNodeMaterial::phong(white),
-        Some("MeshLambertMaterial") => MeshBasicNodeMaterial::lambert(white),
-        Some("MeshToonMaterial") => MeshBasicNodeMaterial::toon(white, None),
-        Some("MeshMatcapMaterial") => MeshBasicNodeMaterial::matcap(white, None),
-        Some("MeshStandardMaterial") => MeshBasicNodeMaterial::standard(white, 1.0, 0.0),
-        Some("MeshPhysicalMaterial") => MeshBasicNodeMaterial::physical(white, 1.0, 0.0),
-        Some("MeshNormalMaterial") => MeshBasicNodeMaterial::normal(),
-        Some("LineBasicMaterial") => MeshBasicNodeMaterial::line(white),
-        Some("PointsMaterial") => MeshBasicNodeMaterial::points(),
-        Some("SpriteMaterial") => MeshBasicNodeMaterial::sprite(),
-        _ => return Err(unsupported("ObjectLoader material type", kind)),
-    })
-}
-
-/// `material.fromJSON( json, textures )`, in its order.
-fn parse_material(json: &Value, textures: &Textures) -> Result<MeshBasicNodeMaterial, Error> {
-    let mut m = create_material_from_type(&json["type"])?;
-
-    // `if ( json.key !== undefined ) this.field = json.key`
-    macro_rules! set {
-        ($read:ident: $($field:ident = $key:literal),* $(,)?) => {
-            $(if let Some(value) = $read(json, $key)? {
-                m.$field = value;
-            })*
-        };
-    }
-    // `this.field = textures[ json.key ] || null`
-    macro_rules! maps {
-        ($($field:ident = $key:literal),* $(,)?) => {
-            $(if let Some(uuid) = get(json, $key) {
-                m.$field = uuid.as_str().and_then(|uuid| textures.get(uuid)).cloned();
-            })*
-        };
-    }
-
-    check_material_fields(json)?;
-
-    set!(color:
-        color = "color",
-        sheen_color = "sheenColor",
-        emissive = "emissive",
-        specular = "specular",
-        specular_color = "specularColor",
-        attenuation_color = "attenuationColor",
-    );
-    set!(number:
-        roughness = "roughness",
-        metalness = "metalness",
-        sheen = "sheen",
-        sheen_roughness = "sheenRoughness",
-        retroreflectivity = "retroreflectivity",
-        dispersion = "dispersion",
-        specular_intensity = "specularIntensity",
-        shininess = "shininess",
-        clearcoat = "clearcoat",
-        clearcoat_roughness = "clearcoatRoughness",
-        diffuse_roughness = "diffuseRoughness",
-        iridescence = "iridescence",
-        iridescence_ior = "iridescenceIOR",
-        iridescence_thickness_minimum = "iridescenceThicknessMinimum",
-        iridescence_thickness_maximum = "iridescenceThicknessMaximum",
-        transmission = "transmission",
-        thickness = "thickness",
-        attenuation_distance = "attenuationDistance",
-        anisotropy = "anisotropy",
-        anisotropy_rotation = "anisotropyRotation",
-        opacity = "opacity",
-        alpha_test = "alphaTest",
-        rotation = "rotation",
-        linewidth = "linewidth",
-        size = "size",
-        bump_scale = "bumpScale",
-        displacement_scale = "displacementScale",
-        displacement_bias = "displacementBias",
-        emissive_intensity = "emissiveIntensity",
-        refraction_ratio = "refractionRatio",
-        light_map_intensity = "lightMapIntensity",
-        ao_map_intensity = "aoMapIntensity",
-    );
-    if let Some([minimum, maximum]) = array(json, "iridescenceThicknessRange")? {
-        // deprecated upstream since r187
-        m.iridescence_thickness_minimum = minimum;
-        m.iridescence_thickness_maximum = maximum;
-    }
-    // An infinite distance is serialized as null.
-    if json.get("attenuationDistance") == Some(&Value::Null) {
-        m.attenuation_distance = f64::INFINITY;
-    }
-
-    set!(boolean:
-        fog = "fog",
-        flat_shading = "flatShading",
-        transparent = "transparent",
-        alpha_hash = "alphaHash",
-        depth_test = "depthTest",
-        depth_write = "depthWrite",
-        color_write = "colorWrite",
-        stencil_write = "stencilWrite",
-        wireframe = "wireframe",
-        alpha_to_coverage = "alphaToCoverage",
-        premultiplied_alpha = "premultipliedAlpha",
-        force_single_pass = "forceSinglePass",
-        visible = "visible",
-        size_attenuation = "sizeAttenuation",
-    );
-    match get(json, "vertexColors") {
-        None => {}
-        // `NoColors`, `FaceColors` and `VertexColors`, before r114
-        Some(Value::Number(n)) => m.vertex_colors = n.as_f64() > Some(0.0),
-        Some(_) => m.vertex_colors = boolean(json, "vertexColors")?.unwrap_or(false),
-    }
-
-    use {
-        BlendEquation as Eq, BlendFactor as F, DepthFunc as D, StencilFunc as S, StencilOp as Op,
-    };
-    const BLENDING: [(u64, Blending); 6] = [
-        (0, Blending::No),
-        (1, Blending::Normal),
-        (2, Blending::Additive),
-        (3, Blending::Subtractive),
-        (4, Blending::Multiply),
-        (5, Blending::Custom),
-    ];
-    const SIDE: [(u64, Side); 3] = [(0, Side::Front), (1, Side::Back), (2, Side::Double)];
-    const DEPTH: [(u64, DepthFunc); 8] = [
-        (0, D::Never),
-        (1, D::Always),
-        (2, D::Less),
-        (3, D::LessEqual),
-        (4, D::Equal),
-        (5, D::GreaterEqual),
-        (6, D::Greater),
-        (7, D::NotEqual),
-    ];
-    const FACTOR: [(u64, BlendFactor); 15] = [
-        (200, F::Zero),
-        (201, F::One),
-        (202, F::SrcColor),
-        (203, F::OneMinusSrcColor),
-        (204, F::SrcAlpha),
-        (205, F::OneMinusSrcAlpha),
-        (206, F::DstAlpha),
-        (207, F::OneMinusDstAlpha),
-        (208, F::DstColor),
-        (209, F::OneMinusDstColor),
-        (210, F::SrcAlphaSaturate),
-        (211, F::ConstantColor),
-        (212, F::OneMinusConstantColor),
-        (213, F::ConstantAlpha),
-        (214, F::OneMinusConstantAlpha),
-    ];
-    const EQUATION: [(u64, BlendEquation); 5] = [
-        (100, Eq::Add),
-        (101, Eq::Subtract),
-        (102, Eq::ReverseSubtract),
-        (103, Eq::Min),
-        (104, Eq::Max),
-    ];
-    const STENCIL_FUNC: [(u64, StencilFunc); 8] = [
-        (512, S::Never),
-        (513, S::Less),
-        (514, S::Equal),
-        (515, S::LessEqual),
-        (516, S::Greater),
-        (517, S::NotEqual),
-        (518, S::GreaterEqual),
-        (519, S::Always),
-    ];
-    const STENCIL_OP: [(u64, StencilOp); 8] = [
-        (0, Op::Zero),
-        (7680, Op::Keep),
-        (7681, Op::Replace),
-        (7682, Op::Increment),
-        (7683, Op::Decrement),
-        (34055, Op::IncrementWrap),
-        (34056, Op::DecrementWrap),
-        (5386, Op::Invert),
-    ];
-    macro_rules! constants {
-        ($($field:ident = $key:literal in $table:ident),* $(,)?) => {
-            $(if let Some(value) = constant(json, $key, &$table)? {
-                m.$field = value.into();
-            })*
-        };
-    }
-    constants!(
-        blending = "blending" in BLENDING,
-        side = "side" in SIDE,
-        depth_func = "depthFunc" in DEPTH,
-        blend_src = "blendSrc" in FACTOR,
-        blend_dst = "blendDst" in FACTOR,
-        blend_equation = "blendEquation" in EQUATION,
-        blend_src_alpha = "blendSrcAlpha" in FACTOR,
-        blend_dst_alpha = "blendDstAlpha" in FACTOR,
-        blend_equation_alpha = "blendEquationAlpha" in EQUATION,
-        stencil_func = "stencilFunc" in STENCIL_FUNC,
-        stencil_fail = "stencilFail" in STENCIL_OP,
-        stencil_z_fail = "stencilZFail" in STENCIL_OP,
-        stencil_z_pass = "stencilZPass" in STENCIL_OP,
-    );
-    if let Some(mask) = number(json, "stencilWriteMask")? {
-        m.stencil_write_mask = mask as u32;
-    }
-    if let Some(reference) = number(json, "stencilRef")? {
-        m.stencil_ref = reference as u32;
-    }
-    if let Some(mask) = number(json, "stencilFuncMask")? {
-        m.stencil_func_mask = mask as u32;
-    }
-
-    if let Some(reflectivity) = number(json, "reflectivity")? {
-        if m.kind == MaterialKind::Physical {
-            // `MeshPhysicalMaterial`'s setter: its reflectivity is its ior.
-            m.ior = (1.0 + 0.4 * reflectivity) / (1.0 - 0.4 * reflectivity);
-        } else {
-            m.reflectivity = reflectivity;
-        }
-    }
-
-    maps!(
-        map = "map",
-        matcap = "matcap",
-        alpha_map = "alphaMap",
-        bump_map = "bumpMap",
-        normal_map = "normalMap",
-        displacement_map = "displacementMap",
-        roughness_map = "roughnessMap",
-        metalness_map = "metalnessMap",
-        emissive_map = "emissiveMap",
-        specular_map = "specularMap",
-        specular_color_map = "specularColorMap",
-        light_map = "lightMap",
-        ao_map = "aoMap",
-        gradient_map = "gradientMap",
-        clearcoat_map = "clearcoatMap",
-        clearcoat_roughness_map = "clearcoatRoughnessMap",
-        clearcoat_normal_map = "clearcoatNormalMap",
-        iridescence_thickness_map = "iridescenceThicknessMap",
-        transmission_map = "transmissionMap",
-        thickness_map = "thicknessMap",
-        anisotropy_map = "anisotropyMap",
-    );
-    match get(json, "normalScale") {
-        None => {}
-        // the Blender exporter's scalar, three.js issue 7459
-        Some(Value::Number(n)) => {
-            let scale = n.as_f64().unwrap_or(1.0);
-            m.normal_scale = Vector2::new(scale, scale);
-        }
-        Some(_) => set!(vector2: normal_scale = "normalScale"),
-    }
-    set!(vector2: clearcoat_normal_scale = "clearcoatNormalScale");
-
-    Ok(m)
-}
-
-/// The settings `fromJSON()` reads that no field here holds: an error unless
-/// they hold the default. The ones `WebGPURenderer` never reads
-/// (`wireframeLinewidth`, `linecap`, `linejoin`, `dithering`, …) and the ones
-/// that only qualify a rejected one (`combine`, `envMapIntensity`,
-/// `clipShadows`, …) are not listed.
-fn check_material_fields(json: &Value) -> Result<(), Error> {
-    for key in [
-        "envMap",
-        "specularIntensityMap",
-        "diffuseRoughnessMap",
-        "iridescenceMap",
-        "sheenColorMap",
-        "sheenRoughnessMap",
-        "shadowSide",
-    ] {
-        if let Some(value) = get(json, key) {
-            return Err(unsupported(key, value));
-        }
-    }
-    for key in ["blendColor", "blendAlpha", "normalMapType"] {
-        if number(json, key)?.is_some_and(|value| value != 0.0) {
-            return Err(unsupported(key, &json[key]));
-        }
-    }
-    for (key, default) in [
-        ("polygonOffset", false),
-        ("allowOverride", true),
-        ("toneMapped", true),
-    ] {
-        if boolean(json, key)?.is_some_and(|value| value != default) {
-            return Err(unsupported(key, &json[key]));
-        }
-    }
-    if !list(json, "clippingPlanes").is_empty() {
-        return Err(unsupported("clippingPlanes", &json["clippingPlanes"]));
-    }
-    Ok(())
 }
 
 fn get_geometry(data: &Value, geometries: &Geometries) -> Result<Rc<BufferGeometry>, Error> {
