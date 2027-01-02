@@ -25,7 +25,8 @@ import { pathToFileURL } from 'node:url';
 import { runScenario } from './controls_reference/run.mjs';
 
 const CONTROLS = {
-	orbit: 'OrbitControls'
+	orbit: 'OrbitControls',
+	map: 'MapControls'
 };
 
 const [ threeDir, control ] = process.argv.slice( 2 );

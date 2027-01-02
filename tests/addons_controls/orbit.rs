@@ -1,11 +1,15 @@
 //! `OrbitControls`: events, touch, the cursor and the public methods.
-//! `tests/addons_orbit_controls.rs` covers the rest of the class.
+//! `tests/addons_orbit_controls.rs` covers the rest of the class. And
+//! `MapControls`, which derefs to one.
+
+use std::ops::DerefMut;
 
 use serde_json::{json, Map, Value};
 use three_rs::addons::controls::{
-    ControlsEvent, CursorStyle, Key, KeyEvent, OrbitControls, PointerEvent, PointerType,
+    ControlsEvent, CursorStyle, Key, KeyEvent, MapControls, OrbitControls, PointerEvent,
+    PointerType,
 };
-use three_rs::cameras::PerspectiveCamera;
+use three_rs::cameras::{CameraMut, PerspectiveCamera};
 use three_rs::core::ObjectRef;
 
 use crate::replay::{
@@ -14,15 +18,28 @@ use crate::replay::{
 };
 
 struct Orbit {
-    controls: OrbitControls,
+    controls: Box<dyn DerefMut<Target = OrbitControls>>,
     camera: Camera,
     _parent: Option<ObjectRef>,
 }
 
 impl Orbit {
-    fn new(setup: &Value) -> Self {
+    fn orbit_controls(setup: &Value) -> Self {
+        Self::new(setup, |camera| {
+            Box::new(Box::new(OrbitControls::new(camera)))
+        })
+    }
+
+    fn map_controls(setup: &Value) -> Self {
+        Self::new(setup, |camera| Box::new(MapControls::new(camera)))
+    }
+
+    fn new(
+        setup: &Value,
+        controls: impl FnOnce(&mut CameraMut<'_>) -> Box<dyn DerefMut<Target = OrbitControls>>,
+    ) -> Self {
         let (mut camera, _parent) = Camera::new(setup);
-        let mut controls = OrbitControls::new(&mut camera.as_mut());
+        let mut controls = controls(&mut camera.as_mut());
         controls.set_element_size(WIDTH, HEIGHT);
         Self {
             controls,
@@ -133,7 +150,12 @@ impl Driver for Orbit {
 
 #[test]
 fn orbit_controls_match_three_js() {
-    assert_matches_three_js("orbit", |setup| Box::new(Orbit::new(setup)));
+    assert_matches_three_js("orbit", |setup| Box::new(Orbit::orbit_controls(setup)));
+}
+
+#[test]
+fn map_controls_match_three_js() {
+    assert_matches_three_js("map", |setup| Box::new(Orbit::map_controls(setup)));
 }
 
 fn camera() -> PerspectiveCamera {

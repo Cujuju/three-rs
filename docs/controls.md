@@ -1,10 +1,10 @@
 # Controls
 
 `three_rs::addons::controls` ports three.js' `examples/jsm/controls/` classes
-that the WebGPU example pages need: `OrbitControls`, `FirstPersonControls`,
-`FlyControls` and `TransformControls`. The
-`three-rs-controls` workspace crate (`addons/controls/`) is a different thing,
-a map camera over a ground that is not a port; see the README's "Addons".
+that the WebGPU example pages need, and more: `OrbitControls`, `MapControls`,
+`FirstPersonControls`, `FlyControls` and `TransformControls`. The
+`three-rs-controls` workspace crate (`addons/controls/`) is a different thing, a
+map camera over a ground that is not a port; see the README's "Addons".
 
 ## The shape every port shares
 
@@ -187,6 +187,15 @@ Differences, all in the struct's doc comment:
   `on_pointer_move` no longer drags, so a host can stop a drag from outside.
   As in three, `dragging` and `axis` stay as they are until the next up.
 
+## MapControls
+
+`examples/jsm/controls/MapControls.js`: an `OrbitControls` with other defaults
+(the left button and one finger pan, the right button orbits,
+`screen_space_panning` is off) and a mouse pan that keeps the ground point under
+the pointer there, on the plane through the target with the camera's up as its
+normal. `MapControls::new(&mut camera)` derefs to the `OrbitControls` it is.
+`three-rs-controls` has a `MapControls` of its own design.
+
 ## The gate
 
 Each port is checked against three's own class, run under node:
@@ -198,6 +207,7 @@ Each port is checked against three's own class, run under node:
 | `FirstPersonControls` | `tools/first_person_controls_reference.mjs` | `tests/fixtures/first_person_controls.json` | `tests/addons_first_person_controls.rs` | 1e-9 |
 | `FlyControls` | `tools/fly_controls_reference.mjs` | `tests/fixtures/fly_controls.json` | `tests/addons_fly_controls.rs` | 1e-9 |
 | `TransformControls` | `tools/transform_controls_reference.mjs` | `tests/fixtures/transform_controls.json` | `tests/addons_transform_controls.rs` | 1e-9 |
+| `MapControls` | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 
 A script loads the class out of the three.js checkout (`THREE_JS_DIR`, at the
 revision CI pins), constructs it with no element so it registers no listeners,
