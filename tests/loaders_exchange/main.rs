@@ -9,6 +9,7 @@
 
 mod bvh;
 mod describe;
+mod mdd;
 
 use serde_json::Value;
 use three_rs::testing::three_js_dir;

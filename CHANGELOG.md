@@ -58,6 +58,7 @@ have their own sections after the release they ship with. The format follows [Ke
   materials with `set_materials`.
 - `Error::Parse`, for a file a loader without a variant of its own rejects.
 - `BvhLoader`, for Biovision motion capture: a skeleton and its clip.
+- `MddLoader`, for MDD vertex caches: morph targets and their clip.
 
 ### Changed
 
