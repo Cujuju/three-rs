@@ -54,6 +54,7 @@ damaged! {
     collada: |bytes| ColladaLoader::new().parse(&String::from_utf8_lossy(bytes), "");
     dds: |bytes| DdsLoader::new().parse(bytes, true);
     drc: |bytes| DracoLoader::new().parse(bytes);
+    kmz: |bytes| KmzLoader::new().parse(bytes);
     ksplat: |bytes| KsplatLoader::new().parse(bytes);
     ktx: |bytes| KtxLoader::new().parse(bytes, true);
     md2: |bytes| Md2Loader::new().parse(bytes);
