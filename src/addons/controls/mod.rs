@@ -8,6 +8,7 @@ mod events;
 mod first_person_controls;
 mod fly_controls;
 mod key_code;
+mod map_controls;
 mod orbit_controls;
 mod transform_controls;
 
@@ -16,6 +17,7 @@ pub use first_person_controls::FirstPersonControls;
 pub use fly_controls::{FlyControls, MoveState};
 pub use key_code::KeyCode;
 
+pub use map_controls::MapControls;
 pub use orbit_controls::{
     CursorStyle, Key, KeyEvent, MouseAction, MouseButton, MouseButtons, OrbitCamera, OrbitControls,
     PointerEvent, TouchAction, Touches, WheelDelta, WheelEvent,

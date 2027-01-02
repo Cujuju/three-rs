@@ -13,6 +13,7 @@ have their own sections after the release they ship with. The format follows [Ke
   `dolly_out`, `rotate_left` and `rotate_up`; and `set_cursor_style`, whose
   cursor the host applies from `cursor_icon`. A `PointerEvent` carries a
   `pointer_type`, so a literal without `..Default::default()` needs the field.
+- `addons::controls::MapControls`, a port of `examples/jsm/controls/MapControls.js`.
 
 ## [0.5.0] - 2026-12-30
 

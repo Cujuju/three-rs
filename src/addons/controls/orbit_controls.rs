@@ -4,8 +4,10 @@ use std::cell::RefMut;
 use std::collections::HashMap;
 
 use super::events::{ControlsEvent, CursorIcon, EventQueue};
+use super::map_controls::GroundPan;
 use super::PointerType;
 use crate::cameras::{ArrayCamera, CameraMut, OrthographicCamera, PerspectiveCamera};
+use crate::core::Raycaster;
 use crate::math::{Matrix4, Quaternion, Spherical, Vector2, Vector3};
 
 /// `_EPS` — the squared displacement below which `update()` reports "nothing
@@ -237,7 +239,7 @@ impl Orbited<'_> {
         }
     }
 
-    fn up(&self) -> Vector3 {
+    pub(super) fn up(&self) -> Vector3 {
         match self {
             Self::Perspective(camera) => camera.node.borrow().up,
             Self::Orthographic(camera) => camera.object.up,
@@ -273,6 +275,14 @@ impl Orbited<'_> {
             Self::Orthographic(camera) => v.unproject(*camera),
         };
         v
+    }
+
+    /// `raycaster.setFromCamera( coords, this.object )`.
+    pub(super) fn set_ray(&self, raycaster: &mut Raycaster, coords: &Vector2) {
+        match self {
+            Self::Perspective(camera) => raycaster.set_from_camera(coords, *camera),
+            Self::Orthographic(camera) => raycaster.set_from_camera(coords, *camera),
+        }
     }
 }
 
@@ -560,6 +570,9 @@ pub struct OrbitControls {
     cursor_style: CursorStyle,
     cursor_icon: CursorIcon,
 
+    /// [`MapControls`](super::MapControls)' overrides of the mouse pan.
+    pub(super) ground_pan: Option<GroundPan>,
+
     /// The element's `clientWidth` / `clientHeight`.
     element_width: f64,
     element_height: f64,
@@ -670,6 +683,8 @@ impl OrbitControls {
             events: EventQueue::default(),
             cursor_style: CursorStyle::default(),
             cursor_icon: CursorIcon::default(),
+
+            ground_pan: None,
 
             element_width: 800.0,
             element_height: 500.0,
@@ -1139,8 +1154,7 @@ impl OrbitControls {
 
         self.perform_cursor_zoom = true;
 
-        self.mouse.x = (x / self.element_width) * 2.0 - 1.0;
-        self.mouse.y = -(y / self.element_height) * 2.0 + 1.0;
+        self.mouse = self.device_coordinates(Vector2::new(x, y));
 
         self.update_dolly_direction(camera);
     }
@@ -1244,7 +1258,7 @@ impl OrbitControls {
                     if !self.enable_pan {
                         return;
                     }
-                    self.pan_start.set(event.client_x, event.client_y);
+                    self.start_mouse_pan(camera, event);
                     self.state = State::Pan;
                 } else {
                     if !self.enable_rotate {
@@ -1265,7 +1279,7 @@ impl OrbitControls {
                     if !self.enable_pan {
                         return;
                     }
-                    self.pan_start.set(event.client_x, event.client_y);
+                    self.start_mouse_pan(camera, event);
                     self.state = State::Pan;
                 }
             }
@@ -1275,6 +1289,27 @@ impl OrbitControls {
         if self.state != State::None {
             self.events.push(ControlsEvent::Start);
         }
+    }
+
+    /// `_handleMouseDownPan`, `MapControls`' override included.
+    fn start_mouse_pan(&mut self, camera: &Orbited<'_>, event: &PointerEvent) {
+        self.pan_start = client(event);
+
+        let pointer = self.device_coordinates(client(event));
+        if let Some(ground) = &mut self.ground_pan {
+            self.pan_offset.set(0.0, 0.0, 0.0);
+            if !self.screen_space_panning {
+                ground.start(camera, &pointer, &self.target);
+            }
+        }
+    }
+
+    /// An element-relative point in normalised device coordinates.
+    fn device_coordinates(&self, point: Vector2) -> Vector2 {
+        Vector2::new(
+            (point.x / self.element_width) * 2.0 - 1.0,
+            -(point.y / self.element_height) * 2.0 + 1.0,
+        )
     }
 
     /// `onMouseMove`.
@@ -1316,7 +1351,16 @@ impl OrbitControls {
                 if !self.enable_pan {
                     return;
                 }
-                self.pan_to(client(event), &camera.get());
+                let pointer = self.device_coordinates(client(event));
+                match &mut self.ground_pan {
+                    Some(ground) if !self.screen_space_panning => {
+                        let Some(offset) = ground.offset(&camera.get(), &pointer) else {
+                            return;
+                        };
+                        self.pan_offset = offset;
+                    }
+                    _ => self.pan_to(client(event), &camera.get()),
+                }
                 self.step(camera, None);
             }
             _ => {}
