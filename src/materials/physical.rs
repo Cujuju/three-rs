@@ -11,7 +11,6 @@
 
 use std::rc::Rc;
 
-use super::dfg_lut::dfg_lut;
 use super::environment::{reflect_vector_of_roughness, retro_vector_of_roughness};
 use super::phong::{self, DirectTarget, LightDesc};
 use super::transmission;
@@ -61,67 +60,6 @@ pub fn get_roughness(roughness: NodeRef, has_normal: bool) -> NodeRef {
 // ---------------------------------------------------------------------------
 // BSDF
 // ---------------------------------------------------------------------------
-
-/// `V_GGX_SmithCorrelated( { alpha, dotNL, dotNV } )`, emitted as a real WGSL
-/// `fn` because three.js gives it a layout.
-fn v_ggx_smith_correlated() -> Rc<FnDef> {
-    thread_local! { static CELL: crate::nodes::node::Lazy<Rc<FnDef>> = const { crate::nodes::node::Lazy::new() }; }
-    CELL.with(|c| {
-        c.get(|| {
-            shader_fn(
-                None,
-                vec![
-                    ("alpha", Type::F32),
-                    ("dotNL", Type::F32),
-                    ("dotNV", Type::F32),
-                ],
-                Type::F32,
-                |args| {
-                    let (alpha, dot_nl, dot_nv) =
-                        (args[0].clone(), args[1].clone(), args[2].clone());
-                    let a2 = alpha.clone().mul(alpha);
-                    let gv = dot_nl.clone().mul(
-                        a2.clone()
-                            .add(
-                                float(1.0)
-                                    .sub(a2.clone())
-                                    .mul(dot_nv.clone().mul(dot_nv.clone())),
-                            )
-                            .sqrt(),
-                    );
-                    let gl = dot_nv.mul(
-                        a2.clone()
-                            .add(float(1.0).sub(a2).mul(dot_nl.clone().mul(dot_nl)))
-                            .sqrt(),
-                    );
-                    // `EPSILON` is 1e-6.
-                    float(0.5).div(max(gv.add(gl), float(0.000001)))
-                },
-            )
-        })
-    })
-}
-
-/// `D_GGX( { alpha, dotNH } )`.
-fn d_ggx() -> Rc<FnDef> {
-    thread_local! { static CELL: crate::nodes::node::Lazy<Rc<FnDef>> = const { crate::nodes::node::Lazy::new() }; }
-    CELL.with(|c| {
-        c.get(|| {
-            shader_fn(
-                None,
-                vec![("alpha", Type::F32), ("dotNH", Type::F32)],
-                Type::F32,
-                |args| {
-                    let (alpha, dot_nh) = (args[0].clone(), args[1].clone());
-                    let a2 = alpha.clone().mul(alpha);
-                    let denom =
-                        float(1.0).sub(dot_nh.clone().mul(dot_nh).mul(float(1.0).sub(a2.clone())));
-                    a2.div(denom.clone().mul(denom)).mul(RECIPROCAL_PI)
-                },
-            )
-        })
-    })
-}
 
 /// `BRDF_GGX( { lightDirection, f0, f90, roughness } )` — the isotropic,
 /// non-iridescent path, with the default `normalView` and the material's own
@@ -206,11 +144,8 @@ impl Ggx {
             )
         } else {
             (
-                call(
-                    &v_ggx_smith_correlated(),
-                    vec![alpha.clone(), dot_nl, dot_nv],
-                ),
-                call(&d_ggx(), vec![alpha, dot_nh]),
+                v_ggx_smith_correlated(alpha.clone(), dot_nl, dot_nv),
+                d_ggx(alpha, dot_nh),
             )
         };
 
@@ -505,63 +440,6 @@ pub fn brdf_eon(
         .select(rho.mul(RECIPROCAL_PI), eon)
 }
 
-/// `DFGLUT( { roughness, dotNV } )` — the 16×16 RG16F table, sampled with an
-/// explicit UV so no texture matrix is applied, and at mip level 0
-/// (`dfgLUT.sample( uv ).level( 0 )`).
-fn dfg_sample(roughness_value: NodeRef, dot_nv: NodeRef) -> NodeRef {
-    let lut = dfg_lut();
-    texture_level(
-        &lut,
-        join(Type::Vec2, vec![roughness_value, dot_nv]),
-        float(0.0),
-    )
-    .xy()
-}
-
-/// `EnvironmentBRDF_MultiScattering( { specularColor, specularF90, dfg } )` —
-/// the single- plus multiple-scattering albedo of the specular lobe,
-/// Fdez-Agüera's approximation. A real WGSL `fn`, because three gives it a
-/// layout; it takes the DFG sample, so its three uses share one tap.
-fn environment_brdf_multi_scattering() -> Rc<FnDef> {
-    thread_local! { static CELL: crate::nodes::node::Lazy<Rc<FnDef>> = const { crate::nodes::node::Lazy::new() }; }
-    CELL.with(|c| {
-        c.get(|| {
-            shader_fn(
-                None,
-                vec![
-                    ("specularColor", Type::Vec3),
-                    ("specularF90", Type::F32),
-                    ("dfg", Type::Vec2),
-                ],
-                Type::Vec3,
-                |args| {
-                    let (specular_color_value, f90, dfg) =
-                        (args[0].clone(), args[1].clone(), args[2].clone());
-
-                    let fss_ess = specular_color_value
-                        .clone()
-                        .mul(dfg.x())
-                        .add(f90.mul(dfg.y()));
-
-                    let ess = dfg.x().add(dfg.y());
-                    let ems = ess.one_minus();
-
-                    // `Favg = specularColor + ( 1 - specularColor ) * 1/21`.
-                    let favg = specular_color_value
-                        .clone()
-                        .add(specular_color_value.one_minus().mul(0.047619));
-                    let fms = fss_ess
-                        .clone()
-                        .mul(favg.clone())
-                        .div(ems.clone().mul(favg).one_minus());
-
-                    fss_ess.add(fms.mul(ems))
-                },
-            )
-        })
-    })
-}
-
 /// `applyIndirectCoverage( value, source )` — the RGB of an indirect source
 /// added to the value, scaled down by the coverage in the source's alpha.
 pub(super) fn apply_indirect_coverage(value: NodeRef, source: Option<&NodeRef>) -> NodeRef {
@@ -761,7 +639,7 @@ impl Physical {
                     v,
                     position_world(),
                     dispersion,
-                    Self::environment_brdf,
+                    environment_brdf,
                 ),
             );
             out.push(diffuse_color().w().assign(diffuse_color().w().mul(mix(
@@ -773,7 +651,7 @@ impl Physical {
         });
 
         let dot_nv = normal_view().dot(position_view_direction()).clamp(0.0, 1.0);
-        let dfg = dfg_sample(roughness(), dot_nv.clone());
+        let dfg = dfg_lut(roughness(), dot_nv.clone());
 
         // `Ess` — the energy of the single-scattering lobe in a white furnace.
         let ess = dfg.x().add(dfg.y());
@@ -859,20 +737,6 @@ impl Physical {
                 ),
             );
         }
-    }
-
-    /// `EnvironmentBRDF( { dotNV, specularColor, specularF90, roughness } )` —
-    /// the split-sum approximation over the DFG table.
-    pub(crate) fn environment_brdf(
-        dot_nv: NodeRef,
-        specular_color_value: NodeRef,
-        specular_f90_value: NodeRef,
-        roughness_value: NodeRef,
-    ) -> NodeRef {
-        let fab = dfg_sample(roughness_value, dot_nv);
-        specular_color_value
-            .mul(fab.x())
-            .add(specular_f90_value.mul(fab.y()))
     }
 
     /// `PhysicalLightingModel.directRectArea()`: the rectangle's integral
@@ -1278,7 +1142,7 @@ impl Physical {
             let dot_nvcc = clearcoat_normal_view()
                 .dot(position_view_direction())
                 .clamp(0.0, 1.0);
-            let clearcoat_env = Self::environment_brdf(
+            let clearcoat_env = environment_brdf(
                 dot_nvcc,
                 vec3(0.04, 0.04, 0.04),
                 float(1.0),
@@ -1364,10 +1228,7 @@ fn compute_multiscattering(
         Some(iridescence_f0) => mix(f0, iridescence_f0.clone(), iridescence()),
         None => f0,
     };
-    call(
-        &environment_brdf_multi_scattering(),
-        vec![specular_color_value, specular_f90(), dfg.clone()],
-    )
+    environment_brdf_multi_scattering(specular_color_value, specular_f90(), dfg.clone())
 }
 
 /// `BRDF_Lambert( { diffuseColor } )`.

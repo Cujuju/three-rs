@@ -68,7 +68,6 @@ three-rs/renderer_compute_water
 three-rs/renderer_cube_camera
 three-rs/renderer_dashed_lines
 three-rs/renderer_depth_buffers
-three-rs/renderer_depth_textures
 three-rs/renderer_custom_tone_mapping
 three-rs/renderer_dynamic_cubemap
 three-rs/renderer_dynamic_lighting
@@ -123,6 +122,7 @@ three-rs/renderer_textures
 three-rs/renderer_transmission_node
 three-rs/renderer_tsl_noise_smoothing
 three-rs/renderer_transmission_target
+three-rs/renderer_tsl_accessors
 three-rs/renderer_tsl_wood
 three-rs/renderer_typed_attributes
 three-rs/renderer_uniform_texture

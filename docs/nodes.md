@@ -3907,7 +3907,9 @@ and r188 moves both:
 * **Substitution at build time.** `NodeBuilder::with_array_cameras( n )`
   swaps the `CameraViewMatrix` / `CameraProjectionMatrix` /
   `CameraWorldMatrix` uniform nodes for `BufferElement` nodes, and each
-  `LightViewPosition( i )` for the product above, in `analyze()` and `generate()`. It does not rebuild
+  `LightViewPosition( i )` for the product above, in `analyze()` and
+  `generate()`; `camera_viewport()` becomes an element of `cameraViewports`
+  the same way. It does not rebuild
   them in `tsl`: the TSL singletons (`camera_view_matrix()` and the nodes
   built on it, such as `positionView` and `modelViewMatrix`) are cached
   process-wide and already hold the plain uniform. The element is

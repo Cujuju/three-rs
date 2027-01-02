@@ -7620,6 +7620,21 @@ impl Renderer {
                 wgpu::BufferUsages::UNIFORM,
             );
         }
+        if let BufferSource::CameraViewports = source {
+            let mut data = vec![[0f32; 4]; count];
+            for (out, camera) in data.iter_mut().zip(uniforms.sub_cameras) {
+                // A sub-camera with no viewport (a shadow's) has none to report.
+                if let Some(v) = camera.viewport {
+                    *out = [v.x as f32, v.y as f32, v.z as f32, v.w as f32];
+                }
+            }
+            return self.slot_buffer(
+                slot,
+                "three-rs camera viewports",
+                bytemuck::cast_slice(&data),
+                wgpu::BufferUsages::UNIFORM,
+            );
+        }
         // `ClippingNode`'s planes, from this draw's clipping context: the
         // buffer's `count` is the context's plane count, which is in the
         // program key, so the two agree and the context's own list is
@@ -7847,6 +7862,7 @@ impl Renderer {
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
             | BufferSource::CameraWorldMatrices
+            | BufferSource::CameraViewports
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::LightData(..)

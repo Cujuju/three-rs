@@ -29,6 +29,7 @@ use crate::textures::{
     CubeDepthTexture, CubeTexture, DataArrayTexture, DataTexture, DepthTexture, Texture,
 };
 
+pub use super::batch::batch_indirect_index;
 pub use super::node::{Interpolation, TextureSource};
 
 mod arrays;
@@ -161,6 +162,9 @@ thread_local! {
     /// `normalView`'s node per (layer, normal value) — the stand-in for
     /// three.js' per-build `nodeData` plus its `subBuildsCache`.
     static NORMAL_VIEW: RefCell<HashMap<NormalViewKey, NodeRef>> =
+        RefCell::new(HashMap::new());
+    /// `tangentViewFrame` / `bitangentViewFrame`, keyed the same way.
+    static VIEW_FRAME: RefCell<HashMap<NormalViewKey, (NodeRef, NodeRef)>> =
         RefCell::new(HashMap::new());
     /// `tangentView` / `bitangentView`, keyed the same way.
     static TANGENT_VIEW: RefCell<HashMap<NormalViewKey, (NodeRef, NodeRef)>> =
@@ -304,33 +308,35 @@ pub(crate) fn with_material_shading<R>(side: Side, flat_shading: bool, f: impl F
     })
 }
 
-/// `negateOnBackSide( vector )` — `FrontFacingNode.js`. A back-sided material
+/// [`negate_on_back_side`] for the material being built. A back-sided material
 /// inverts the vector outright; a double-sided one scales it by
 /// `faceDirection`, so only the back-facing fragments flip. `normalView` and
 /// the tangent frame both go through it, which is why a `DoubleSide` material's
 /// dump multiplies three vectors by the same `( f32( isFront ) * 2 - 1 )`.
-fn negate_on_back_side(vector: NodeRef) -> NodeRef {
-    match current_context(|cx| cx.material_side) {
+fn negated_on_back_side(vector: NodeRef) -> NodeRef {
+    negate_on_back_side(vector, current_context(|cx| cx.material_side))
+}
+
+/// `negateOnBackSide( vector )` — `FrontFacingNode.js`: `vector` as is for a
+/// front-sided material, negated for a back-sided one, and scaled by
+/// `faceDirection` for a double-sided one.
+///
+/// Three reads `builder.material.side` while it builds; the port builds the
+/// node before any material is in scope, so the caller passes the side
+/// (`docs/nodes.md` §68.3).
+pub fn negate_on_back_side(vector: impl Into<NodeRef>, side: Side) -> NodeRef {
+    let vector = vector.into();
+    match side {
         Side::Front => vector,
         Side::Back => vector.mul(float(-1.0)),
         Side::Double => vector.mul(face_direction()),
     }
 }
 
-/// `directionToFaceDirection( vector )` — `FrontFacingNode.js`, the r185
-/// deprecated name of `negateOnBackSide()`: `vector` as is for a front-sided
-/// material, negated for a back-sided one, and scaled by `faceDirection` for
-/// a double-sided one.
-///
-/// Three reads `builder.material.side` while it builds; the port builds the
-/// node before any material is in scope, so the caller passes the side
-/// (`docs/nodes.md` §68.3).
+/// `directionToFaceDirection( vector )` — the name [`negate_on_back_side`] had
+/// before r185.
 pub fn direction_to_face_direction(vector: NodeRef, side: Side) -> NodeRef {
-    match side {
-        Side::Front => vector,
-        Side::Back => vector.mul(float(-1.0)),
-        Side::Double => vector.mul(face_direction()),
-    }
+    negate_on_back_side(vector, side)
 }
 
 /// `builder.context.setupPositionView = () => this.setupPositionView( builder )`
@@ -2599,7 +2605,7 @@ fn normal_map_unlayered(
     let inline = |node: NodeRef| context(node, super::node::ContextValue::new());
     let unpacked = texel.mul(2.0).sub(1.0);
     if map_type == NormalMapType::ObjectSpace {
-        return transform_normal_to_view(negate_on_back_side(unpacked).xyz());
+        return transform_normal_to_view(negated_on_back_side(unpacked).xyz());
     }
     let normal = match packing {
         NormalPacking::None => unpacked,
@@ -2614,7 +2620,7 @@ fn normal_map_unlayered(
     // A flat normal already faces the viewer, so the frame is not turned and
     // the slopes are.
     let scale = if current_context(|cx| cx.flat_shading) {
-        negate_on_back_side(scale)
+        negated_on_back_side(scale)
     } else {
         scale
     };
@@ -3174,6 +3180,13 @@ accessor!(
     to_varying(None, attribute("color", Type::Vec4))
 );
 
+/// `builtin( name )` — `name` written into the shader as it is, as an `f32`:
+/// a WGSL value the generated entry point has in scope. Nothing checks that
+/// it exists until the shader is compiled.
+pub fn builtin(name: impl Into<Rc<str>>) -> NodeRef {
+    NodeRef::new(Node::NamedBuiltin { name: name.into() })
+}
+
 /// `vertexColor()` — `VertexColorNode`, the `color` attribute interpolated.
 ///
 /// `VertexColorNode.generate()` declares the node as `vec4` and takes the
@@ -3196,6 +3209,38 @@ pub fn vertex_color(item_size: usize) -> NodeRef {
         _ => vertex_color_rgb(),
     }
 }
+accessor!(
+    /// `cameraIndex` — which of an `ArrayCamera`'s sub-cameras is drawing, a
+    /// flat `uint` varying; 0 under any other camera.
+    camera_index,
+    NodeRef::new(Node::Varying(Rc::new(super::node::VaryingDef {
+        name: Some("v_cameraIndex"),
+        value: uniform(
+            UniformSource::CameraIndex,
+            Type::U32,
+            UniformGroup::CameraIndex,
+            Some("u_cameraIndex"),
+        ),
+        ty: Type::U32,
+        flat: true,
+    })))
+);
+accessor!(
+    /// `cameraViewport` — `( x, y, width, height )` of what the camera draws
+    /// into: the sub-camera's `viewport` as it was set under an `ArrayCamera`,
+    /// else the whole drawing buffer. The builder makes the choice; see
+    /// `NodeBuilder::with_array_cameras`.
+    camera_viewport,
+    to_const(
+        Some("cameraViewport"),
+        vec4_join(vec![
+            float(0.0),
+            float(0.0),
+            viewport_size().x(),
+            viewport_size().y(),
+        ]),
+    )
+);
 accessor!(
     /// `vertexIndex`.
     vertex_index,
@@ -4272,28 +4317,30 @@ fn normal_view_in_material() -> NodeRef {
         match normal_value() {
             Some(value) => value,
             None if flat => normal_view_geometry(),
-            None => negate_on_back_side(normal_view_geometry()),
+            None => negated_on_back_side(normal_view_geometry()),
         },
     );
     NORMAL_VIEW.with(|m| m.borrow_mut().insert(key, node.clone()));
     node
 }
 
-/// `tangentView` / `bitangentView` for a geometry with no `tangent` attribute:
-/// the derivative frame of `TangentUtils.js`, both `.once( [ 'NORMAL',
-/// 'VERTEX' ] )` so they take the layer prefix. They are returned as a pair
-/// because `tangentViewFrame` and `bitangentViewFrame` share the `scale` temp.
-fn tangent_frame() -> (NodeRef, NodeRef) {
+/// `tangentViewFrame` — `TangentUtils.js`: the view-space tangent the screen
+/// derivatives of `positionView` and `uv()` give, for a geometry with no
+/// `tangent` attribute. Fragment stage only.
+pub fn tangent_view_frame() -> NodeRef {
+    view_frame().0
+}
+
+/// `bitangentViewFrame` — the bitangent of [`tangent_view_frame`].
+pub fn bitangent_view_frame() -> NodeRef {
+    view_frame().1
+}
+
+/// `tangentViewFrame` and `bitangentViewFrame`, a pair because they share the
+/// `scale` temp.
+fn view_frame() -> (NodeRef, NodeRef) {
     let key = normal_key();
-    if let Some(pair) = TANGENT_VIEW.with(|m| m.borrow().get(&key).cloned()) {
-        return pair;
-    }
-    // `builder.subBuildFn === 'VERTEX' || builder.geometry.hasAttribute(
-    // 'tangent' )`: the vertex layer always takes the attribute, which reads
-    // as zero on a geometry that has none.
-    if current_context(|cx| cx.has_tangent || cx.sub_build == Some("VERTEX")) {
-        let pair = tangent_attribute_frame();
-        TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
+    if let Some(pair) = VIEW_FRAME.with(|m| m.borrow().get(&key).cloned()) {
         return pair;
     }
     // `q1perp = dFdy( positionView ).cross( N )`, `q0perp = N.cross( dFdx(
@@ -4316,33 +4363,44 @@ fn tangent_frame() -> (NodeRef, NodeRef) {
         .clone()
         .equal(float(0.0))
         .select(float(0.0), inverse_sqrt(det));
+    let pair = (
+        to_var_untagged("tangentViewFrame", t.mul(scale.clone())),
+        to_var_untagged("bitangentViewFrame", b.mul(scale)),
+    );
+    VIEW_FRAME.with(|m| m.borrow_mut().insert(key, pair.clone()));
+    pair
+}
 
+/// `tangentView` / `bitangentView` for a geometry with no `tangent` attribute:
+/// the derivative frame of `TangentUtils.js`, both `.once( [ 'NORMAL',
+/// 'VERTEX' ] )` so they take the layer prefix.
+fn tangent_frame() -> (NodeRef, NodeRef) {
+    let key = normal_key();
+    if let Some(pair) = TANGENT_VIEW.with(|m| m.borrow().get(&key).cloned()) {
+        return pair;
+    }
+    // `builder.subBuildFn === 'VERTEX' || builder.geometry.hasAttribute(
+    // 'tangent' )`: the vertex layer always takes the attribute, which reads
+    // as zero on a geometry that has none.
+    if current_context(|cx| cx.has_tangent || cx.sub_build == Some("VERTEX")) {
+        let pair = tangent_attribute_frame();
+        TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
+        return pair;
+    }
+    let (tangent, bitangent) = view_frame();
     // `tangentView` / `bitangentView` go through `negateOnBackSide()` too,
     // unless the material is flat shaded.
     let flat = current_context(|cx| cx.flat_shading);
-    let frame = |name, value| {
+    let frame = |value| {
         if flat {
             value
         } else {
-            let _ = name;
-            negate_on_back_side(value)
+            negated_on_back_side(value)
         }
     };
     let pair = (
-        to_var(
-            Some("tangentView"),
-            frame(
-                "tangentView",
-                to_var_untagged("tangentViewFrame", t.mul(scale.clone())),
-            ),
-        ),
-        to_var(
-            Some("bitangentView"),
-            frame(
-                "bitangentView",
-                to_var_untagged("bitangentViewFrame", b.mul(scale)),
-            ),
-        ),
+        to_var(Some("tangentView"), frame(tangent)),
+        to_var(Some("bitangentView"), frame(bitangent)),
     );
     TANGENT_VIEW.with(|m| m.borrow_mut().insert(key, pair.clone()));
     pair
@@ -4372,7 +4430,7 @@ fn tangent_attribute_frame() -> (NodeRef, NodeRef) {
         if flat {
             value
         } else {
-            negate_on_back_side(value)
+            negated_on_back_side(value)
         }
     };
 

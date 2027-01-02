@@ -251,6 +251,13 @@ have their own sections after the release they ship with. The format follows [Ke
 - `CubeTexture::compressed`, three's `CompressedCubeTexture`. A cube map in a
   DDS or KTX file loads with `load_cube`, one in six files with
   `load_cube_faces`, and a KTX2 one with `Ktx2Texture::into_cube_texture`.
+- **More of TSL is public**: `camera_index()`, `camera_viewport()`,
+  `batch_indirect_index()`, `tangent_view_frame()`, `bitangent_view_frame()`,
+  `negate_on_back_side()`, `builtin()`, `bitcast()`, `d_ggx()`,
+  `v_ggx_smith_correlated()`, `dfg_lut()`, `environment_brdf()` and
+  `environment_brdf_multi_scattering()`. Under an `ArrayCamera`,
+  `camera_viewport()` is the sub-camera's viewport, which is also what a
+  transmissive material now reads there.
 
 ### Changed
 

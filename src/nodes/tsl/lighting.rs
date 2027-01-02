@@ -1,12 +1,12 @@
 //! The lighting and material batch of TSL (sweep 5): `materialAnisotropy`,
-//! the anisotropic GGX terms from `BSDF/D_GGX_Anisotropic.js` and
-//! `BSDF/V_GGX_SmithCorrelated_Anisotropic.js`, `BSDF/Schlick_to_F0.js`, the
+//! the GGX terms and split-sum reflectance of `functions/BSDF/`, isotropic and
+//! anisotropic, `BSDF/Schlick_to_F0.js`, the
 //! `BSDF/LTC.js` rect-area functions and `lights()`. Each item's doc comment
 //! names the JS it ports; the WGSL the shader-emitting ones produce is pinned
 //! against three's own dump in `tests/nodes_tsl_batch.rs`.
 //!
-//! `PhysicalLightingModel.directRectArea()` calls the LTC functions. The BRDF
-//! ones are standalone here: `BRDF_GGX`'s anisotropic branch is not wired
+//! `PhysicalLightingModel` calls the LTC functions and the isotropic terms. The
+//! anisotropic ones are standalone here: `BRDF_GGX`'s anisotropic branch is not wired
 //! (`src/materials/physical.rs` evaluates the isotropic lobe for every
 //! material).
 
@@ -14,8 +14,10 @@ use std::rc::Rc;
 
 use super::{
     block, call, float, if_then, inverse_sqrt, join, length, mat3_join, material_anisotropy_vector,
-    material_texture, max, shader_fn, to_assignable, to_var, vec2, vec2_join, vec3, vec3_join,
+    material_texture, max, shader_fn, texture_level, to_assignable, to_var, vec2, vec2_join, vec3,
+    vec3_join,
 };
+use crate::materials::dfg_lut::dfg_lut as dfg_lut_texture;
 use crate::materials::MeshBasicNodeMaterial;
 use crate::nodes::node::{FnDef, Lazy, NodeRef, Type};
 
@@ -57,6 +59,157 @@ pub fn material_anisotropy(material: &MeshBasicNodeMaterial) -> NodeRef {
         }
         None => material_anisotropy_vector(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// isotropic GGX and the split sum (`functions/BSDF/`)
+// ---------------------------------------------------------------------------
+
+/// `D_GGX( { alpha, dotNH } )` — the GGX normal distribution, with `alpha` the
+/// squared roughness. A layout function, so a real `fn`.
+pub fn d_ggx(alpha: impl Into<NodeRef>, dot_nh: impl Into<NodeRef>) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![("alpha", Type::F32), ("dotNH", Type::F32)],
+                Type::F32,
+                |args| {
+                    let (alpha, dot_nh) = (args[0].clone(), args[1].clone());
+                    let a2 = alpha.clone().mul(alpha);
+                    let denom =
+                        float(1.0).sub(dot_nh.clone().mul(dot_nh).mul(float(1.0).sub(a2.clone())));
+                    a2.div(denom.clone().mul(denom)).mul(RECIPROCAL_PI)
+                },
+            )
+        })
+    });
+    call(&def, vec![alpha.into(), dot_nh.into()])
+}
+
+/// `V_GGX_SmithCorrelated( { alpha, dotNL, dotNV } )` — the height-correlated
+/// Smith visibility term. A layout function, so a real `fn`.
+pub fn v_ggx_smith_correlated(
+    alpha: impl Into<NodeRef>,
+    dot_nl: impl Into<NodeRef>,
+    dot_nv: impl Into<NodeRef>,
+) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("alpha", Type::F32),
+                    ("dotNL", Type::F32),
+                    ("dotNV", Type::F32),
+                ],
+                Type::F32,
+                |args| {
+                    let (alpha, dot_nl, dot_nv) =
+                        (args[0].clone(), args[1].clone(), args[2].clone());
+                    let a2 = alpha.clone().mul(alpha);
+                    let gv = dot_nl.clone().mul(
+                        a2.clone()
+                            .add(
+                                float(1.0)
+                                    .sub(a2.clone())
+                                    .mul(dot_nv.clone().mul(dot_nv.clone())),
+                            )
+                            .sqrt(),
+                    );
+                    let gl = dot_nv.mul(
+                        a2.clone()
+                            .add(float(1.0).sub(a2).mul(dot_nl.clone().mul(dot_nl)))
+                            .sqrt(),
+                    );
+                    // `EPSILON` is 1e-6.
+                    float(0.5).div(max(gv.add(gl), float(0.000001)))
+                },
+            )
+        })
+    });
+    call(&def, vec![alpha.into(), dot_nl.into(), dot_nv.into()])
+}
+
+/// `DFGLUT( { roughness, dotNV } )` — the split-sum scale (`x`) and bias
+/// (`y`), from three's 16×16 RG16F table. Sampled with an explicit UV, so no
+/// texture matrix is applied, and at mip level 0.
+pub fn dfg_lut(roughness: impl Into<NodeRef>, dot_nv: impl Into<NodeRef>) -> NodeRef {
+    texture_level(
+        &dfg_lut_texture(),
+        join(Type::Vec2, vec![roughness.into(), dot_nv.into()]),
+        float(0.0),
+    )
+    .xy()
+}
+
+/// `EnvironmentBRDF( { dotNV, specularColor, specularF90, roughness } )` — the
+/// split-sum specular reflectance, over [`dfg_lut`].
+pub fn environment_brdf(
+    dot_nv: impl Into<NodeRef>,
+    specular_color: impl Into<NodeRef>,
+    specular_f90: impl Into<NodeRef>,
+    roughness: impl Into<NodeRef>,
+) -> NodeRef {
+    let fab = dfg_lut(roughness, dot_nv);
+    specular_color
+        .into()
+        .mul(fab.x())
+        .add(specular_f90.into().mul(fab.y()))
+}
+
+/// `EnvironmentBRDF_MultiScattering( { specularColor, specularF90, dfg } )` —
+/// the single- plus multiple-scattering albedo of the specular lobe,
+/// Fdez-Agüera's approximation. A layout function, so a real `fn`; it takes
+/// the [`dfg_lut`] sample, so its three uses share one tap.
+pub fn environment_brdf_multi_scattering(
+    specular_color: impl Into<NodeRef>,
+    specular_f90: impl Into<NodeRef>,
+    dfg: impl Into<NodeRef>,
+) -> NodeRef {
+    thread_local! { static CELL: Lazy<Rc<FnDef>> = const { Lazy::new() }; }
+    let def = CELL.with(|c| {
+        c.get(|| {
+            shader_fn(
+                None,
+                vec![
+                    ("specularColor", Type::Vec3),
+                    ("specularF90", Type::F32),
+                    ("dfg", Type::Vec2),
+                ],
+                Type::Vec3,
+                |args| {
+                    let (specular_color_value, f90, dfg) =
+                        (args[0].clone(), args[1].clone(), args[2].clone());
+
+                    let fss_ess = specular_color_value
+                        .clone()
+                        .mul(dfg.x())
+                        .add(f90.mul(dfg.y()));
+
+                    let ess = dfg.x().add(dfg.y());
+                    let ems = ess.one_minus();
+
+                    // `Favg = specularColor + ( 1 - specularColor ) * 1/21`.
+                    let favg = specular_color_value
+                        .clone()
+                        .add(specular_color_value.one_minus().mul(0.047619));
+                    let fms = fss_ess
+                        .clone()
+                        .mul(favg.clone())
+                        .div(ems.clone().mul(favg).one_minus());
+
+                    fss_ess.add(fms.mul(ems))
+                },
+            )
+        })
+    });
+    call(
+        &def,
+        vec![specular_color.into(), specular_f90.into(), dfg.into()],
+    )
 }
 
 // ---------------------------------------------------------------------------

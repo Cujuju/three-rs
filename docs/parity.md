@@ -21,26 +21,26 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 14 | 1 | 1 | 2 | 88% |
 | loaders | 20 | 10 | 4 | 3 | 3 | 59% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
-| nodes | 142 | 117 | 16 | 3 | 6 | 86% |
-| tsl | 702 | 623 | 46 | 8 | 25 | 92% |
+| nodes | 142 | 118 | 15 | 3 | 6 | 87% |
+| tsl | 702 | 639 | 31 | 7 | 25 | 94% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 40 | 7 | 26 | 0 | 55% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
-| **total** | **1340** | **1059** | **99** | **68** | **114** | **86%** |
+| **total** | **1340** | **1076** | **83** | **67** | **114** | **88%** |
 
 TSL by family:
 
 | family | rows | Present | Partial | Absent | N.A. |
 |---|---|---|---|---|---|
-| math | 109 | 108 | 1 | 0 | 0 |
+| math | 109 | 109 | 0 | 0 | 0 |
 | operators | 66 | 52 | 1 | 1 | 12 |
 | conditionals/flow | 12 | 12 | 0 | 0 | 0 |
 | textures | 23 | 22 | 1 | 0 | 0 |
-| lighting/material | 122 | 111 | 9 | 2 | 0 |
-| accessors | 99 | 86 | 9 | 3 | 1 |
-| display/postprocessing | 81 | 76 | 4 | 1 | 0 |
-| compute/storage | 54 | 50 | 4 | 0 | 0 |
+| lighting/material | 122 | 116 | 4 | 2 | 0 |
+| accessors | 99 | 92 | 4 | 2 | 1 |
+| display/postprocessing | 81 | 77 | 3 | 1 | 0 |
+| compute/storage | 54 | 53 | 1 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
 | utils | 87 | 58 | 17 | 0 | 12 |
 
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 117 Present, 16 Partial, 3 Absent, 6 N.A..
+142 rows: 118 Present, 15 Partial, 3 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -553,7 +553,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `VaryingNode` | Present | Node::Varying (src/nodes/node.rs), to_varying (src/nodes/tsl.rs:730) | tests/nodes_wgsl_varying.rs |  |
 | `BufferAttributeNode` | Present | buffer_attribute (src/nodes/tsl/buffer_attributes.rs:37), instanced_buffer_attribute (src/nodes/tsl.rs:7596), to_attribute (3758) | tests/nodes_buffer_attributes.rs, tests/nodes_instanced_attributes.rs | no setUsage(): the dynamic forms are functions of their own |
 | `BufferNode` | Present | BufferNode (src/nodes/node.rs:1149) | webgpu_skinning |  |
-| `BuiltinNode` | Partial | enum Builtin (src/nodes/node.rs:1429) | tests/nodes_compute_wgsl.rs | closed enum; no generic builtin(name) |
+| `BuiltinNode` | Present | enum Builtin and NamedBuiltin (src/nodes/node.rs), builtin (src/nodes/tsl.rs) | tests/nodes_compute_wgsl.rs, tests/nodes_tsl_accessors.rs |  |
 | `ClippingNode` | Present | clipping, clipping_alpha, hardware_clipping (src/nodes/clipping.rs:192,234,146) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | all three modes; the plane buffers' binding numbers differ (docs/nodes.md §8) |
 | `CubeTextureNode` | Present | cube_texture (src/nodes/tsl.rs:5961) | webgpu_materials_envmaps |  |
 | `MaterialNode` | Partial | material_color etc. (src/nodes/tsl.rs) | webgpu_lights_physical | `material_metalness_value()` / `material_roughness_value()` are the map-resolved values (docs/nodes.md §89.2) |
@@ -984,13 +984,13 @@ Files in directories the rows above do not cover, ported on the way to a page. N
 
 ### math
 
-108 of 109 applicable present (1 Partial, 0 Absent, 0 N.A.).
+109 of 109 applicable present (0 Partial, 0 Absent, 0 N.A.).
 
-Partial: `bitcast`.
+Partial: none.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `bitcast` | Partial | bitcast (src/nodes/tsl/wrappers.rs:790, private) | tests/nodes_tsl_batch.rs | private; reachable only via floatBitsToInt/intBitsToFloat family |
+| `bitcast` | Present | bitcast (src/nodes/tsl/wrappers.rs:794) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `floatBitsToInt` | Present | float_bits_to_int (src/nodes/tsl/wrappers.rs:811) | tests/nodes_tsl_batch.rs |  |
 | `floatBitsToUint` | Present | float_bits_to_uint (src/nodes/tsl/wrappers.rs:816) | tests/nodes_tsl_batch.rs |  |
 | `intBitsToFloat` | Present | int_bits_to_float (src/nodes/tsl/wrappers.rs:821) | tests/nodes_tsl_batch.rs |  |
@@ -1230,11 +1230,11 @@ Partial: `textureLoad`.
 
 ### lighting/material
 
-111 of 122 applicable present (9 Partial, 2 Absent, 0 N.A.).
+116 of 122 applicable present (4 Partial, 2 Absent, 0 N.A.).
 
 Missing (Absent): `lightingContext`, `shadow`.
 
-Partial: `attenuationDistance`, `materialReference`, `lights`, `pointShadow`, `D_GGX`, `DFGLUT`, `EnvironmentBRDF`, `V_GGX_SmithCorrelated`, `EnvironmentBRDF_MultiScattering`.
+Partial: `attenuationDistance`, `materialReference`, `lights`, `pointShadow`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1344,13 +1344,13 @@ Partial: `attenuationDistance`, `materialReference`, `lights`, `pointShadow`, `D
 | `BRDF_GGX` | Present | brdf_ggx (src/materials/physical.rs:129) | webgpu_clearcoat (graded); tests/nodes_physical_inputs_wgsl.rs, tests/renderer_anisotropy.rs | the iridescence branch is ported but no graded page reaches it (docs/nodes.md §95.2) |
 | `BRDF_Lambert` | Present | brdf_lambert (src/materials/phong.rs:123) | indirect: used by src/materials/toon.rs |  |
 | `BRDF_Sheen` | Present | brdf_sheen (src/materials/physical.rs:249) | indirect: used by src/materials/physical.rs |  |
-| `D_GGX` | Partial | d_ggx (src/materials/physical.rs:106) | — | internal only (not public) |
+| `D_GGX` | Present | d_ggx (src/nodes/tsl/lighting.rs:70) | tests/renderer_tsl_accessors.rs |  |
 | `D_GGX_Anisotropic` | Present | d_ggx_anisotropic (src/nodes/tsl/lighting.rs:69) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches) |  |
-| `DFGLUT` | Partial | dfg_lut (src/materials/dfg_lut.rs:47) | — | internal only (not public) |
-| `EnvironmentBRDF` | Partial | environment_brdf (src/materials/physical.rs) | webgpu_postprocessing_ssr_stochastic, webgpu_postprocessing_ssr_animation | internal only (not public) |
+| `DFGLUT` | Present | dfg_lut (src/nodes/tsl/lighting.rs:139) | tests/renderer_tsl_accessors.rs |  |
+| `EnvironmentBRDF` | Present | environment_brdf (src/nodes/tsl/lighting.rs:150) | tests/renderer_tsl_accessors.rs |  |
 | `F_Schlick` | Present | f_schlick (src/materials/phong.rs:129) | indirect: used by src/materials/physical.rs |  |
 | `Schlick_to_F0` | Present | schlick_to_f0 (src/nodes/tsl/lighting.rs:188) | tests/nodes_tsl_batch.rs (schlick_to_f0_matches) | PhysicalLightingModel.start()'s iridescence block calls it; webgpu_loader_gltf_iridescence (graded) |
-| `V_GGX_SmithCorrelated` | Partial | v_ggx_smith_correlated (src/materials/physical.rs:67) | — | internal only (not public) |
+| `V_GGX_SmithCorrelated` | Present | v_ggx_smith_correlated (src/nodes/tsl/lighting.rs:93) | tests/renderer_tsl_accessors.rs |  |
 | `V_GGX_SmithCorrelated_Anisotropic` | Present | v_ggx_smith_correlated_anisotropic (src/nodes/tsl/lighting.rs:122) | tests/nodes_tsl_batch.rs (anisotropic_ggx_matches) |  |
 | `LTC_Evaluate` | Present | ltc_evaluate (src/nodes/tsl/lighting.rs:366) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone: no RectAreaLight (docs/nodes.md) |
 | `LTC_Evaluate_Volume` | Present | ltc_evaluate_volume (src/nodes/tsl/lighting.rs:429) | tests/nodes_tsl_batch.rs (ltc_matches) | standalone: no RectAreaLight (docs/nodes.md) |
@@ -1359,15 +1359,15 @@ Partial: `attenuationDistance`, `materialReference`, `lights`, `pointShadow`, `D
 | `getParallaxCorrectNormal` | Present | get_parallax_correct_normal (src/nodes/tsl.rs:1434) | tests/nodes_tsl_batch.rs (parallax_correct_normal_matches) |  |
 | `getRoughness` | Present | get_roughness (src/materials/physical.rs:55) | indirect: used by src/materials/node_material.rs |  |
 | `getShIrradianceAt` | Present | get_sh_irradiance_at (src/nodes/tsl.rs:7080) | tests/nodes_light_probe.rs | still a TSL export at r188 |
-| `EnvironmentBRDF_MultiScattering` | Partial | environment_brdf_multi_scattering (src/materials/physical.rs:492) | webgpu_postprocessing_ssr_stochastic | new at r188; internal only (not public) |
+| `EnvironmentBRDF_MultiScattering` | Present | environment_brdf_multi_scattering (src/nodes/tsl/lighting.rs:167) | tests/renderer_tsl_accessors.rs, webgpu_postprocessing_ssr_stochastic | new at r188 |
 
 ### accessors
 
-86 of 98 applicable present (9 Partial, 3 Absent, 1 N.A.).
+92 of 98 applicable present (4 Partial, 2 Absent, 1 N.A.).
 
-Missing (Absent): `buffer`, `cameraIndex`, `referenceAttribute`.
+Missing (Absent): `buffer`, `referenceAttribute`.
 
-Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, `instance`, `instancedMesh`, `batchIndirectIndex`, `textureMatrix`, `reference`.
+Partial: `instance`, `instancedMesh`, `textureMatrix`, `reference`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1387,11 +1387,11 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `clipping` | Present | clipping (src/nodes/clipping.rs:192, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupClipping() from a `ClippingGroup`, as in three; not public |
 | `clippingAlpha` | Present | clipping_alpha (src/nodes/clipping.rs:234, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupClipping() from a `ClippingGroup`, as in three; not public |
 | `hardwareClipping` | Present | hardware_clipping (src/nodes/clipping.rs:146, pub(crate)) | tests/nodes_clipping_wgsl.rs; webgpu_clipping (graded) | built by NodeMaterial.setupHardwareClipping() from a `ClippingGroup`, as in three; not public |
-| `tangentViewFrame` | Partial | inline in tangent_attribute_frame (src/nodes/tsl.rs:4176, internal) | — | internal only |
-| `bitangentViewFrame` | Partial | inline in tangent_attribute_frame (src/nodes/tsl.rs:4176, internal) | — | internal only |
+| `tangentViewFrame` | Present | tangent_view_frame (src/nodes/tsl.rs:4140) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `bitangentViewFrame` | Present | bitangent_view_frame (src/nodes/tsl.rs:4145) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `buffer` | Absent | — | — |  |
-| `builtin` | Partial | Builtin enum (src/nodes/node.rs) | — | closed enum; no arbitrary builtin(name) |
-| `cameraIndex` | Absent | — | — | UniformGroup::CameraIndex only (internal) |
+| `builtin` | Present | builtin (src/nodes/tsl.rs:3038) | tests/nodes_tsl_accessors.rs |  |
+| `cameraIndex` | Present | camera_index (src/nodes/tsl.rs:3067) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `cameraNear` | Present | camera_near (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (camera_near_far_and_normal_matrix_match) |  |
 | `cameraFar` | Present | camera_far (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (camera_near_far_and_normal_matrix_match) |  |
 | `cameraProjectionMatrix` | Present | camera_projection_matrix (src/nodes/tsl.rs) | webgpu_materials (graded) |  |
@@ -1400,13 +1400,13 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 | `cameraWorldMatrix` | Present | camera_world_matrix (src/nodes/tsl.rs) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `cameraNormalMatrix` | Present | camera_normal_matrix (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (camera_near_far_and_normal_matrix_match) | identity, as WebGPURenderer writes it; no ArrayCamera element |
 | `cameraPosition` | Present | camera_position (src/nodes/tsl.rs) | webgpu_tsl_earth (graded) |  |
-| `cameraViewport` | Partial | camera_viewport (src/materials/transmission.rs:163, internal) | — | internal only |
+| `cameraViewport` | Present | camera_viewport (src/nodes/tsl.rs:3085) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `vertexColor` | Present | vertex_color (src/nodes/tsl.rs:3045) | webgpu_loader_gltf_transmission (graded, COLOR_0 vec4) |  |
 | `instanceColor` | Present | instance_color (src/nodes/tsl.rs:7250) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `instance` | Partial | renderer builds instancing (src/renderer/mod.rs) | — | internal only; no public instance() node |
 | `instancedMesh` | Partial | renderer builds instancing (src/renderer/mod.rs) | — | internal only; graded via webgpu_instance_uniform |
 | `batchColor` | Present | batch_color (src/nodes/batch.rs:37) | indirect: used by src/materials/node_material.rs |  |
-| `batchIndirectIndex` | Partial | batch_indirect_index (src/nodes/batch.rs:43, internal) | — | internal only |
+| `batchIndirectIndex` | Present | batch_indirect_index (src/nodes/batch.rs:44) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `batch` | Present | batch (src/nodes/batch.rs:66) | examples/dump_wgsl.rs (manual WGSL diff) |  |
 | `rendererReference` | Present | renderer_reference (src/nodes/tsl/references.rs) | tests/nodes_references.rs; tests/renderer_references.rs | takes a `RendererProperty` |
 | `morphReference` | Present | morph_reference (src/nodes/morph.rs:250) | indirect: used by src/materials/node_material.rs |  |
@@ -1473,11 +1473,11 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 
 ### display/postprocessing
 
-76 of 81 applicable present (4 Partial, 1 Absent, 0 N.A.).
+77 of 81 applicable present (3 Partial, 1 Absent, 0 N.A.).
 
 Missing (Absent): `workingLuminanceCoefficients`.
 
-Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `passTexture`, `projectionDepth`.
+Partial: `getScreenPositionFromClip`, `passTexture`, `projectionDepth`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1514,7 +1514,7 @@ Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `passTexture`, `projec
 | `posterize` | Present | posterize (src/nodes/tsl.rs:7838) | webgpu_backdrop (graded) |  |
 | `frontFacing` | Present | front_facing (src/nodes/tsl.rs) | webgpu_tsl_angular_slicing (graded) |  |
 | `faceDirection` | Present | face_direction (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
-| `negateOnBackSide` | Partial | negate_on_back_side (src/nodes/tsl.rs:290, internal) | — | internal only |
+| `negateOnBackSide` | Present | negate_on_back_side (src/nodes/tsl.rs:305) | tests/nodes_tsl_accessors.rs | the caller passes the side |
 | `directionToFaceDirection` | Present | direction_to_face_direction (src/nodes/tsl.rs:306) | tests/nodes_tsl_batch.rs (direction_to_face_direction_matches, direction_to_face_direction_single_sided_matches) | takes the material side, which three reads from the builder (docs/nodes.md §68.3) |
 | `normalMap` | Present | normal_map_scaled (src/nodes/tsl.rs:2487) | indirect: used by src/materials/node_material.rs |  |
 | `premultiplyAlpha` | Present | premultiply_alpha (src/nodes/tsl.rs:8217) | indirect: used by src/nodes/display/gaussian_blur.rs |  |
@@ -1565,9 +1565,9 @@ Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `passTexture`, `projec
 
 ### compute/storage
 
-50 of 54 applicable present (4 Partial, 0 Absent, 0 N.A.).
+53 of 54 applicable present (1 Partial, 0 Absent, 0 N.A.).
 
-Partial: `globalId`, `localId`, `storageBarrier`, `storageStruct`.
+Partial: `storageStruct`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1581,11 +1581,11 @@ Partial: `globalId`, `localId`, `storageBarrier`, `storageStruct`.
 | `textureStore` | Present | texture_store (src/nodes/tsl.rs:5290) | tests/nodes_texture_wgsl.rs, webgpu_compute_texture (graded) |  |
 | `numWorkgroups` | Present | num_workgroups (src/nodes/tsl.rs) | indirect: used by src/nodes/builder.rs |  |
 | `workgroupId` | Present | workgroup_id (src/nodes/tsl.rs) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `globalId` | Partial | global_id (src/nodes/tsl.rs) | — | no test or example calls it |
-| `localId` | Partial | local_id (src/nodes/tsl.rs) | — | no test or example calls it |
+| `globalId` | Present | global_id (src/nodes/tsl.rs:3124) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
+| `localId` | Present | local_id (src/nodes/tsl.rs:3119) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `subgroupSize` | Present | subgroup_size (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | declared only in a kernel that uses subgroups (docs/nodes.md §8, §84.2) |
 | `workgroupBarrier` | Present | workgroup_barrier (src/nodes/tsl.rs:6860) | tests/nodes_compute_indirect_wgsl.rs |  |
-| `storageBarrier` | Partial | storage_barrier (src/nodes/tsl.rs:6865) | — | no test or example calls it |
+| `storageBarrier` | Present | storage_barrier (src/nodes/tsl.rs:6923) | tests/nodes_tsl_accessors.rs, tests/renderer_tsl_accessors.rs |  |
 | `textureBarrier` | Present | texture_barrier (src/nodes/tsl.rs:6871) | tests/nodes_tsl_batch.rs |  |
 | `workgroupArray` | Present | workgroup_array (src/nodes/tsl.rs:6830) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `atomicFunc` | Present | atomic_func (src/nodes/tsl.rs:6775) | tests/nodes_tsl_batch.rs |  |

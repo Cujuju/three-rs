@@ -157,21 +157,6 @@ fn apply_ior_to_roughness(roughness_value: NodeRef, ior_value: NodeRef) -> NodeR
     call(&def, vec![roughness_value, ior_value])
 }
 
-/// `cameraViewport` — for a single camera three folds it to
-/// `vec4( 0, 0, screenSize.x, screenSize.y ).toConst( 'cameraViewport' )`,
-/// which is where the `let cameraViewport = …` line in the dump comes from.
-fn camera_viewport() -> NodeRef {
-    to_const(
-        Some("cameraViewport"),
-        vec4_join(vec![
-            float(0.0),
-            float(0.0),
-            viewport_size().x(),
-            viewport_size().y(),
-        ]),
-    )
-}
-
 // ---------------------------------------------------------------------------
 // textureBicubicLevel — `src/nodes/accessors/TextureBicubic.js`
 // ---------------------------------------------------------------------------
