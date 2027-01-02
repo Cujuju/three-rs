@@ -2240,7 +2240,7 @@ computed before the render list rather than after it.
 | `NORMAL_normalView` sub-build temp, inlined `nodeVarN` temps | pre-existing, §7 and §8 |
 | `scene.backgroundBlurriness` / `backgroundIntensity` | not ported; both are at their defaults in every graded frame |
 | `requiredLimits: { maxColorAttachments: 5 }` | a WebGPU device request; wgpu's default adapter limit is 8 |
-| `renderer.compileAsync()` | not ported; it only warms the pipeline cache and this port compiles on first draw |
+| `renderer.compileAsync()` | not called; it only warms the pipeline cache (`Renderer::compile`), and a graded frame is the same without it |
 | `MRTNode.setBlendMode` per attachment | ported, but `NoBlending` and `NormalBlending` agree bit-for-bit on an opaque draw — `docs/postprocessing.md` |
 
 ### 23.6 `isUnfilterable()`: `NearestFilter` on both sides removes the sampler

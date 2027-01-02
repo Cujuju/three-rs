@@ -10,6 +10,7 @@ pub use background_blur::dump_materials as background_blur_dump_materials;
 mod bindings;
 mod bundles;
 mod canvas_target;
+mod compile;
 pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
 mod direct_render_pipeline;
@@ -1228,6 +1229,8 @@ enum DispatchSize<'a> {
     Workgroups([u32; 3]),
     /// `compute( indirectStorageBufferAttribute )`.
     Indirect(&'a crate::core::IndirectStorageBufferAttribute),
+    /// `compileComputeAsync()`: no dispatch.
+    Compile,
 }
 
 /// three.js' `WebGPURenderer`.
@@ -1436,6 +1439,11 @@ pub struct Renderer {
     /// [`CACHE_GRACE_FRAMES`], a contract consumers rely on (`docs/api.md`
     /// decision 13).
     node_builder_states: HashMap<usize, MaterialStates>,
+    /// What each [`compile`](Self::compile) built for a scene that has not
+    /// been rendered yet, which the window above does not apply to.
+    warm: Vec<compile::Warm>,
+    /// The running `compile()`'s.
+    compiling: Option<compile::Warm>,
     /// Three's `NodeFrame`: the clock (`time`, `deltaTime`, `frameId`,
     /// `renderId`) and the update maps behind the `NodeUpdateType` guards.
     ///
@@ -2067,6 +2075,8 @@ impl Renderer {
             mipmap_shader,
             programs: HashMap::new(),
             node_builder_states: HashMap::new(),
+            warm: Vec::new(),
+            compiling: None,
             node_frame: crate::nodes::NodeFrameState::default(),
             call_depth: 0,
             occlusion: occlusion::Occlusion::default(),
@@ -2485,6 +2495,7 @@ impl Renderer {
                 target
                     .as_ref()
                     .expect("three-rs: the frame buffer target is there in this branch"),
+                false,
             );
         }
     }
@@ -2534,35 +2545,49 @@ impl Renderer {
         // render nested in a quad's draw is not a fullscreen pass.
         self.with_fullscreen_pass(false, |renderer| {
             renderer.poll_occlusion();
-            // `scene.updateMatrixWorld()` then `camera.updateMatrixWorld()`,
-            // both honouring `matrixAutoUpdate` / `matrixWorldAutoUpdate`.
-            scene.update_matrix_world();
-            match camera {
-                SceneCamera::Exclusive(camera) => {
-                    renderer.update_camera(camera);
-                    renderer.render_scene(scene, camera);
-                }
-                SceneCamera::Shared(camera) => {
-                    match camera.try_borrow_mut() {
-                        Ok(mut camera) => renderer.update_camera(&mut *camera),
-                        // Only an outer render of this frame may hold it,
-                        // and that render updated it on its way in. The
-                        // outer camera cannot be told from another without
-                        // borrowing, so the frame's nesting stands in:
-                        // `begin_frame` has counted this render already, so
-                        // an outer one reads 1 here and a nested one more.
-                        Err(_) => assert!(
-                            renderer.call_depth > 1,
-                            "three-rs: render(): the camera is borrowed, and not by \
-                             an outer render of this frame; drop that borrow before \
-                             rendering"
-                        ),
-                    }
-                    renderer.render_scene(scene, &*camera.borrow());
-                }
-            }
+            renderer.release_warm(scene);
+            renderer.with_scene_camera(scene, camera, "render", |renderer, camera| {
+                renderer.render_scene(scene, camera, None);
+            });
         });
         self.end_frame(render);
+    }
+
+    /// `scene.updateMatrixWorld()` then `camera.updateMatrixWorld()`, both
+    /// honouring `matrixAutoUpdate` / `matrixWorldAutoUpdate`, and then `f`
+    /// with the camera borrowed shared. `caller` is the public method, for the
+    /// panic.
+    fn with_scene_camera(
+        &mut self,
+        scene: &Scene,
+        camera: SceneCamera<'_>,
+        caller: &str,
+        f: impl FnOnce(&mut Self, &dyn RenderCamera),
+    ) {
+        scene.update_matrix_world();
+        match camera {
+            SceneCamera::Exclusive(camera) => {
+                self.update_camera(camera);
+                f(self, camera);
+            }
+            SceneCamera::Shared(camera) => {
+                match camera.try_borrow_mut() {
+                    Ok(mut camera) => self.update_camera(&mut *camera),
+                    // Only an outer render of this frame may hold it, and that
+                    // render updated it on its way in. The outer camera cannot
+                    // be told from another without borrowing, so the frame's
+                    // nesting stands in: this render is counted already, so an
+                    // outer one reads 1 here and a nested one more.
+                    Err(_) => assert!(
+                        self.call_depth > 1,
+                        "three-rs: {caller}(): the camera is borrowed, and not by \
+                         an outer render of this frame; drop that borrow before \
+                         rendering"
+                    ),
+                }
+                f(self, &*camera.borrow());
+            }
+        }
     }
 
     /// `Renderer._updateCamera( camera )`, after `camera.updateMatrixWorld()`:
@@ -2673,8 +2698,15 @@ impl Renderer {
     }
 
     /// The body of [`render`](Self::render), between the frame bookkeeping,
-    /// once the occlusion poll and the matrix updates have run.
-    fn render_scene(&mut self, scene: &Scene, camera: &dyn RenderCamera) {
+    /// once the occlusion poll and the matrix updates have run, and of
+    /// [`compile`](Self::compile) with a `compilation`.
+    fn render_scene(
+        &mut self,
+        scene: &Scene,
+        camera: &dyn RenderCamera,
+        compilation: Option<&mut compile::Compilation<'_>>,
+    ) {
+        let compiles = compilation.is_some();
         // `DirectRenderPipeline`'s `getOutput` hook, which every material of
         // this render carries into its own setup. three.js makes the decision
         // inside the closure — `if ( renderer.isOutputTarget === false && … )
@@ -2693,7 +2725,10 @@ impl Renderer {
         // `Renderer._renderScene()`: `_projectObject()` walks the real scene
         // graph into the render list, `finish()`/`sort()` order it, and
         // `_background.update()` then unshifts the skybox, so it draws first.
-        let mut render_list = self.project_scene(scene, camera);
+        let mut render_list = match &compilation {
+            Some(compilation) => self.project_compilation(scene, compilation.root, camera),
+            None => self.project_scene(scene, camera),
+        };
 
         let mut items = Vec::with_capacity(render_list.len() + 1);
 
@@ -3573,7 +3608,7 @@ impl Renderer {
         // and the reference image shows it: on the graded frame the six planes
         // are not occluded by the teapot. It is reproduced on purpose; see
         // `docs/nodes.md` §27.
-        if let Some(target) = &self.render_target {
+        if let Some(target) = self.render_target.as_ref().filter(|_| !compiles) {
             if target.depth_buffer() && !target.depth_initialized() {
                 if !self.auto_clear || !self.auto_clear_depth {
                     clear.depth = true;
@@ -3672,7 +3707,8 @@ impl Renderer {
 
         // No context where the backend cannot record the queries: nothing is
         // queried, and `isOccluded()` stays false.
-        self.occlusion_context = occlusion::supported(self.adapter_info.backend).then(|| {
+        let queries = !compiles && occlusion::supported(self.adapter_info.backend);
+        self.occlusion_context = queries.then(|| {
             (
                 scene.node.borrow().id,
                 camera.id(),
@@ -3681,13 +3717,15 @@ impl Renderer {
                     .map(|target| target.texture().id()),
             )
         });
-        self.render_list(&items, camera_uniforms, clear);
+        self.render_list(&items, camera_uniforms, clear, compilation);
         self.occlusion_context = None;
 
         // `object.onAfterRender( ... )` per item, then
         // `sceneRef.onAfterRender( ... )` once the output pass is recorded.
         self.call_object_hooks(&hooked, scene, camera, true);
-        self.call_scene_hook(scene, camera, true);
+        if !compiles {
+            self.call_scene_hook(scene, camera, true);
+        }
     }
 
     /// The items of this pass whose object has an `on_before_render` or
@@ -5190,7 +5228,7 @@ impl Renderer {
         } else {
             ClearOps::default()
         };
-        self.render_list(&items, camera_uniforms, clear);
+        self.render_list(&items, camera_uniforms, clear, None);
     }
 
     fn quad_camera_uniforms(&self) -> UniformContext<'static> {
@@ -5216,7 +5254,9 @@ impl Renderer {
         items: &[Renderable],
         camera_uniforms: UniformContext,
         clear: ClearOps,
+        compilation: Option<&mut compile::Compilation<'_>>,
     ) {
+        let compiles = compilation.is_some();
         // `Renderer.render()`: with `needsFrameBufferTarget` the scene is drawn
         // into the internal framebuffer target and `_renderOutput()` then blits
         // it to the canvas through the output colour transform.
@@ -5254,12 +5294,23 @@ impl Renderer {
             None => self.canvas_pass(true),
         };
 
-        self.draw(items, camera_uniforms, &pass_target, clear);
+        match compilation {
+            Some(compilation) => self.compile_draws(
+                items,
+                camera_uniforms,
+                &pass_target,
+                compilation.on_progress,
+            ),
+            None => self.draw(items, camera_uniforms, &pass_target, clear),
+        }
 
         if use_frame_buffer_target {
-            self.render_output(target.as_ref().expect(
-                "three-rs: use_frame_buffer_target means the frame buffer target is there",
-            ));
+            self.render_output(
+                target.as_ref().expect(
+                    "three-rs: use_frame_buffer_target means the frame buffer target is there",
+                ),
+                compiles,
+            );
         }
     }
 
@@ -5325,6 +5376,32 @@ impl Renderer {
         camera_uniforms: UniformContext,
         target: &PassTarget,
         clear: ClearOps,
+    ) {
+        self.build_or_draw(items, camera_uniforms, target, clear, None);
+    }
+
+    /// [`draw`](Self::draw) up to the point where the pass is recorded.
+    /// `on_progress` is called after each of `items`.
+    fn compile_draws(
+        &mut self,
+        items: &[Renderable],
+        camera_uniforms: UniformContext,
+        target: &PassTarget,
+        on_progress: &mut dyn FnMut(usize, usize),
+    ) {
+        let clear = ClearOps::default();
+        self.build_or_draw(items, camera_uniforms, target, clear, Some(on_progress));
+    }
+
+    /// The body of [`draw`](Self::draw), and of
+    /// [`compile_draws`](Self::compile_draws) with an `on_progress`.
+    fn build_or_draw(
+        &mut self,
+        items: &[Renderable],
+        camera_uniforms: UniformContext,
+        target: &PassTarget,
+        clear: ClearOps,
+        mut on_progress: Option<&mut dyn FnMut(usize, usize)>,
     ) {
         let sub_camera_count = camera_uniforms.sub_cameras.len();
         let mut draws = Vec::with_capacity(items.len());
@@ -5397,6 +5474,9 @@ impl Renderer {
                 target.depth_format.is_some(),
             );
             if self.subgroups_unsupported(node.subgroups) {
+                if let Some(on_progress) = &mut on_progress {
+                    on_progress(index + 1, items.len());
+                }
                 continue;
             }
             let program_key = node.cache_key;
@@ -5720,7 +5800,7 @@ impl Renderer {
                 bundle: item.bundle.map(|bundle| bundle.key),
             };
             // A bundled draw is counted when its bundle is recorded.
-            if draw.bundle.is_none() {
+            if draw.bundle.is_none() && on_progress.is_none() {
                 self.count_draw(&draw);
             }
             draws.push(draw);
@@ -5731,9 +5811,16 @@ impl Renderer {
             for entry in &node.update_after {
                 self.update_after_node(entry);
             }
+            if let Some(on_progress) = &mut on_progress {
+                on_progress(index + 1, items.len());
+            }
         }
         self.draw_nesting = nesting;
         self.shared_groups = outer_shared_groups;
+        if on_progress.is_some() {
+            self.screen_reads = outer_screen_reads;
+            return;
+        }
         let bundles = self.record_bundles(&draws, target);
 
         // Every framebuffer copy, by the index of the draw it goes before:
@@ -6095,7 +6182,10 @@ impl Renderer {
     /// `NodeMaterial.fragmentNode` is `nodes.getOutputNode( renderTarget.texture )`,
     /// rendered to the canvas with `autoClear` off, so the canvas attachments
     /// load rather than clear.
-    fn render_output(&mut self, render_target: &RenderTarget) {
+    ///
+    /// `compiles` prepares it without drawing. Three leaves that to the first
+    /// frame.
+    fn render_output(&mut self, render_target: &RenderTarget, compiles: bool) {
         let texture = render_target.texture();
         // The variant is what `getOutputNode( texture )` was built from.
         let key = MaterialKey::of(&self.output_material).variant(hash_of(&(
@@ -6144,7 +6234,11 @@ impl Renderer {
 
         let camera_uniforms = self.quad_camera_uniforms();
         let pass_target = self.canvas_pass(true);
-        self.draw(&items, camera_uniforms, &pass_target, ClearOps::default());
+        if compiles {
+            self.compile_draws(&items, camera_uniforms, &pass_target, &mut |_, _| {});
+        } else {
+            self.draw(&items, camera_uniforms, &pass_target, ClearOps::default());
+        }
     }
 
     /// Reads the canvas colour texture back as top-down RGBA8, which is what
@@ -6341,6 +6435,9 @@ impl Renderer {
             ..Default::default()
         };
         let bind_groups = self.compute_bind_groups(program.cache_key, &program, &uniforms);
+        if matches!(size, DispatchSize::Compile) {
+            return Ok(());
+        }
         let indirect = match size {
             DispatchSize::Indirect(attribute) => Some(self.indirect_buffer(attribute).gpu),
             _ => None,
@@ -7069,6 +7166,9 @@ impl Renderer {
                 by_dynamic_key: HashMap::new(),
             });
         states.last_used = frames;
+        if let Some(warm) = &mut self.compiling {
+            warm.materials.insert(item.key.program);
+        }
         if states.version != item.key.version {
             // The programs this state named start their grace window now;
             // see `ProgramEntry::last_named`.
@@ -9386,8 +9486,11 @@ impl Renderer {
 
         let cutoff = self.node_frame.frame_id.saturating_sub(CACHE_GRACE_FRAMES);
         self.node_frame.sweep(CACHE_GRACE_FRAMES);
-        self.node_builder_states
-            .retain(|_, states| states.last_used >= cutoff);
+        self.sweep_warm();
+        let warm = &self.warm;
+        self.node_builder_states.retain(|material, states| {
+            states.last_used >= cutoff || warm.iter().any(|w| w.materials.contains(material))
+        });
         self.buffers.retain(|_, entry| entry.last_used >= cutoff);
         self.attribute_buffers
             .retain(|_, entry| entry.last_used >= cutoff);

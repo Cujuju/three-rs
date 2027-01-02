@@ -244,6 +244,21 @@ impl NodeFrameState {
         std::mem::replace(&mut self.render_id, self.renders)
     }
 
+    /// The start of a `compile()`: a new render id, in a frame of its own if
+    /// none is open, so that the first render after it updates every node
+    /// again. The clock stays where the last frame left it. Returns the id to
+    /// put back and whether the frame is this compile's, for
+    /// [`end_render`](Self::end_render).
+    pub(crate) fn begin_compile(&mut self) -> (u64, bool) {
+        let opened = !self.open;
+        if opened {
+            self.frame_id += 1;
+            self.open = true;
+        }
+        self.renders += 1;
+        (std::mem::replace(&mut self.render_id, self.renders), opened)
+    }
+
     /// `Renderer.updateFrame( deltaTime )`: finish the open frame, if there is
     /// one, and start the next. `deltaTime`, in seconds, replaces the time
     /// since the last update when it is given.

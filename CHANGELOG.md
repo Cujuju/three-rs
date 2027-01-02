@@ -167,6 +167,12 @@ have their own sections after the release they ship with. The format follows [Ke
   `texture_array`. `Texture::set_array_size` and `Data3DTexture::set_size`
   resize a storage texture, and `Texture::set_mipmaps_auto_update` is
   `mipmapsAutoUpdate`.
+- **`Renderer::compile`, `compile_object` and `compile_compute`, and
+  `PassNode::compile`** (`compileAsync`, `compileComputeAsync`): build what a
+  scene, an object about to join one, or a kernel needs before the frame that
+  first shows it. What is built is kept until its scene renders, however long
+  a loading screen runs. They block, as wgpu has no asynchronous pipeline
+  creation.
 
 ### Changed
 
