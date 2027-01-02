@@ -41,9 +41,10 @@
 //! oracle test compares. [`Ktx2Texture::into_texture`] turns it into the
 //! port's [`Texture`], resolving `( format, type, colorSpace )` to one
 //! `wgpu::TextureFormat` the way `WebGPUTextureUtils.getFormat()` does.
-//! `CompressedCubeTexture` and `Data3DTexture` results load (and are checked
-//! by the oracle) but have no renderer path yet, so `into_texture` refuses
-//! them rather than hand back something that samples wrong.
+//! A `CompressedCubeTexture` becomes a [`CubeTexture`] through
+//! [`Ktx2Texture::into_cube_texture`]. `Data3DTexture` results load (and are
+//! checked by the oracle) but have no renderer path yet, so `into_texture`
+//! refuses them rather than hand back something that samples wrong.
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -54,7 +55,7 @@ use ktx2::{ColorPrimaries, Format, SupercompressionScheme, TransferFunction};
 use super::loader::LoaderSettings;
 use crate::error::Error;
 use crate::math::ColorSpace;
-use crate::textures::{MinFilter, Mipmap, Texture, TextureFilter};
+use crate::textures::{CubeTexture, MinFilter, Mipmap, Texture, TextureFilter};
 
 /// `KTX2Loader.workerConfig` — which compressed families the device can
 /// sample, as `detectSupport()` found them.
@@ -1105,11 +1106,7 @@ impl Ktx2Texture {
     /// but no gamut conversion follows, since the port has no P3 working space.
     pub fn into_texture(self) -> Result<Texture, Error> {
         let format = self.gpu_format()?;
-        let color_space = match self.color_space {
-            Ktx2ColorSpace::NoColorSpace => ColorSpace::NoColorSpace,
-            Ktx2ColorSpace::Srgb | Ktx2ColorSpace::DisplayP3 => ColorSpace::Srgb,
-            Ktx2ColorSpace::LinearSrgb | Ktx2ColorSpace::LinearDisplayP3 => ColorSpace::LinearSrgb,
-        };
+        let color_space = self.engine_color_space();
 
         let mut faces = self.faces;
         let mipmaps = faces.swap_remove(0);
@@ -1125,7 +1122,8 @@ impl Ktx2Texture {
                 return Err(Error::UnsupportedFormat {
                     what: "KTX2 texture class",
                     value: format!(
-                        "{} (the loader reads it; the renderer has no upload path for it yet)",
+                        "{} is not a 2D texture (a cube is into_cube_texture's; the renderer \
+                         has no upload path for a file of 3D texels yet)",
                         self.class.name()
                     ),
                 })
@@ -1149,5 +1147,31 @@ impl Ktx2Texture {
         }
 
         Ok(texture)
+    }
+
+    /// The same for a `CompressedCubeTexture`, the class of a six-face file.
+    pub fn into_cube_texture(self) -> Result<CubeTexture, Error> {
+        if self.class != Ktx2Class::CompressedCubeTexture {
+            return Err(Error::UnsupportedFormat {
+                what: "KTX2 texture class",
+                value: format!("{} is not a cube texture", self.class.name()),
+            });
+        }
+        let format = self.gpu_format()?;
+        let color_space = self.engine_color_space();
+        let texture = CubeTexture::compressed(self.faces, format);
+        texture.set_color_space(color_space);
+        texture.set_filters(self.min_filter, self.mag_filter);
+        Ok(texture)
+    }
+
+    /// [`ColorSpace`] for the file's, as [`into_texture`](Self::into_texture)
+    /// describes.
+    fn engine_color_space(&self) -> ColorSpace {
+        match self.color_space {
+            Ktx2ColorSpace::NoColorSpace => ColorSpace::NoColorSpace,
+            Ktx2ColorSpace::Srgb | Ktx2ColorSpace::DisplayP3 => ColorSpace::Srgb,
+            Ktx2ColorSpace::LinearSrgb | Ktx2ColorSpace::LinearDisplayP3 => ColorSpace::LinearSrgb,
+        }
     }
 }

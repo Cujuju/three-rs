@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use super::byte_view::ByteView;
-use super::compressed_texture_loader::{level_bytes, CompressedTexData};
+use super::compressed_texture_loader::{impl_cube_loads, level_bytes, CompressedTexData};
 use super::loader::LoaderSettings;
 use super::EngineFormat;
 use crate::error::Error;
@@ -72,6 +72,8 @@ fn uncompressed_layout(header: &[u32; HEADER_WORDS]) -> Option<Layout> {
         _ => None,
     }
 }
+
+impl_cube_loads!(DdsLoader);
 
 impl DdsLoader {
     /// `new DDSLoader()`.

@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use super::byte_view::ByteView;
-use super::compressed_texture_loader::CompressedTexData;
+use super::compressed_texture_loader::{impl_cube_loads, CompressedTexData};
 use super::loader::LoaderSettings;
 use super::EngineFormat;
 use crate::error::Error;
@@ -74,6 +74,8 @@ pub struct KtxLoader {
 fn error(reason: impl Into<String>) -> Error {
     Error::parse(LOADER, reason)
 }
+
+impl_cube_loads!(KtxLoader);
 
 impl KtxLoader {
     /// `new KTXLoader()`.

@@ -18,16 +18,16 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | helpers | 13 | 12 | 1 | 0 | 0 | 92% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 23 | 8 | 3 | 2 | 68% |
-| textures | 18 | 13 | 2 | 1 | 2 | 81% |
-| loaders | 20 | 9 | 5 | 3 | 3 | 53% |
+| textures | 18 | 14 | 1 | 1 | 2 | 88% |
+| loaders | 20 | 10 | 4 | 3 | 3 | 59% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
 | nodes | 142 | 117 | 16 | 3 | 6 | 86% |
 | tsl | 702 | 623 | 46 | 8 | 25 | 92% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
-| addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
+| addons/loaders | 73 | 40 | 7 | 26 | 0 | 55% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
-| **total** | **1340** | **1055** | **103** | **68** | **114** | **86%** |
+| **total** | **1340** | **1059** | **99** | **68** | **114** | **86%** |
 
 TSL by family:
 
@@ -406,7 +406,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## textures
 
-18 rows: 13 Present, 2 Partial, 1 Absent, 2 N.A..
+18 rows: 14 Present, 1 Partial, 1 Absent, 2 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -418,7 +418,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Data3DTexture` | Present | Data3DTexture (src/textures/data3d_texture.rs:67) | webgpu_volume_perlin |  |
 | `CompressedTexture` | Present | Texture::compressed (src/textures/compressed_texture.rs:33) | tests/ktx2_loader.rs; webgpu_loader_gltf_compressed |  |
 | `CompressedArrayTexture` | Present | Texture::compressed_array (src/textures/compressed_texture.rs:58) | tests/ktx2_loader.rs; webgpu_textures_2d-array_compressed |  |
-| `CompressedCubeTexture` | Partial | Ktx2Class::CompressedCubeTexture (src/loaders/ktx2_loader.rs) | tests/ktx2_loader.rs | parsed only; into_texture errors, no upload path (docs/nodes.md) |
+| `CompressedCubeTexture` | Present | CubeTexture::compressed (src/textures/cube_texture.rs) | tests/renderer_compressed_cube.rs (every face and level of a DDS, a KTX and a KTX2), tests/ktx2_loader.rs, tests/loaders_exchange |  |
 | `CubeTexture` | Present | CubeTexture (src/textures/cube_texture.rs:113) | webgpu_cubemap_mix, webgpu_materials_envmaps |  |
 | `CanvasTexture` | Present | Texture::from_external_image (src/textures/external_image.rs:30) | tools/web_canvas_texture.mjs (headless Chrome) | wasm32 only; natively a canvas is bytes, `Texture::new` and `set_data` |
 | `HTMLTexture` | N.A. | — | — | DOM element |
@@ -431,12 +431,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## loaders
 
-20 rows: 9 Present, 5 Partial, 3 Absent, 3 N.A..
+20 rows: 10 Present, 4 Partial, 3 Absent, 3 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `AnimationLoader` | Present | AnimationLoader (src/loaders/animation_loader.rs:14) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
-| `CompressedTextureLoader` | Partial | CompressedTexData (src/loaders/compressed_texture_loader.rs:14) | tests/loaders_exchange | no cube maps, from one file or six |
+| `CompressedTextureLoader` | Present | CompressedTexData (src/loaders/compressed_texture_loader.rs) | tests/loaders_exchange, tests/renderer_compressed_cube.rs | `load()` is `load`, `load_cube` or `load_cube_faces` by what the files hold |
 | `CubeTextureLoader` | Present | CubeTextureLoader (src/loaders/cube_texture_loader.rs:19) | webgpu_cubemap_mix, webgpu_materials_envmaps | synchronous, path-based |
 | `DataTextureLoader` | Partial | folded into HdrLoader::load (src/loaders/hdr_loader.rs:122) | tests/hdr_loader.rs; webgpu_pmrem_equirectangular | no generic base loader |
 | `TextureLoader` | Present | TextureLoader (src/loaders/texture_loader.rs:23) | tests/loaders_webp.rs; webgpu_textures_2d, webgpu_sprites | synchronous; no AVIF |
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 38 Present, 9 Partial, 26 Absent, 0 N.A..
+73 rows: 40 Present, 7 Partial, 26 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -682,7 +682,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `AMFLoader` | Present | AmfLoader (src/loaders/amf_loader.rs:30) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept |
 | `BVHLoader` | Present | BvhLoader (src/loaders/bvh_loader.rs:35) | tests/loaders_exchange (bit oracle against three's parse under node) | a malformed file is an error where three logs and carries on |
 | `ColladaLoader` | Present | ColladaLoader (src/loaders/collada/mod.rs:72) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | material names are not kept; the parsed library is not returned |
-| `DDSLoader` | Partial | DdsLoader (src/loaders/dds_loader.rs:56) | tests/loaders_exchange (bit oracle against three's parse under node) | a cube map parses but does not load (CubeTexture has no compressed form) |
+| `DDSLoader` | Present | DdsLoader (src/loaders/dds_loader.rs:56) | tests/loaders_exchange (bit oracle against three's parse under node), tests/renderer_compressed_cube.rs |  |
 | `DRACOLoader` | Present | DracoLoader (src/loaders/draco_loader.rs:20) | tests/loaders_exchange (bit oracle against three's parse under node); tests/gltf_draco.rs | the decoder is built in |
 | `EXRLoader` | Present | ExrLoader (src/loaders/exr/mod.rs:200) | tests/exr_loader.rs; webgpu_materials_matcap (ungraded) | tiled parts of multi-part files and deep tiles, which three decodes to noise, are errors |
 | `FBXLoader` | Partial | FbxLoader (src/loaders/fbx/mod.rs:79) | tests/loaders_exchange and tests/loaders_fbx.rs (oracles against three's parse); webgpu_materials_sss (graded) | `ReflectionColor` maps are errors, as are layers of an unknown mapping and textures that cannot be read |
@@ -696,8 +696,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `IESLoader` | Present | IesLoader (src/loaders/ies_loader.rs:32) | tests/loaders_ies.rs; webgpu_lights_ies_spotlight (graded) |  |
 | `KMZLoader` | Present | KmzLoader (src/loaders/kmz_loader.rs:28) | tests/loaders_exchange (bit oracle against three's parse in Chrome) | a file without a model is an error |
 | `KSPLATLoader` | Present | KsplatLoader (src/loaders/ksplat_loader.rs:174) | tests/loaders_exchange (bit oracle against three's parse under node) | GaussianSplat, which draws the geometry, is not ported |
-| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:107) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed; tests/loader_texture_ktx2_frames.rs | cube/3D results parse but into_texture refuses them (no renderer path) |
-| `KTXLoader` | Partial | KtxLoader (src/loaders/ktx_loader.rs:70) | tests/loaders_exchange (bit oracle against three's parse under node) | a cube map parses but does not load (CubeTexture has no compressed form) |
+| `KTX2Loader` | Present | Ktx2Loader (src/loaders/ktx2_loader.rs:107) | tests/ktx2_loader.rs (byte oracle); webgpu_loader_gltf_compressed; tests/loader_texture_ktx2_frames.rs | a cube is `into_cube_texture`; a 3D result parses but `into_texture` refuses it (no renderer path) |
+| `KTXLoader` | Present | KtxLoader (src/loaders/ktx_loader.rs:70) | tests/loaders_exchange (bit oracle against three's parse under node), tests/renderer_compressed_cube.rs |  |
 | `LDrawLoader` | Absent | — | — |  |
 | `LUT3dlLoader` | Present | Lut3dlLoader (src/loaders/lut_3dl_loader.rs:52) | tests/loaders_lut.rs (byte oracle against three's parse under node); webgpu_postprocessing_3dlut | synchronous load(); setType() refuses types other than UnsignedByte/Float |
 | `LUTCubeLoader` | Present | LutCubeLoader (src/loaders/lut_cube_loader.rs:59) | tests/loaders_lut.rs (byte oracle against three's parse under node); webgpu_postprocessing_3dlut (graded) | synchronous load(); setType() refuses types other than UnsignedByte/Float |

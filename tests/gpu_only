@@ -55,6 +55,8 @@ three-rs/renderer_canvas_target
 three-rs/renderer_centroid_sampling
 three-rs/renderer_clear_color
 three-rs/renderer_compile
+three-rs/renderer_depth_textures
+three-rs/renderer_compressed_cube
 three-rs/renderer_compute_birds
 three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry

@@ -248,6 +248,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `FrustumArray`, and `set_quaternion_from_proper_euler`, `normalize` and
   `denormalize` in `math_utils`.
 - `ToneMapping::Custom`, for a tone mapping operator of your own.
+- `CubeTexture::compressed`, three's `CompressedCubeTexture`. A cube map in a
+  DDS or KTX file loads with `load_cube`, one in six files with
+  `load_cube_faces`, and a KTX2 one with `Ktx2Texture::into_cube_texture`.
 
 ### Changed
 
