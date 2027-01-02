@@ -9,6 +9,8 @@ have their own sections after the release they ship with. The format follows [Ke
 ### Added
 
 - `addons/objects`: port `MarchingCubes`, `ShadowMesh`, and the `GroundedSkybox` mesh class.
+- `addons::math`: `Obb`, `MeshSurfaceSampler`, `Lut` and `ColorConverter`, ports
+  of `examples/jsm/math`.
 
 ## [0.5.0] - 2026-12-30
 

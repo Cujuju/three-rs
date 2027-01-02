@@ -67,6 +67,18 @@ pub fn remap_attribute(
     result
 }
 
+/// The vertex of every triangle corner. `None` without positions, or when the
+/// index names a vertex there is not.
+pub(crate) fn corner_vertices(geometry: &BufferGeometry) -> Option<Vec<usize>> {
+    let count = geometry.position()?.count();
+    let Some(index) = &geometry.index else {
+        return Some((0..count).collect());
+    };
+    (0..index.count())
+        .map(|i| Some(index.get_x(i)).filter(|&vertex| vertex < count))
+        .collect()
+}
+
 fn remap_array(array: &TypedArray, stride: usize, source_indices: &[u32]) -> TypedArray {
     fn pick<T: Copy>(array: &[T], stride: usize, source_indices: &[u32]) -> Vec<T> {
         source_indices

@@ -3,6 +3,8 @@
 //! tests for free.
 #![allow(dead_code)]
 
+pub mod oracle;
+
 /// `math-constants.js` `x`.
 pub const X: f64 = 2.0;
 /// `math-constants.js` `y`.
