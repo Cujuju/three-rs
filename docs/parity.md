@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 43 | 5 | 37 | 22 | 51% |
-| **total** | **1340** | **978** | **139** | **108** | **115** | **80%** |
+| addons/other | 107 | 46 | 4 | 35 | 22 | 54% |
+| **total** | **1340** | **981** | **138** | **106** | **115** | **80%** |
 
 TSL by family:
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 43 Present, 5 Partial, 37 Absent, 22 N.A..
+107 rows: 46 Present, 4 Partial, 35 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -808,12 +808,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `LineSegments2` | Present | addons::lines::LineSegments2 (src/addons/lines.rs:368) | tests/addons_lines_raycast.rs; webgpu_lines_fat_raycasting |  |
 | `Wireframe` | Present | Wireframe (src/addons/lines.rs:319) | webgpu_lines_fat_wireframe (graded) |  |
 | `GaussianSplat` | Absent | — | — |  |
-| `GroundedSkybox` | Partial | get_ground_projected_normal (src/addons/grounded_skybox.rs:22) | webgpu_materials_envmaps_groundprojected (graded) | the TSL function; the mesh class is absent |
+| `GroundedSkybox` | Present | get_ground_projected_normal (src/addons/grounded_skybox.rs:22) + GroundedSkybox (src/addons/objects/grounded_skybox.rs) | webgpu_materials_envmaps_groundprojected (graded); tests/addons_objects.rs |  |
 | `Lensflare` | N.A. | — | — | WebGL-only; its counterpart is `LensflareMesh` |
 | `LensflareMesh` | Present | LensflareMesh (src/addons/objects/lensflare_mesh.rs:102) | tests/lensflare_frames.rs; webgpu_lensflares (graded) |  |
-| `MarchingCubes` | Absent | — | — |  |
+| `MarchingCubes` | Present | MarchingCubes (src/addons/objects/marching_cubes/mod.rs) | tests/addons_objects.rs |  |
 | `Reflector` | N.A. | — | — | WebGL-only; TSL reflector() Present; counterpart reflector() / ReflectorNode (src/nodes/reflector_node.rs:258,246); webgpu_mirror |
-| `ShadowMesh` | Absent | — | — |  |
+| `ShadowMesh` | Present | ShadowMesh (src/addons/objects/shadow_mesh.rs) | tests/addons_objects.rs |  |
 | `Sky` | N.A. | — | — | WebGL-only; SkyMesh is the WebGPU counterpart (Present) |
 | `SkyMesh` | Present | SkyMesh (src/addons/objects/sky_mesh.rs:1091) | webgpu_sky (graded); tests/nodes_sky_wgsl.rs |  |
 | `Water` | N.A. | — | — | WebGL-only; WaterMesh is the WebGPU counterpart (Present) |

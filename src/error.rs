@@ -204,6 +204,13 @@ pub enum Error {
         /// The material kind it was set on.
         kind: crate::materials::MaterialKind,
     },
+    /// An addon was given an object or a parameter it cannot work with.
+    Addon {
+        /// The three.js class or module, e.g. `ShadowMesh`.
+        name: &'static str,
+        /// What was wrong with the input.
+        reason: String,
+    },
 }
 
 /// What went wrong inside a glTF asset, as far as the loader reads it.
@@ -353,6 +360,7 @@ impl fmt::Display for Error {
                     "material.{field} is not supported on a {kind:?} material"
                 )
             }
+            Self::Addon { name, reason } => write!(f, "THREE.{name}: {reason}"),
         }
     }
 }

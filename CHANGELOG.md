@@ -118,6 +118,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - **`GpuTimer`.** three's `GPUTimer`: the GPU time of the render and compute
   passes between `begin()` and `end()`, as a future or from
   `Renderer::read_gpu_timing()`. Renderers ask for `TIMESTAMP_QUERY`.
+- `addons/objects`: port `MarchingCubes`, `ShadowMesh`, and the `GroundedSkybox` mesh class.
 
 ### Changed
 
