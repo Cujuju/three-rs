@@ -6,7 +6,15 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `normal_map_type`, for object-space normal maps, which `ObjectLoader` now
+  reads, and `normal_map_with`.
+
 ### Fixed
+
+- A two-channel normal map (`Rg8Unorm`, `Bc5RgUnorm`, `EacRg11Unorm`) derives
+  the normal's z, as three.js' `NormalRGPacking` does.
 
 - A geometry without normals is shaded flat, and its `normal_local` is
   (0, 1, 0), as in three.js. On a mesh the normal was zero, and a `QuadMesh`

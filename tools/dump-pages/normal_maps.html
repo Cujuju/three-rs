@@ -17,13 +17,27 @@
 			normalMap.magFilter = normalMap.minFilter = THREE.LinearFilter;
 			normalMap.needsUpdate = true;
 
+			const rg = new THREE.DataTexture( new Uint8Array( 32 ).fill( 128 ), 4, 4, THREE.RGFormat );
+			rg.magFilter = rg.minFilter = THREE.LinearFilter;
+			rg.needsUpdate = true;
+
+			const bc5 = new THREE.CompressedTexture( [ { data: new Uint8Array( 16 ), width: 4, height: 4 } ], 4, 4, THREE.RED_GREEN_RGTC2_Format );
+			bc5.magFilter = bc5.minFilter = THREE.LinearFilter;
+			bc5.needsUpdate = true;
+
+			const objectSpace = { normalMap, normalMapType: THREE.ObjectSpaceNormalMap };
+
 			const sphere = new THREE.SphereGeometry( 1, 16, 8 );
 			const bare = sphere.clone();
 			bare.deleteAttribute( 'normal' );
 
 			const probes = {
 				no_normals: [ new THREE.MeshNormalMaterial(), bare ],
-				flat_double: [ new THREE.MeshNormalMaterial( { normalMap, flatShading: true, side: THREE.DoubleSide } ), sphere ]
+				flat_double: [ new THREE.MeshNormalMaterial( { normalMap, flatShading: true, side: THREE.DoubleSide } ), sphere ],
+				object_space: [ new THREE.MeshNormalMaterial( objectSpace ), sphere ],
+				object_space_double: [ new THREE.MeshNormalMaterial( { ...objectSpace, side: THREE.DoubleSide } ), sphere ],
+				rg: [ new THREE.MeshNormalMaterial( { normalMap: rg } ), sphere ],
+				bc5: [ new THREE.MeshNormalMaterial( { normalMap: bc5 } ), sphere ]
 			};
 
 			const scenes = Object.entries( probes ).map( ( [ name, [ material, geometry ] ] ) => {

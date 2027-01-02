@@ -253,7 +253,7 @@ fn materials_start_from_the_class_and_take_the_json() {
     let m = material(json!({
         "type": "MeshLambertMaterial",
         "side": 2, "blending": 2, "transparent": true, "opacity": 0.5,
-        "depthFunc": 7, "vertexColors": 2, "normalScale": 3, "blendSrcAlpha": 201,
+        "depthFunc": 7, "vertexColors": 2, "normalScale": 3, "normalMapType": 1, "blendSrcAlpha": 201,
         // three's defaults for what the port has no field for
         "polygonOffset": false, "toneMapped": true, "dithering": true, "envMapIntensity": 2,
     }))
@@ -263,6 +263,10 @@ fn materials_start_from_the_class_and_take_the_json() {
     assert_eq!(m.depth_func, DepthFunc::NotEqual);
     assert!(m.vertex_colors);
     assert_eq!(m.normal_scale, Vector2::new(3.0, 3.0));
+    assert_eq!(
+        m.normal_map_type,
+        three_rs::materials::NormalMapType::ObjectSpace
+    );
     assert_eq!(
         m.blend_src_alpha,
         Some(three_rs::materials::BlendFactor::One)

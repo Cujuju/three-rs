@@ -766,10 +766,7 @@ fn setup_overridden(
             &material.bump_map,
         ) {
             (Some(node), _, _) => Some(node.clone()),
-            (None, Some(map), _) => Some(normal_map_scaled(
-                material_texture("normalMap", map),
-                material_normal_scale(),
-            )),
+            (None, Some(map), _) => Some(material_normal_map(material, map)),
             // `BumpMapNode.setup()` hands a wireframe its normal back: screen
             // derivatives are unreliable on thin lines.
             (None, None, Some(bump)) if !material.wireframe => Some(material_bump_map(bump)),

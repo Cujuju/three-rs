@@ -22,7 +22,7 @@ use super::node::{
     VaryingDef,
 };
 use crate::cameras::RenderCamera;
-use crate::materials::{MeshBasicNodeMaterial, Side};
+use crate::materials::{MeshBasicNodeMaterial, NormalMapType, Side};
 use crate::math::{Color, Matrix3};
 use crate::textures::{
     CubeDepthTexture, CubeTexture, DataArrayTexture, DataTexture, DepthTexture, Texture,
@@ -2472,7 +2472,34 @@ pub fn tbn_view_matrix() -> NodeRef {
     node
 }
 
-/// Port of `NormalMapNode` for `TangentSpaceNormalMap` with no scale:
+/// `NormalMapNode.unpackNormalMode` — the channels of a tangent-space normal
+/// map that hold the normal's `x` and `y`. A two-channel map's `z` is derived.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum NormalPacking {
+    /// `NoNormalPacking`: red, green and blue hold the three components.
+    #[default]
+    None,
+    /// `NormalRGPacking`: red and green, as BC5 and EAC RG11 maps store it.
+    Rg,
+    /// `NormalGAPacking`: green and alpha.
+    Ga,
+}
+
+impl NormalPacking {
+    /// The packing `MaterialNode.NORMAL` picks from the map's format. Three
+    /// has none for the signed compressed formats.
+    fn of(map: &Texture) -> Self {
+        use wgpu::TextureFormat as F;
+        let two_channels = texture_type_for(map) == Type::Vec2;
+        if two_channels || matches!(map.format(), F::Bc5RgUnorm | F::EacRg11Unorm) {
+            Self::Rg
+        } else {
+            Self::None
+        }
+    }
+}
+
+/// `normalMap( node )` — a tangent-space normal map:
 /// `normalize( TBNViewMatrix * ( texel * 2 - 1 ).xyz )`.
 ///
 /// The whole expression is built inside the `NORMAL` sub-build layer, the way
@@ -2480,29 +2507,60 @@ pub fn tbn_view_matrix() -> NodeRef {
 /// that is what stops `normalView` inside the TBN frame from recursing into
 /// this node, and what prefixes the four vars the layer names.
 pub fn normal_map(node: impl Into<NodeRef>) -> NodeRef {
+    normal_map_with(node, None, NormalMapType::TangentSpace, NormalPacking::None)
+}
+
+/// `normalMap( node, scale )` — the unpacked normal's `xy` times `scale`
+/// before it goes through the TBN.
+pub fn normal_map_scaled(node: impl Into<NodeRef>, scale: NodeRef) -> NodeRef {
+    normal_map_with(
+        node,
+        Some(scale),
+        NormalMapType::TangentSpace,
+        NormalPacking::None,
+    )
+}
+
+/// `normalMap( node, scale )` with `node.normalMapType` and
+/// `node.unpackNormalMode` set. An object-space map reads neither `scale` nor
+/// `packing`.
+pub fn normal_map_with(
+    node: impl Into<NodeRef>,
+    scale: Option<NodeRef>,
+    map_type: NormalMapType,
+    packing: NormalPacking,
+) -> NodeRef {
     let texel = node.into();
     in_sub_build("NORMAL", || {
-        tbn_view_matrix()
-            .mul(texel.mul(2.0).sub(1.0).xyz())
-            .normalize()
+        normal_map_unlayered(texel, scale, map_type, packing)
     })
 }
 
-/// `normalMap( node, scale )` — the `scaleNode` branch of `NormalMapNode`:
-/// `vec3( ( texel * 2 - 1 ).xy * scale, ( texel * 2 - 1 ).z )` through the TBN.
-///
-/// The unpacked texel is read twice, so it lands in a var of its own; the
-/// no-scale [`normal_map`] reads it once and does not.
-pub fn normal_map_scaled(node: impl Into<NodeRef>, scale: NodeRef) -> NodeRef {
-    let texel = node.into();
-    in_sub_build("NORMAL", || normal_map_scaled_unlayered(texel, scale))
-}
-
-/// [`normal_map_scaled`] outside the `NORMAL` layer — `NormalMapNode` as it
+/// [`normal_map_with`] outside the `NORMAL` layer — `NormalMapNode` as it
 /// builds in a graph `setupNormal()` does not wrap, such as a
 /// `fragmentNode`'s [`material_normal`].
-fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
-    let unpacked = to_var(None, texel.mul(2.0).sub(1.0));
+fn normal_map_unlayered(
+    texel: NodeRef,
+    scale: Option<NodeRef>,
+    map_type: NormalMapType,
+    packing: NormalPacking,
+) -> NodeRef {
+    // Three spells the unpacked texel out at each read of `unpackNormal()`.
+    let inline = |node: NodeRef| context(node, super::node::ContextValue::new());
+    let unpacked = texel.mul(2.0).sub(1.0);
+    if map_type == NormalMapType::ObjectSpace {
+        return transform_normal_to_view(negate_on_back_side(unpacked).xyz());
+    }
+    let normal = match packing {
+        NormalPacking::None => unpacked,
+        NormalPacking::Rg => unpack_normal(inline(unpacked).xy()),
+        NormalPacking::Ga => unpack_normal(inline(unpacked).swizzle("yw")),
+    };
+    let Some(scale) = scale else {
+        return tbn_view_matrix().mul(normal.xyz()).normalize();
+    };
+    // Read twice below, so it lands in a var of its own.
+    let normal = to_var(None, normal);
     // A flat normal already faces the viewer, so the frame is not turned and
     // the slopes are.
     let scale = if current_context(|cx| cx.flat_shading) {
@@ -2511,8 +2569,23 @@ fn normal_map_scaled_unlayered(texel: NodeRef, scale: NodeRef) -> NodeRef {
         scale
     };
     tbn_view_matrix()
-        .mul(vec3_join(vec![unpacked.xy().mul(scale), unpacked.z()]))
+        .mul(vec3_join(vec![normal.xy().mul(scale), normal.z()]))
         .normalize()
+}
+
+/// `MaterialNode.NORMAL` for a material with a normal map.
+fn material_normal_map_unlayered(material: &MeshBasicNodeMaterial, map: &Texture) -> NodeRef {
+    normal_map_unlayered(
+        material_texture("normalMap", map),
+        Some(material_normal_scale()),
+        material.normal_map_type,
+        NormalPacking::of(map),
+    )
+}
+
+/// [`material_normal_map_unlayered`] as `setupNormal()` builds it.
+pub(crate) fn material_normal_map(material: &MeshBasicNodeMaterial, map: &Texture) -> NodeRef {
+    in_sub_build("NORMAL", || material_normal_map_unlayered(material, map))
 }
 
 /// `sqrt( x )`.
@@ -3353,10 +3426,7 @@ fn with_material_normal_scope<R>(material: &MeshBasicNodeMaterial, f: impl FnOnc
 pub fn material_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
     with_material_normal_scope(material, || {
         match (&material.normal_map, &material.bump_map) {
-            (Some(map), _) => normal_map_scaled_unlayered(
-                material_texture("normalMap", map),
-                material_normal_scale(),
-            ),
+            (Some(map), _) => material_normal_map_unlayered(material, map),
             (None, Some(bump)) if !material.wireframe => bump_map_unlayered(
                 |texture| texture(bump).x(),
                 material_bump_scale(),
@@ -3373,9 +3443,11 @@ pub fn material_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
 /// `normalView`. Side and flat shading as for [`material_normal`].
 pub fn material_clearcoat_normal(material: &MeshBasicNodeMaterial) -> NodeRef {
     with_material_normal_scope(material, || match &material.clearcoat_normal_map {
-        Some(map) => normal_map_scaled_unlayered(
+        Some(map) => normal_map_unlayered(
             material_texture("clearcoatNormalMap", map),
-            material_clearcoat_normal_scale(),
+            Some(material_clearcoat_normal_scale()),
+            NormalMapType::TangentSpace,
+            NormalPacking::None,
         ),
         None => normal_view(),
     })
@@ -5469,7 +5541,7 @@ pub(crate) fn material_bump_map(map: &Texture) -> NodeRef {
 }
 
 /// [`bump_map_with`] outside the `NORMAL` layer — see
-/// [`normal_map_scaled_unlayered`].
+/// [`normal_map_unlayered`].
 fn bump_map_unlayered(
     height: impl Fn(&dyn Fn(&Texture) -> NodeRef) -> NodeRef,
     scale: NodeRef,

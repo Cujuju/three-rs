@@ -47,8 +47,8 @@ use crate::lights::{
     SpotLight,
 };
 use crate::materials::{
-    BlendEquation, BlendFactor, Blending, DepthFunc, MaterialKind, MeshBasicNodeMaterial, Side,
-    StencilFunc, StencilOp,
+    BlendEquation, BlendFactor, Blending, DepthFunc, MaterialKind, MeshBasicNodeMaterial,
+    NormalMapType, Side, StencilFunc, StencilOp,
 };
 use crate::math::{Color, ColorSpace, Euler, EulerOrder, Quaternion, Vector2, Vector3};
 use crate::objects::{Bone, Group, Line, LineSegments, Mesh, Payload, Points, Sprite};
@@ -556,6 +556,10 @@ fn parse_material(json: &Value, textures: &Textures) -> Result<MeshBasicNodeMate
         (5, Blending::Custom),
     ];
     const SIDE: [(u64, Side); 3] = [(0, Side::Front), (1, Side::Back), (2, Side::Double)];
+    const NORMAL_MAP: [(u64, NormalMapType); 2] = [
+        (0, NormalMapType::TangentSpace),
+        (1, NormalMapType::ObjectSpace),
+    ];
     const DEPTH: [(u64, DepthFunc); 8] = [
         (0, D::Never),
         (1, D::Always),
@@ -620,6 +624,7 @@ fn parse_material(json: &Value, textures: &Textures) -> Result<MeshBasicNodeMate
     constants!(
         blending = "blending" in BLENDING,
         side = "side" in SIDE,
+        normal_map_type = "normalMapType" in NORMAL_MAP,
         depth_func = "depthFunc" in DEPTH,
         blend_src = "blendSrc" in FACTOR,
         blend_dst = "blendDst" in FACTOR,
@@ -707,7 +712,7 @@ fn check_material_fields(json: &Value) -> Result<(), Error> {
             return Err(unsupported(key, value));
         }
     }
-    for key in ["blendColor", "blendAlpha", "normalMapType"] {
+    for key in ["blendColor", "blendAlpha"] {
         if number(json, key)?.is_some_and(|value| value != 0.0) {
             return Err(unsupported(key, &json[key]));
         }

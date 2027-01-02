@@ -91,6 +91,7 @@ pub(crate) enum Field {
     SpecularColor,
     SpecularNode,
     NormalMap,
+    NormalMapType,
     NormalScale,
     SpecularColorMap,
     Anisotropy,
@@ -140,7 +141,7 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 92] = {
+    pub(crate) const ALL: [Field; 93] = {
         use Field::*;
         [
             Color,
@@ -194,6 +195,7 @@ impl Field {
             SpecularColor,
             SpecularNode,
             NormalMap,
+            NormalMapType,
             NormalScale,
             SpecularColorMap,
             Anisotropy,
@@ -293,6 +295,7 @@ impl Field {
             SpecularColor => "specularColor",
             SpecularNode => "specularNode",
             NormalMap => "normalMap",
+            NormalMapType => "normalMapType",
             NormalScale => "normalScale",
             SpecularColorMap => "specularColorMap",
             Anisotropy => "anisotropy",
@@ -419,6 +422,7 @@ impl Field {
             | Ior
             | SpecularIntensity
             | SpecularColor
+            | NormalMapType
             | NormalScale
             | Anisotropy
             | AnisotropyRotation
@@ -568,6 +572,7 @@ const NORMAL: &[Field] = &[
     FlatShading,
     NormalNode,
     NormalMap,
+    NormalMapType,
     NormalScale,
     BumpMap,
     BumpScale,
@@ -958,7 +963,7 @@ mod tests {
             AoMapIntensity => vec![AoMap],
             LightMapIntensity => vec![LightMap],
             BumpScale => vec![BumpMap],
-            NormalScale => vec![NormalMap],
+            NormalMapType | NormalScale => vec![NormalMap],
             ClearcoatRoughness
             | ClearcoatMap
             | ClearcoatRoughnessMap
@@ -989,6 +994,7 @@ mod tests {
                     | FlatShading
                     | NormalNode
                     | NormalMap
+                    | NormalMapType
                     | NormalScale
                     | BumpMap
                     | BumpScale
@@ -1063,6 +1069,7 @@ mod tests {
             SpecularColor => m.specular_color = c,
             SpecularNode => m.specular_node = t.node(field).map(|n| n.xyz()),
             NormalMap => m.normal_map = t.map(field),
+            NormalMapType => m.normal_map_type = crate::materials::NormalMapType::ObjectSpace,
             NormalScale => m.normal_scale = Vector2::new(2.0, 2.0),
             SpecularColorMap => m.specular_color_map = t.map(field),
             Anisotropy => m.anisotropy = 1.0,
@@ -1160,7 +1167,8 @@ mod tests {
             Size => Probe::Uniform(&[U::MaterialPointSize]),
             Rotation => Probe::Uniform(&[U::MaterialRotation]),
             Linewidth => Probe::Uniform(&[U::MaterialLineWidth]),
-            AlphaHash | FlatShading | VertexColors | SizeAttenuation | WorldUnits => Probe::Changes,
+            AlphaHash | FlatShading | NormalMapType | VertexColors | SizeAttenuation
+            | WorldUnits => Probe::Changes,
             _ => Probe::Texture,
         }
     }
