@@ -55,8 +55,8 @@ pub use ssaa_pass::SsaaPassNode;
 
 use crate::addons::lighting::DynamicLighting;
 use crate::cameras::{OrthographicCamera, PerspectiveCamera, RenderCamera};
-use crate::core::BufferKey;
-use crate::core::{BufferGeometry, Group, Index, Layers, ObjectRef};
+use crate::core::{merged_groups, BufferKey};
+use crate::core::{BufferAttribute, BufferGeometry, Group, Index, Layers, ObjectRef};
 use crate::error::Error;
 use crate::geometries::{quad_geometry, sphere_geometry};
 use crate::lights::{
@@ -8938,6 +8938,7 @@ impl Renderer {
                 wgpu::BufferUsages::VERTEX,
             );
             buffers.push((key, buffer, attribute.version()));
+            attribute.uploaded();
         }
 
         let index = geometry.index.as_ref().map(|index| {
@@ -9094,13 +9095,13 @@ impl Renderer {
                 }
             }
 
-            let bytes = attribute.upload_bytes();
-            let existing = slot.map(|slot| gpu.buffers[slot].1.clone());
+            let existing = slot.map(|slot| gpu.buffers[slot].clone());
             match existing {
-                Some(buffer) if buffer.size() == bytes.len() as u64 => {
-                    self.queue.write_buffer(&buffer, 0, &bytes);
+                Some((_, buffer, held)) if buffer.size() == attribute.upload_size() => {
+                    self.write_attribute(&buffer, attribute, held);
                 }
                 _ => {
+                    let bytes = attribute.upload_bytes();
                     let buffer = self.create_buffer_init(
                         "three-rs attribute",
                         &bytes,
@@ -9125,11 +9126,27 @@ impl Renderer {
             if let Some(entry) = gpu.buffers.iter_mut().find(|(k, _, _)| *k == key) {
                 entry.2 = version;
             }
+            attribute.uploaded();
             if name == "position" {
                 gpu.vertex_count = attribute.count() as u32;
             }
 
             self.info.build.buffers_written += 1;
+        }
+    }
+
+    /// `WebGPUAttributeUtils.updateAttribute()`: the attribute's update ranges,
+    /// or all of it, into the buffer that holds version `held` of it. A buffer
+    /// cannot grow, so a longer array is cut to it.
+    fn write_attribute(&self, buffer: &wgpu::Buffer, attribute: &BufferAttribute, held: u32) {
+        let size = buffer.size();
+        let parts = attribute.upload_parts(held, size).unwrap_or_else(|| {
+            let mut bytes = attribute.upload_bytes();
+            bytes.truncate(size as usize);
+            vec![(0, bytes)]
+        });
+        for (offset, bytes) in parts {
+            self.queue.write_buffer(buffer, offset, &bytes);
         }
     }
 
@@ -9173,15 +9190,12 @@ impl Renderer {
         let buffer = match self.storage_buffers.get(&id.get()) {
             Some(buffer) => {
                 let buffer = buffer.gpu.clone();
-                if slot.is_some() {
+                if let Some(slot) = slot {
                     // `updateAttribute()`: `needsUpdate` on the attribute
                     // writes its array over what the GPU holds, kernel
-                    // output included. A buffer cannot grow, so a longer
-                    // array is cut to it.
-                    let init = storage.init_words(attribute.normalized);
-                    let bytes: &[u8] = bytemuck::cast_slice(&init);
-                    let len = bytes.len().min(buffer.size() as usize);
-                    self.queue.write_buffer(&buffer, 0, &bytes[..len]);
+                    // output included, or only its ranges.
+                    let held = self.geometries[&geometry_id].gpu.buffers[slot].2;
+                    self.write_attribute(&buffer, attribute, held);
                     self.info.build.buffers_written += 1;
                 }
                 buffer
@@ -9202,6 +9216,7 @@ impl Renderer {
             Some(slot) => gpu.buffers[slot].2 = version,
             None => gpu.buffers.push((key, buffer.clone(), version)),
         }
+        attribute.uploaded();
         buffer
     }
 
@@ -9606,8 +9621,9 @@ impl Renderer {
     /// counts none.
     ///
     /// The whole array is written, not only `InstancedMesh.count` instances of
-    /// it: the shader's uniform array is sized to the array, and three.js writes
-    /// the whole `Float32Array` too. The draw is `count` instances.
+    /// it, unless it has update ranges: the shader's uniform array is sized to
+    /// the array, and three.js writes the whole `Float32Array` too. The draw is
+    /// `count` instances.
     fn attribute_buffer(
         &mut self,
         label: &str,
@@ -9622,7 +9638,18 @@ impl Renderer {
                 return entry.buffer.clone();
             }
             if entry.buffer.gpu.size() >= bytes.len() as u64 {
-                self.queue.write_buffer(&entry.buffer.gpu, 0, bytes);
+                let buffer = &entry.buffer.gpu;
+                match attribute.update_ranges.for_buffer(entry.version) {
+                    Some(ranges) => {
+                        for floats in merged_groups(&ranges, 1, attribute.array.len()) {
+                            let part = bytemuck::cast_slice(&attribute.array[floats.clone()]);
+                            let offset = floats.start * size_of::<f32>();
+                            self.queue.write_buffer(buffer, offset as u64, part);
+                        }
+                    }
+                    None => self.queue.write_buffer(buffer, 0, bytes),
+                }
+                attribute.update_ranges.uploaded(attribute.version);
                 entry.version = attribute.version;
                 self.info.build.buffers_written += 1;
                 return entry.buffer.clone();
@@ -9630,6 +9657,7 @@ impl Renderer {
         }
         let buffer = self.create_buffer_init(label, bytes, usage);
         let buffer = self.serial(buffer);
+        attribute.update_ranges.uploaded(attribute.version);
         self.info.build.buffers_written += 1;
         self.attribute_buffers.insert(
             (attribute.id, usage),

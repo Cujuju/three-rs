@@ -5,10 +5,10 @@
 //! it extends, and the node's [`Payload`] variant keeps the two apart for the
 //! renderer.
 
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, Ref};
 use std::rc::Rc;
 
-use crate::core::{AttributeId, BufferGeometry, Object3D, ObjectRef};
+use crate::core::{AttributeId, BufferGeometry, Object3D, ObjectRef, UpdateRange, UpdateRanges};
 use crate::materials::MeshBasicNodeMaterial;
 use crate::math::{Color, Matrix4, Sphere};
 use crate::objects::{Mesh, Payload};
@@ -31,7 +31,6 @@ use crate::textures::Texture;
 ///
 /// `clone()` mints a fresh id, as a cloned `BufferAttribute` does, and shares
 /// the array until one side writes to it.
-#[derive(Clone)]
 pub struct InstancedBufferAttribute {
     /// `BufferAttribute.id`, from the same never-reused counter.
     id: AttributeId,
@@ -43,6 +42,21 @@ pub struct InstancedBufferAttribute {
     pub item_size: usize,
     /// `BufferAttribute.version`.
     version: u32,
+    /// Behind an `Rc` so that the renderer, which reads a snapshot, can clear
+    /// them once it has uploaded them.
+    update_ranges: Rc<UpdateRanges>,
+}
+
+impl Clone for InstancedBufferAttribute {
+    fn clone(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            array: self.array.clone(),
+            item_size: self.item_size,
+            version: self.version,
+            update_ranges: Rc::default(),
+        }
+    }
 }
 
 impl InstancedBufferAttribute {
@@ -53,6 +67,7 @@ impl InstancedBufferAttribute {
             array: Rc::new(array),
             item_size,
             version: 0,
+            update_ranges: Rc::default(),
         }
     }
 
@@ -86,6 +101,25 @@ impl InstancedBufferAttribute {
         self.version += 1;
     }
 
+    /// `attribute.updateRanges`: the elements the next upload writes, all of them
+    /// if there are none.
+    pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
+        self.update_ranges.list()
+    }
+
+    /// `attribute.addUpdateRange( start, count )`: the next
+    /// upload writes only the ranges added since the last one, so add one for
+    /// every write, [`InstancedMesh::set_matrix_at`]'s included. `start` and `count` are in
+    /// elements of the array, and the upload clears them.
+    pub fn add_update_range(&mut self, start: usize, count: usize) {
+        self.update_ranges.add(start, count);
+    }
+
+    /// `attribute.clearUpdateRanges()`.
+    pub fn clear_update_ranges(&mut self) {
+        self.update_ranges.clear();
+    }
+
     /// `BufferAttribute.count` — `array.length / itemSize`.
     pub fn count(&self) -> usize {
         self.array.len() / self.item_size
@@ -109,6 +143,7 @@ impl InstancedBufferAttribute {
             version: self.version,
             array: self.array.clone(),
             item_size: self.item_size,
+            update_ranges: self.update_ranges.clone(),
         }
     }
 }
@@ -122,6 +157,7 @@ pub(crate) struct InstanceData {
     pub version: u32,
     pub array: Rc<Vec<f32>>,
     pub item_size: usize,
+    pub update_ranges: Rc<UpdateRanges>,
 }
 
 impl InstanceData {
@@ -130,6 +166,7 @@ impl InstanceData {
     pub fn cloned(&self) -> Self {
         Self {
             id: AttributeId::default().get(),
+            update_ranges: Rc::default(),
             ..self.clone()
         }
     }

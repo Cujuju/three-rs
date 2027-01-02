@@ -186,14 +186,14 @@
 //! ## Not in this PR
 //!
 //! TSL `bufferAttribute()` / `dynamicBufferAttribute()` (a `BufferAttributeNode`
-//! over an attribute not on the geometry), `usage`/`updateRanges`,
-//! `onUpload`, `toJSON`, and `InstancedMesh` on an interleaved buffer. Each is a
+//! over an attribute not on the geometry), `usage`, `onUpload`, `toJSON`, and `InstancedMesh` on an interleaved buffer. Each is a
 //! follow-on with this module as its base.
 
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use super::update_ranges::{merged_groups, UpdateRange, UpdateRanges};
 use crate::extras::from_half_float;
 use crate::math::{Matrix3, Matrix4, Vector3};
 use crate::nodes::node::BufferId;
@@ -722,6 +722,46 @@ impl TypedArray {
         out.resize(out.len().div_ceil(4) * 4, 0);
         out
     }
+
+    /// The parts of [`to_bytes`](Self::to_bytes) that `ranges` cover, each
+    /// with its offset, for a buffer of `size` bytes. `writeBuffer()` takes
+    /// multiples of 4, so a part starts and ends on a whole item where items
+    /// are padded and on a whole word where they are not.
+    pub(crate) fn to_parts(
+        &self,
+        kind: ArrayKind,
+        item_size: usize,
+        padded_item_size: usize,
+        ranges: &[UpdateRange],
+        size: u64,
+    ) -> Vec<(u64, Vec<u8>)> {
+        const WORD: usize = wgpu::COPY_BUFFER_ALIGNMENT as usize;
+        let bpe = kind.bytes_per_element();
+        let (group, group_bytes) = if padded_item_size == item_size {
+            (WORD / bpe, WORD)
+        } else {
+            (item_size, padded_item_size * bpe)
+        };
+        let held = if padded_item_size == item_size {
+            self.len().div_ceil(group)
+        } else {
+            self.len() / group
+        };
+        let end = held.min(size as usize / group_bytes);
+        merged_groups(ranges, group, end)
+            .into_iter()
+            .map(|groups| {
+                let mut bytes = Vec::with_capacity(groups.len() * group_bytes);
+                for (written, at) in groups.clone().enumerate() {
+                    for i in at * group..((at + 1) * group).min(self.len()) {
+                        self.push_bytes(i, kind, &mut bytes);
+                    }
+                    bytes.resize((written + 1) * group_bytes, 0);
+                }
+                ((groups.start * group_bytes) as u64, bytes)
+            })
+            .collect()
+    }
 }
 
 impl From<Vec<f32>> for TypedArray {
@@ -800,6 +840,7 @@ pub struct InterleavedBuffer {
     array: RefCell<TypedArray>,
     stride: usize,
     version: Cell<u32>,
+    update_ranges: UpdateRanges,
     instanced: bool,
     mesh_per_attribute: usize,
 }
@@ -812,6 +853,7 @@ impl InterleavedBuffer {
             array: RefCell::new(array.into()),
             stride,
             version: Cell::new(0),
+            update_ranges: UpdateRanges::default(),
             instanced: false,
             mesh_per_attribute: 1,
         }
@@ -882,6 +924,25 @@ impl InterleavedBuffer {
         self.version.set(self.version.get() + 1);
     }
 
+    /// `interleavedBuffer.updateRanges`: the elements the next upload writes, all of them
+    /// if there are none.
+    pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
+        self.update_ranges.list()
+    }
+
+    /// `interleavedBuffer.addUpdateRange( start, count )`: with
+    /// [`set_needs_update`](Self::set_needs_update), the next upload writes
+    /// only the ranges added since the last one. `start` and `count` are in
+    /// elements of the array, and the upload clears them.
+    pub fn add_update_range(&self, start: usize, count: usize) {
+        self.update_ranges.add(start, count);
+    }
+
+    /// `interleavedBuffer.clearUpdateRanges()`.
+    pub fn clear_update_ranges(&self) {
+        self.update_ranges.clear();
+    }
+
     /// `isInstancedInterleavedBuffer`.
     pub fn is_instanced(&self) -> bool {
         self.instanced
@@ -945,6 +1006,7 @@ impl Clone for InterleavedBuffer {
             array: RefCell::new(self.array.borrow().clone()),
             stride: self.stride,
             version: Cell::new(0),
+            update_ranges: UpdateRanges::default(),
             instanced: self.instanced,
             mesh_per_attribute: self.mesh_per_attribute,
         }
@@ -1090,6 +1152,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
             item_size,
             normalized: false,
             version: Cell::new(0),
+            update_ranges: UpdateRanges::default(),
             instanced,
             mesh_per_attribute: 1,
         }
@@ -1132,6 +1195,8 @@ pub struct BufferAttribute {
     /// [`set_needs_update`](Self::set_needs_update). An interleaved view uses
     /// its buffer's instead.
     version: Cell<u32>,
+    /// An interleaved view uses its buffer's instead.
+    update_ranges: UpdateRanges,
     /// `isInstancedBufferAttribute` — the attribute steps once per instance,
     /// not per vertex. Only meaningful on an instanced geometry; see
     /// [`BufferGeometry::instance_count`](super::BufferGeometry::instance_count).
@@ -1172,6 +1237,7 @@ impl BufferAttribute {
             item_size,
             normalized,
             version: Cell::new(0),
+            update_ranges: UpdateRanges::default(),
             instanced: false,
             mesh_per_attribute: 1,
         }
@@ -1233,6 +1299,7 @@ impl BufferAttribute {
             item_size,
             normalized,
             version: Cell::new(0),
+            update_ranges: UpdateRanges::default(),
             instanced: false,
             mesh_per_attribute: 1,
         }
@@ -1374,6 +1441,32 @@ impl BufferAttribute {
             Backing::Interleaved { data, .. } => data.set_needs_update(),
             _ => self.version.set(self.version.get() + 1),
         }
+    }
+
+    fn ranges(&self) -> &UpdateRanges {
+        match &self.storage {
+            Backing::Interleaved { data, .. } => &data.update_ranges,
+            _ => &self.update_ranges,
+        }
+    }
+
+    /// `attribute.updateRanges`: the elements the next upload writes, all of them
+    /// if there are none.
+    pub fn update_ranges(&self) -> Ref<'_, [UpdateRange]> {
+        self.ranges().list()
+    }
+
+    /// `attribute.addUpdateRange( start, count )`: with
+    /// [`set_needs_update`](Self::set_needs_update), the next upload writes
+    /// only the ranges added since the last one. `start` and `count` are in
+    /// elements of the array, and the upload clears them.
+    pub fn add_update_range(&self, start: usize, count: usize) {
+        self.ranges().add(start, count);
+    }
+
+    /// `attribute.clearUpdateRanges()`.
+    pub fn clear_update_ranges(&self) {
+        self.ranges().clear();
     }
 
     /// `BufferAttribute.count` — the number of vertices, `array.length /
@@ -1671,28 +1764,57 @@ impl BufferAttribute {
         }
     }
 
-    /// The bytes `WebGPUAttributeUtils.createAttribute()` writes for this
-    /// attribute's GPU buffer: an interleaved buffer's array as it is; an own
-    /// array widened and padded per decision 3; a storage attribute's padded
-    /// initial contents.
-    pub(crate) fn upload_bytes(&self) -> Vec<u8> {
+    /// How the array is laid out in its GPU buffer: the kind of its elements,
+    /// how many make an item and how many an item takes. An interleaved
+    /// buffer's array goes as it is; an own array is widened and padded per
+    /// decision 3, and a storage attribute's as its buffer is.
+    fn upload_layout(&self) -> (ArrayKind, usize, usize) {
         match &self.storage {
-            Backing::Interleaved { data, .. } => {
-                let array = data.array.borrow();
-                array.to_bytes(array.kind(), 1, 1)
-            }
-            Backing::Own(array) => {
-                let array = array.borrow();
-                let kind = array.kind().upload_kind(self.normalized, false);
+            Backing::Interleaved { .. } => (self.kind(), 1, 1),
+            Backing::Own(_) => {
+                let kind = self.kind().upload_kind(self.normalized, false);
                 let padded = padded_item_size(kind, self.item_size, false);
-                array.to_bytes(kind, self.item_size, padded)
+                (kind, self.item_size, padded)
             }
-            Backing::Storage(storage) => storage
-                .init_words(self.normalized)
-                .iter()
-                .flat_map(|w| w.to_le_bytes())
-                .collect(),
+            Backing::Storage(storage) => (
+                storage.upload_kind(self.normalized),
+                storage.item_size,
+                storage.padded_item_size(self.normalized),
+            ),
         }
+    }
+
+    /// The bytes `WebGPUAttributeUtils.createAttribute()` writes for this
+    /// attribute's GPU buffer.
+    pub(crate) fn upload_bytes(&self) -> Vec<u8> {
+        let (kind, item_size, padded) = self.upload_layout();
+        self.data().to_bytes(kind, item_size, padded)
+    }
+
+    /// The length of [`upload_bytes`](Self::upload_bytes).
+    pub(crate) fn upload_size(&self) -> u64 {
+        let (kind, item_size, padded) = self.upload_layout();
+        let elements = match self.data().len() {
+            len if padded == item_size => len,
+            len => len / item_size * padded,
+        };
+        let bytes = elements * kind.bytes_per_element();
+        (bytes as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT)
+    }
+
+    /// The writes `WebGPUAttributeUtils.updateAttribute()` makes for
+    /// [`update_ranges`](Self::update_ranges) in a buffer of `size` bytes that
+    /// holds version `held`: each an offset and its bytes. `None` where the
+    /// whole array is to be written.
+    pub(crate) fn upload_parts(&self, held: u32, size: u64) -> Option<Vec<(u64, Vec<u8>)>> {
+        let ranges = self.ranges().for_buffer(held)?;
+        let (kind, item_size, padded) = self.upload_layout();
+        Some(self.data().to_parts(kind, item_size, padded, &ranges, size))
+    }
+
+    /// A GPU buffer now holds this version: the ranges have been taken.
+    pub(crate) fn uploaded(&self) {
+        self.ranges().uploaded(self.version());
     }
 
     /// The vertex-input description of this attribute under `name`, for the
@@ -1748,6 +1870,7 @@ impl Clone for BufferAttribute {
             item_size: self.item_size,
             normalized: self.normalized,
             version: Cell::new(0),
+            update_ranges: UpdateRanges::default(),
             instanced: self.instanced,
             mesh_per_attribute: self.mesh_per_attribute,
         }
