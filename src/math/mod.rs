@@ -4,6 +4,7 @@ mod box2;
 mod box3;
 mod color;
 mod color_management;
+mod color_style;
 mod cylindrical;
 mod euler;
 mod frustum;
