@@ -9648,11 +9648,11 @@ impl Renderer {
         contents: &[u8],
         usage: wgpu::BufferUsages,
     ) -> wgpu::Buffer {
-        // Pad to 4 bytes, as `write_buffer` requires.
+        // Pad to 4 bytes, as `write_buffer` requires. An empty buffer gets
+        // them too: unlike WebGPU, wgpu cannot bind one without any.
         let mut padded = contents.to_vec();
-        while !padded.len().is_multiple_of(4) {
-            padded.push(0);
-        }
+        let size = contents.len().max(1).next_multiple_of(4);
+        padded.resize(size, 0);
 
         let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(label),
