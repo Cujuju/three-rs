@@ -5,7 +5,7 @@ use std::process::Command;
 
 use serde_json::{json, Map, Value};
 use three_rs::addons::controls::{
-    MouseButton, PointerEvent, PointerType, TouchAction, WheelDelta, WheelEvent,
+    KeyCode, MouseButton, PointerEvent, PointerType, TouchAction, WheelDelta, WheelEvent,
 };
 use three_rs::cameras::{CameraMut, OrthographicCamera, PerspectiveCamera};
 use three_rs::core::{Object3D, ObjectRef};
@@ -226,6 +226,16 @@ pub fn wheel(args: &Value) -> WheelEvent {
             Some(other) => panic!("delta mode {other}"),
         },
         ctrl_key: flag(args, "ctrl"),
+    }
+}
+
+pub fn key_code(args: &Value) -> KeyCode {
+    match args["code"].as_str() {
+        Some("KeyA") => KeyCode::KeyA,
+        Some("KeyD") => KeyCode::KeyD,
+        Some("KeyS") => KeyCode::KeyS,
+        Some("KeyW") => KeyCode::KeyW,
+        other => panic!("key {other:?}"),
     }
 }
 

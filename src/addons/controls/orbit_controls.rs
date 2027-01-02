@@ -232,7 +232,7 @@ pub enum OrbitedMut<'a> {
 }
 
 impl Orbited<'_> {
-    fn position(&self) -> Vector3 {
+    pub(super) fn position(&self) -> Vector3 {
         match self {
             Self::Perspective(camera) => camera.node.borrow().position,
             Self::Orthographic(camera) => camera.object.position,
@@ -246,29 +246,34 @@ impl Orbited<'_> {
         }
     }
 
-    fn quaternion(&self) -> Quaternion {
+    pub(super) fn quaternion(&self) -> Quaternion {
         match self {
             Self::Perspective(camera) => camera.node.borrow().quaternion,
             Self::Orthographic(camera) => camera.object.quaternion,
         }
     }
 
-    fn matrix(&self) -> Matrix4 {
+    pub(super) fn matrix(&self) -> Matrix4 {
         match self {
             Self::Perspective(camera) => camera.node.borrow().matrix,
             Self::Orthographic(camera) => camera.object.matrix,
         }
     }
 
-    fn zoom(&self) -> f64 {
+    pub(super) fn zoom(&self) -> f64 {
         match self {
             Self::Perspective(camera) => camera.zoom,
             Self::Orthographic(camera) => camera.zoom,
         }
     }
 
+    /// `this.object.isOrthographicCamera`.
+    pub(super) fn is_orthographic(&self) -> bool {
+        matches!(self, Self::Orthographic(_))
+    }
+
     /// `new Vector3( x, y, z ).unproject( this.object )`.
-    fn unproject(&self, x: f64, y: f64, z: f64) -> Vector3 {
+    pub(super) fn unproject(&self, x: f64, y: f64, z: f64) -> Vector3 {
         let mut v = Vector3::new(x, y, z);
         match self {
             Self::Perspective(camera) => v.unproject(*camera),
@@ -287,42 +292,49 @@ impl Orbited<'_> {
 }
 
 impl OrbitedMut<'_> {
-    fn get(&self) -> Orbited<'_> {
+    pub(super) fn get(&self) -> Orbited<'_> {
         match self {
             Self::Perspective(camera) => Orbited::Perspective(camera),
             Self::Orthographic(camera) => Orbited::Orthographic(camera),
         }
     }
 
-    fn set_position(&mut self, position: Vector3) {
+    pub(super) fn set_position(&mut self, position: Vector3) {
         match self {
             Self::Perspective(camera) => camera.node.borrow_mut().position = position,
             Self::Orthographic(camera) => camera.object.position = position,
         }
     }
 
-    fn set_zoom(&mut self, zoom: f64) {
+    pub(super) fn set_up(&mut self, up: Vector3) {
+        match self {
+            Self::Perspective(camera) => camera.node.borrow_mut().up = up,
+            Self::Orthographic(camera) => camera.object.up = up,
+        }
+    }
+
+    pub(super) fn set_zoom(&mut self, zoom: f64) {
         match self {
             Self::Perspective(camera) => camera.zoom = zoom,
             Self::Orthographic(camera) => camera.zoom = zoom,
         }
     }
 
-    fn look_at(&mut self, target: &Vector3) {
+    pub(super) fn look_at(&mut self, target: &Vector3) {
         match self {
             Self::Perspective(camera) => camera.look_at(target),
             Self::Orthographic(camera) => camera.look_at(target),
         }
     }
 
-    fn update_matrix_world(&mut self) {
+    pub(super) fn update_matrix_world(&mut self) {
         match self {
             Self::Perspective(camera) => camera.update_matrix_world(),
             Self::Orthographic(camera) => camera.update_matrix_world(),
         }
     }
 
-    fn update_projection_matrix(&mut self) {
+    pub(super) fn update_projection_matrix(&mut self) {
         match self {
             Self::Perspective(camera) => camera.update_projection_matrix(),
             Self::Orthographic(camera) => camera.update_projection_matrix(),
@@ -829,7 +841,7 @@ impl OrbitControls {
     /// `update()` without the bookkeeping of the event queue, as the handlers
     /// call it.
     fn step(&mut self, camera: &mut OrbitedMut<'_>, delta: Option<f64>) -> bool {
-        let orthographic = matches!(camera, OrbitedMut::Orthographic(_));
+        let orthographic = camera.get().is_orthographic();
 
         // `this.object.up` is not const across a program's life, and the two
         // quaternions are derived from it.

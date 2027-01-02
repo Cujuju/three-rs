@@ -10,6 +10,7 @@ mod fly_controls;
 mod key_code;
 mod map_controls;
 mod orbit_controls;
+mod trackball_controls;
 mod transform_controls;
 
 pub use events::{ControlsEvent, CursorIcon};
@@ -22,6 +23,7 @@ pub use orbit_controls::{
     CursorStyle, Key, KeyEvent, MouseAction, MouseButton, MouseButtons, OrbitCamera, OrbitControls,
     PointerEvent, TouchAction, Touches, WheelDelta, WheelEvent,
 };
+pub use trackball_controls::TrackballControls;
 pub use transform_controls::{
     Axis, Mode, Pointer, PointerType, Space, TransformCamera, TransformControls,
     TransformControlsEvent, TransformPointerEvent,

@@ -48,6 +48,7 @@ export function createDom( width, height ) {
 	const element = new Target();
 
 	Object.assign( window, { pageXOffset: 0, pageYOffset: 0, innerWidth: width, innerHeight: height, devicePixelRatio: 1 } );
+	Object.assign( document, { documentElement: { clientLeft: 0, clientTop: 0 } } );
 	Object.assign( element, {
 		ownerDocument: document,
 		getRootNode: () => document,
