@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>array node probe</title>
+		<meta charset="utf-8">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+
+			// `array()`, `uniformArray()` and `SetNode`, one material each: see
+			// `tests/nodes_arrays.rs`.
+
+			import * as THREE from 'three/webgpu';
+			import { array, float, int, uniformArray, uv, vec2, vec3, vec4 } from 'three/tsl';
+
+			const probes = [];
+			const probe = ( name, build ) => probes.push( [ name, build ] );
+
+			const x = () => uv().x;
+			const y = () => uv().y;
+			const index = () => int( x().mul( 2 ) );
+
+			probe( 'uniform_array_float', () => vec4( uniformArray( [ 1, 2, 3 ] ).element( index() ), 0, 0, 1 ) );
+			probe( 'uniform_array_int', () => vec4( float( uniformArray( [ 1, - 2, 3 ], 'int' ).element( index() ) ), 0, 0, 1 ) );
+			probe( 'uniform_array_uint', () => vec4( float( uniformArray( [ 1, 2, 3 ], 'uint' ).element( index() ) ), 0, 0, 1 ) );
+			probe( 'uniform_array_vec2', () => vec4( uniformArray( [ new THREE.Vector2( 1, 2 ), new THREE.Vector2( 3, 4 ) ] ).element( index() ), 0, 1 ) );
+			probe( 'uniform_array_vec4', () => uniformArray( [ new THREE.Vector4( 1, 2, 3, 4 ), new THREE.Vector4( 5, 6, 7, 8 ) ] ).element( index() ) );
+			probe( 'uniform_array_color', () => vec4( uniformArray( [ new THREE.Color( 1, 0, 0 ), new THREE.Color( 0, 1, 0 ) ] ).element( index() ), 1 ) );
+			probe( 'uniform_array_ivec2', () => vec4( vec2( uniformArray( [ new THREE.Vector2( 1, 2 ), new THREE.Vector2( 3, 4 ) ], 'ivec2' ).element( index() ) ), 0, 1 ) );
+			probe( 'uniform_array_uvec3', () => vec4( vec3( uniformArray( [ new THREE.Vector3( 1, 2, 3 ) ], 'uvec3' ).element( index() ) ), 1 ) );
+			probe( 'uniform_array_mat2', () => vec4( uniformArray( [ new THREE.Matrix2(), new THREE.Matrix2() ] ).element( index() ).mul( uv() ), 0, 1 ) );
+			probe( 'uniform_array_mat3', () => vec4( uniformArray( [ new THREE.Matrix3(), new THREE.Matrix3() ] ).element( index() ).mul( vec3( uv(), 1 ) ), 1 ) );
+			probe( 'uniform_array_mat4', () => uniformArray( [ new THREE.Matrix4(), new THREE.Matrix4() ] ).element( index() ).mul( vec4( uv(), 0, 1 ) ) );
+
+			probe( 'array_nodes', () => vec4( array( [ x(), y(), float( 0.5 ) ] ).element( index() ), 0, 0, 1 ) );
+			probe( 'array_vectors', () => vec4( array( [ vec3( uv(), 1 ), vec3( 1, 2, 3 ) ] ).element( index() ), 1 ) );
+			probe( 'array_shared', () => {
+
+				const values = array( [ x(), y() ] );
+				return vec4( values.element( 0 ), values.element( 1 ), values.element( index() ), 1 );
+
+			} );
+			probe( 'array_empty', () => vec4( array( 'vec3', 4 ).element( index() ), 1 ) );
+			probe( 'array_splat', () => vec4( x().toArray( 3 ).element( index() ), 0, 0, 1 ) );
+			probe( 'array_mixed', () => vec4( array( [ x(), int( 2 ) ] ).element( index() ), 0, 0, 1 ) );
+
+			probe( 'set_x', () => vec4( uv(), 0, 1 ).setX( y() ) );
+			probe( 'set_xy', () => vec4( uv(), 0, 1 ).setXY( vec2( 1, 2 ) ) );
+			probe( 'set_yz', () => vec4( uv(), 0, 1 ).setYZ( x() ) );
+			probe( 'set_zy_sorted', () => vec4( uv(), 0, 1 ).setZY( vec2( 1, 2 ) ) );
+			probe( 'set_xz', () => vec4( uv(), 0, 1 ).setXZ( vec2( 3, 4 ) ) );
+			probe( 'set_int_target', () => vec4( uv(), 0, 1 ).setW( int( 1 ) ) );
+			probe( 'set_shared', () => {
+
+				const value = vec4( uv(), 0, 1 ).setZ( 0.5 );
+				return value.add( value );
+
+			} );
+
+			init();
+
+			async function init() {
+
+				const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+				camera.position.z = 8;
+				const scene = new THREE.Scene();
+				const geometry = new THREE.PlaneGeometry();
+
+				probes.forEach( ( [ name, build ], i ) => {
+
+					const material = new THREE.MeshBasicNodeMaterial();
+					material.name = name;
+					material.fragmentNode = build();
+					const mesh = new THREE.Mesh( geometry, material );
+					mesh.position.set( ( i % 9 ) - 4, Math.floor( i / 9 ) - 3, 0 );
+					mesh.frustumCulled = false;
+					scene.add( mesh );
+
+				} );
+
+				const renderer = new THREE.WebGPURenderer();
+				renderer.setPixelRatio( window.devicePixelRatio );
+				renderer.setSize( window.innerWidth, window.innerHeight );
+				document.body.appendChild( renderer.domElement );
+				await renderer.init();
+				renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+			}
+
+		</script>
+	</body>
+</html>

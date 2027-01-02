@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- TSL `uniform_array` and `uniform_array_settable` for every element type
+  three pads (integers, `vec4` and matrices as well as the float vectors),
+  `array_of_type`, `to_array`, and the swizzle setters: `set_x`, `set_y`,
+  `set_w` and `set( "xy", value )`. `set_z` works on a `vec3` too.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
