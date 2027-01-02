@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
-| addons/loaders | 73 | 31 | 10 | 32 | 0 | 42% |
+| addons/loaders | 73 | 32 | 10 | 31 | 0 | 44% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 43 | 5 | 37 | 22 | 51% |
-| **total** | **1340** | **970** | **140** | **115** | **115** | **79%** |
+| **total** | **1340** | **971** | **140** | **114** | **115** | **79%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 31 Present, 10 Partial, 32 Absent, 0 N.A..
+73 rows: 32 Present, 10 Partial, 31 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -717,7 +717,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SPLATLoader` | Present | SplatLoader (src/loaders/splat_loader.rs:19) | tests/loaders_exchange (bit oracle against three's parse under node) | GaussianSplat, which draws the geometry, is not ported |
 | `SPZLoader` | Partial | SpzLoader (src/loaders/spz_loader.rs:40) | tests/loaders_exchange (bit oracle against three's parse under node) | the antialiased flag is not kept (a geometry has no userData) |
 | `STLLoader` | Present | StlLoader, Stl (src/loaders/stl_loader.rs:39) | tests/loaders_text.rs (bit oracle against three's parse under node) | ASCII and binary, colours included |
-| `SVGLoader` | Absent | — | — |  |
+| `SVGLoader` | Present | SvgLoader (src/loaders/svg/mod.rs:247) | tests/loaders_exchange (oracle against three's parse in Chrome) | a malformed document is an error |
 | `TDSLoader` | Partial | TdsLoader (src/loaders/tds_loader.rs:194) | tests/loaders_exchange (bit oracle against three's parse under node) | material names are not kept (Material.name is a &'static str); a texture that cannot be read is an error |
 | `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:51) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `TIFFLoader` | Present | TiffLoader (src/loaders/tiff/mod.rs:54) | tests/loaders_exchange (bit oracle against three's parse under node) |  |

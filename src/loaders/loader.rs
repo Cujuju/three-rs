@@ -236,6 +236,7 @@ mod implementations {
         SplatLoader => BufferGeometry,
         SpzLoader => BufferGeometry,
         StlLoader => Stl,
+        SvgLoader => Svg,
         TdsLoader => ObjectRef,
         TextureLoader => Texture,
         TgaLoader => Texture,

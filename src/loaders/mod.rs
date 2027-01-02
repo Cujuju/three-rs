@@ -53,6 +53,7 @@ mod pvr_loader;
 mod splat_loader;
 mod spz_loader;
 mod stl_loader;
+mod svg;
 mod tds_loader;
 pub(crate) mod texture_loader;
 mod tga_loader;
@@ -107,6 +108,11 @@ pub use pvr_loader::PvrLoader;
 pub use splat_loader::SplatLoader;
 pub use spz_loader::SpzLoader;
 pub use stl_loader::{Stl, StlLoader};
+pub use svg::{
+    points_to_stroke, points_to_stroke_with_buffers, StrokeBuffers, StrokeLineCap, StrokeLineJoin,
+    StrokeStyle, Svg, SvgGradient, SvgGradientKind, SvgGradientUnits, SvgLoader, SvgPath,
+    SvgSpreadMethod, SvgStop, SvgStyle, SvgUnit, DEFAULT_ARC_DIVISIONS, DEFAULT_MIN_DISTANCE,
+};
 pub use tds_loader::TdsLoader;
 pub use texture_loader::TextureLoader;
 pub use tga_loader::{TgaLoader, TgaTexData};

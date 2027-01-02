@@ -30,6 +30,7 @@ mod pdb;
 mod pvr;
 mod splat;
 mod spz;
+mod svg;
 mod tds;
 mod tga;
 mod three_mf;
@@ -44,6 +45,11 @@ use three_rs::Error;
 /// and `cos()`: engines and libm disagree in the last place. Arrays are
 /// compared bit for bit.
 const TOLERANCE: f64 = 1e-12;
+/// Slack for the `samples` read back from a canvas, in 8-bit steps: it may
+/// round either way.
+const CANVAS_TOLERANCE: f64 = 2.0;
+/// Slack for the `sums` of many coordinates, some of them rounded to `f32`.
+const SUM_TOLERANCE: f64 = 1e-3;
 
 fn compare(path: &str, got: &Value, want: &Value) {
     match (got, want) {
@@ -63,7 +69,13 @@ fn compare(path: &str, got: &Value, want: &Value) {
         }
         (Value::Number(a), Value::Number(b)) => {
             let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
-            let slack = TOLERANCE * a.abs().max(b.abs()).max(1.0);
+            let slack = if path.contains(".samples[") {
+                CANVAS_TOLERANCE
+            } else if path.contains(".sums[") {
+                SUM_TOLERANCE
+            } else {
+                TOLERANCE * a.abs().max(b.abs()).max(1.0)
+            };
             assert!((a - b).abs() <= slack, "{path}: {a}, three has {b}");
         }
         _ => assert_eq!(got, want, "{path}"),

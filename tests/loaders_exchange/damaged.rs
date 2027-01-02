@@ -64,6 +64,7 @@ damaged! {
     pvr: |bytes| PvrLoader::new().parse(bytes, true);
     splat: |bytes| SplatLoader::new().parse(bytes);
     spz: |bytes| SpzLoader::new().parse(bytes);
+    svg: |bytes| SvgLoader::new().parse(&String::from_utf8_lossy(bytes));
     tds: |bytes| TdsLoader::new().parse(bytes, "");
     tga: |bytes| TgaLoader::new().parse(bytes);
     three_mf: |bytes| ThreeMfLoader::new().parse(bytes);
