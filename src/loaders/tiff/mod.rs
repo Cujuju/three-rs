@@ -13,6 +13,7 @@
 mod codecs;
 mod fax;
 mod ifd;
+mod jpeg;
 mod rgba;
 
 use std::path::Path;
@@ -108,6 +109,8 @@ const PHOTOMETRIC_WHITE_IS_ZERO: u32 = 0;
 const PHOTOMETRIC_RGB: u32 = 2;
 const PHOTOMETRIC_YCBCR: u32 = 6;
 const COMPRESSION_NONE: u32 = 1;
+const COMPRESSION_OLD_JPEG: u32 = 6;
+const COMPRESSION_JPEG: u32 = 7;
 const COMPRESSION_LOGLUV: u32 = 34676;
 
 /// `UTIF.decodeImage()`.
@@ -119,7 +122,7 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
         .ok_or_else(|| error("the first image has no size"))?;
     let bits = ifd.first(Tag::BitsPerSample).unwrap_or(1).min(32) as usize;
     let compression = ifd.first(Tag::Compression).unwrap_or(COMPRESSION_NONE);
-    let photometric = ifd.first(Tag::Photometric).unwrap_or(match bits {
+    let mut photometric = ifd.first(Tag::Photometric).unwrap_or(match bits {
         1 => PHOTOMETRIC_WHITE_IS_ZERO,
         _ => PHOTOMETRIC_RGB,
     });
@@ -148,7 +151,9 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
         samples,
     };
     if let Some(tile_width) = size(Tag::TileWidth) {
-        if photometric == PHOTOMETRIC_YCBCR {
+        if photometric == PHOTOMETRIC_YCBCR
+            && !matches!(compression, COMPRESSION_JPEG | COMPRESSION_OLD_JPEG)
+        {
             return Err(unsupported("TIFF tiles of photometric", photometric));
         }
         let tile_width = tile_width as usize;
@@ -184,6 +189,12 @@ fn decode_image(file: &[u8], ifd: &Ifd) -> Result<Image, Error> {
         }
     }
 
+    // The JPEG decoder has already converted to RGB.
+    if photometric == PHOTOMETRIC_YCBCR
+        && matches!(compression, COMPRESSION_JPEG | COMPRESSION_OLD_JPEG)
+    {
+        photometric = PHOTOMETRIC_RGB;
+    }
     Ok(Image {
         width,
         height,
@@ -216,6 +227,17 @@ impl Layout<'_> {
             }
             4 => fax::group4(source, reversed, out, columns),
             5 => codecs::lzw(source, out),
+            COMPRESSION_OLD_JPEG | COMPRESSION_JPEG => {
+                if matches!(self.ifd.first(Tag::Photometric), Some(32803 | 34892)) {
+                    return Err(unsupported("TIFF compression", "lossless JPEG"));
+                }
+                if self.bits != 8 {
+                    return Err(unsupported("TIFF JPEG bits per sample", self.bits));
+                }
+                let tables = self.ifd.bytes(Tag::JpegTables).unwrap_or(&[]);
+                let rgb = self.ifd.first(Tag::Photometric) == Some(PHOTOMETRIC_RGB);
+                jpeg::decode(tables, source, rgb)?.store(out, columns, lines, self.samples)?;
+            }
             8 | 32946 => {
                 let bytes = unzlib_sync(source, whole)?;
                 codecs::copy(&bytes, out);
