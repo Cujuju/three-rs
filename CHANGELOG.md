@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **Update ranges.** `add_update_range()`, `update_ranges()` and
+  `clear_update_ranges()` on `BufferAttribute`, `InterleavedBuffer` and
+  `InstancedBufferAttribute`: an update uploads the elements they name rather
+  than the whole array.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
@@ -158,10 +165,6 @@ existing ports follow r188, and 91 more pages are ported.
   `Renderer::compute_workgroups`, `pixel_ratio` and `read_struct_buffer`,
   `ReflectorNode::virtual_camera`, and `zoom()` and `reversed_depth()` on
   `RenderCamera`.
-- **Update ranges.** `add_update_range()`, `update_ranges()` and
-  `clear_update_ranges()` on `BufferAttribute`, `InterleavedBuffer` and
-  `InstancedBufferAttribute`: an update uploads the elements they name rather
-  than the whole array.
 
 ### Changed
 
