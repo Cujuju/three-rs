@@ -169,7 +169,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Uint8ClampedBufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1119), `ArrayKind::U8Clamped` | tests/core_buffer_attribute.rs, tests/core_vertex_format.rs |  |
 | `Uint8BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1119), `BufferAttribute::uint8` | tests/core_buffer_attribute.rs, tests/nodes_typed_attributes.rs |  |
 | `Int8BufferAttribute` | Present | BufferAttribute (src/core/buffer_attribute.rs:1119), `BufferAttribute::int8` | tests/core_buffer_attribute.rs, tests/nodes_typed_attributes.rs |  |
-| `BufferAttribute` | Present | BufferAttribute (src/core/buffer_geometry.rs) | tests/core_buffer_attribute.rs | no usage/normalized/typed arrays |
+| `BufferAttribute` | Present | BufferAttribute (src/core/buffer_geometry.rs) | tests/core_buffer_attribute.rs, tests/renderer_update_ranges.rs | no usage |
 | `RenderTarget` | Present | RenderTarget (src/renderer/render_target.rs:233) | webgpu_rtt, webgpu_multiple_rendertargets |  |
 | `RenderTarget3D` | Present | RenderTarget::new_3d (src/renderer/render_target.rs:314) | tests/renderer_render_target_layers.rs, tests/nodes_render_target_layers_wgsl.rs; webgpu_rendertarget_2d-array_3d (ungraded: three.js fails its own reference here) | a constructor, not a type; `Renderer::set_render_target_layer()` is the third argument of `setRenderTarget()` |
 | `Uniform` | N.A. | — | — | WebGL-only; TSL uniform() (src/nodes/tsl.rs:616) is the node counterpart |

@@ -382,6 +382,9 @@ impl VelocityState {
             object,
             InstanceData {
                 id: buffer,
+                // The queued ranges are what the mesh's own buffer lacks, not
+                // what this one, a frame behind, does.
+                update_ranges: Default::default(),
                 ..matrices.clone()
             },
         )

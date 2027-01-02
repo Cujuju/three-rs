@@ -160,6 +160,9 @@ not held is freed.
   attribute's own type over three's vertex format, so a normalized `Uint8`
   colour is `unorm8x4` into a `vec4<f32>` and a `Uint32` index a `vec4<u32>`;
   the table and the reasons are the module note on `core::buffer_attribute`.
+  `add_update_range( start, count )` is three's `addUpdateRange()`, in elements
+  of the array, on an attribute, an `InterleavedBuffer` and an
+  `InstancedBufferAttribute`.
 - **`Scene` and the cameras own a `node` field** and are not `ObjectRef`s
   themselves. `Scene` adds `background`, `fog_node` and `override_material`;
   a camera adds its projection state. Both forward `add()`, `children()` and
