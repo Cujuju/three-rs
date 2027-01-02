@@ -105,6 +105,10 @@ have their own sections after the release they ship with. The format follows [Ke
   compressions, deep scanlines and files of several parts (`set_part`), and
   gives RG or red texels with `set_output_format`. `ExrTexData` has the
   decoded part's `header` and `format`.
+- **Update ranges.** `add_update_range()`, `update_ranges()` and
+  `clear_update_ranges()` on `BufferAttribute`, `InterleavedBuffer` and
+  `InstancedBufferAttribute`: an update uploads the elements they name rather
+  than the whole array.
 
 ### Changed
 
@@ -309,10 +313,6 @@ existing ports follow r188, and 91 more pages are ported.
   `Renderer::compute_workgroups`, `pixel_ratio` and `read_struct_buffer`,
   `ReflectorNode::virtual_camera`, and `zoom()` and `reversed_depth()` on
   `RenderCamera`.
-- **Update ranges.** `add_update_range()`, `update_ranges()` and
-  `clear_update_ranges()` on `BufferAttribute`, `InterleavedBuffer` and
-  `InstancedBufferAttribute`: an update uploads the elements they name rather
-  than the whole array.
 
 ### Changed
 
