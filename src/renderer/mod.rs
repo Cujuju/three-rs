@@ -299,6 +299,14 @@ fn morph_base_influence(geometry: &BufferGeometry, influences: &[f64]) -> f64 {
     }
 }
 
+/// `Sprite.center`, and its default for everything else.
+fn sprite_center(object: &crate::core::Object3D) -> Vector2 {
+    object
+        .payload
+        .sprite()
+        .map_or(Vector2::new(0.5, 0.5), |sprite| sprite.center)
+}
+
 /// What `morphReference( object )` reads of a draw in any pass: the
 /// geometry's entry, with the object's own `morphTexture` when it is an
 /// `InstancedMesh`, and the influences and base of a mesh that has none.
@@ -642,6 +650,9 @@ const VARIANT_OUTLINE_PASS: u64 = 8;
 /// `MaterialKey::variant` (hashed with what [`override_material`] took from the
 /// source material) for `scene.overrideMaterial`.
 const VARIANT_OVERRIDE: u64 = 9;
+/// `MaterialKey::variant` for a material without `allow_override` in a shadow
+/// pass, whose setup has no lights, fog or environment.
+const VARIANT_SHADOW_SOURCE: u64 = 10;
 
 /// What `renderObject()` writes into `scene.overrideMaterial` before it draws
 /// an object whose own material is `source`: its `positionNode`, so that the
@@ -685,20 +696,48 @@ fn override_material(
     (material, MaterialKey::of(base).variant(variant))
 }
 
-/// The `transparent` an item is drawn with: its own material's under
-/// `scene.overrideMaterial` ([`override_material`]), and that of `material`,
-/// the one chosen for it, otherwise. An `OutlineSelection`'s pass has no
-/// override, as `resetSceneState()` clears it.
+/// `material.allowOverride === true && scene.overrideMaterial !== null`: what
+/// replaces an object's own material, `source`.
+fn override_for<'a>(
+    scene: &'a Scene,
+    source: &MeshBasicNodeMaterial,
+) -> Option<&'a MeshBasicNodeMaterial> {
+    scene
+        .override_material
+        .as_ref()
+        .filter(|_| source.allow_override)
+}
+
+/// The `transparent` an item is drawn with: that of its own material,
+/// `source`, under `scene.overrideMaterial` ([`override_material`]), and that
+/// of `material`, the one chosen for it, otherwise. An `OutlineSelection`'s
+/// pass has no override, as `resetSceneState()` clears it.
 fn drawn_transparent(
     scene: &Scene,
     outline: Option<&OutlineSelection>,
-    source: Option<&MeshBasicNodeMaterial>,
+    source: &MeshBasicNodeMaterial,
     material: &MeshBasicNodeMaterial,
 ) -> bool {
-    match (&scene.override_material, outline) {
-        (Some(_), None) => source.is_some_and(MeshBasicNodeMaterial::in_transparent_list),
+    match (override_for(scene, source), outline) {
+        (Some(_), None) => source.in_transparent_list(),
         _ => material.transparent,
     }
+}
+
+/// The material a caster is drawn into a shadow map with. `ShadowNode` sets
+/// its `ShadowMaterial` as the scene's override, so a material that does not
+/// allow one is drawn as it is.
+fn shadow_draw_material(
+    source: &MeshBasicNodeMaterial,
+    shadow_type: ShadowMapType,
+) -> (MeshBasicNodeMaterial, MaterialKey) {
+    let key = MaterialKey::of(source);
+    if source.allow_override {
+        let material = materials::shadow_material_for(source, shadow_type);
+        return (material, key.variant(VARIANT_SHADOW));
+    }
+    let material = source.with_synced_nodes().into_owned();
+    (material, key.variant(VARIANT_SHADOW_SOURCE))
 }
 
 /// How [`Renderer::render`] holds its camera: a mutable borrow the caller
@@ -3073,15 +3112,10 @@ impl Renderer {
         let (mut transmits, mut transmits_back) = (false, false);
         for item in render_list.items() {
             let object = item.node.borrow();
-            let Some(material) = scene.override_material.as_ref().or(item.material(&object)) else {
-                continue;
-            };
-            let transparent = drawn_transparent(
-                scene,
-                self.outline_selection.as_ref(),
-                item.material(&object),
-                material,
-            );
+            let own = item.material(&object).unwrap_or(&self.default_material);
+            let material = override_for(scene, own).unwrap_or(own);
+            let transparent =
+                drawn_transparent(scene, self.outline_selection.as_ref(), own, material);
             if material.transmits() {
                 transmits = true;
                 transmits_back |= material.side == Side::Back
@@ -3120,26 +3154,20 @@ impl Renderer {
             if self.transparent {
                 for item in transparent {
                     let object = item.node.borrow();
+                    let own = item.material(&object).unwrap_or(&self.default_material);
                     let material = match &self.outline_selection {
                         Some(selection) => match selection.material_for(&object) {
                             Some(material) => material,
                             None => continue,
                         },
-                        None => scene
-                            .override_material
-                            .as_ref()
-                            .or(item.material(&object))
-                            .unwrap_or(&self.default_material),
+                        None => override_for(scene, own).unwrap_or(own),
                     };
                     // `material.transparent === true && material.side ===
                     // DoubleSide && material.forceSinglePass === false`.
-                    let split = drawn_transparent(
-                        scene,
-                        self.outline_selection.as_ref(),
-                        item.material(&object),
-                        material,
-                    ) && material.side == Side::Double
-                        && !material.force_single_pass;
+                    let split =
+                        drawn_transparent(scene, self.outline_selection.as_ref(), own, material)
+                            && material.side == Side::Double
+                            && !material.force_single_pass;
                     drop(object);
                     if split {
                         draws.push((item, Some(Side::Back)));
@@ -3157,12 +3185,8 @@ impl Renderer {
         if let Some(oit) = self.oit {
             draws.retain(|(item, _)| {
                 let object = item.node.borrow();
-                let material = scene
-                    .override_material
-                    .as_ref()
-                    .or(item.material(&object))
-                    .unwrap_or(&self.default_material);
-                oit.draws(material)
+                let own = item.material(&object).unwrap_or(&self.default_material);
+                oit.draws(override_for(scene, own).unwrap_or(own))
             });
         }
 
@@ -3211,15 +3235,15 @@ impl Renderer {
             let (batch, sub_draws) = {
                 let flags = {
                     let object = item.node.borrow();
-                    let own = || item.material(&object).unwrap_or(&self.default_material);
-                    match (&self.outline_selection, &scene.override_material) {
+                    let own = item.material(&object).unwrap_or(&self.default_material);
+                    match (&self.outline_selection, override_for(scene, own)) {
                         (Some(selection), _) => selection
                             .material_for(&object)
                             .map(|material| (material.transparent, material.wireframe)),
                         (None, Some(material)) => {
-                            Some((own().in_transparent_list(), material.wireframe))
+                            Some((own.in_transparent_list(), material.wireframe))
                         }
-                        (None, None) => Some((own().transparent, own().wireframe)),
+                        (None, None) => Some((own.transparent, own.wireframe)),
                     }
                 };
                 match flags {
@@ -3247,16 +3271,13 @@ impl Renderer {
             // other side of the selection and draw the rest with the pass's
             // own material (`resetSceneState()` has cleared
             // `scene.overrideMaterial` for them).
+            let own = item.material(&object).unwrap_or(&self.default_material);
             let material: &MeshBasicNodeMaterial = match &self.outline_selection {
                 Some(selection) => match selection.material_for(&object) {
                     Some(material) => material,
                     None => continue,
                 },
-                None => scene
-                    .override_material
-                    .as_ref()
-                    .or(item.material(&object))
-                    .unwrap_or(&self.default_material),
+                None => override_for(scene, own).unwrap_or(own),
             };
 
             let primitive = Primitive::of(&object, &geometry, material.wireframe);
@@ -3369,13 +3390,12 @@ impl Renderer {
                 Some(Side::Front) => VARIANT_FRONT_SIDE,
                 _ => 0,
             };
-            let (material, key) = match (&self.outline_selection, &scene.override_material) {
+            let (material, key) = match (&self.outline_selection, override_for(scene, own)) {
                 (Some(_), _) => {
                     OutlineSelection::pass_material(material, item.material(&object), side_variant)
                 }
                 (None, Some(base)) => {
-                    let source = item.material(&object).unwrap_or(&self.default_material);
-                    let (material, key) = override_material(base, source, side_variant);
+                    let (material, key) = override_material(base, own, side_variant);
                     (Cow::Owned(material), key)
                 }
                 (None, None) => (
@@ -3531,10 +3551,7 @@ impl Renderer {
                 previous_morph_base,
                 bind_matrix: skin.as_ref().map(|s| s.1).unwrap_or_else(Matrix4::identity),
                 bind_matrix_inverse: skin.as_ref().map(|s| s.2).unwrap_or_else(Matrix4::identity),
-                object_center: object
-                    .payload
-                    .sprite()
-                    .map_or(Vector2::new(0.5, 0.5), |sprite| sprite.center),
+                object_center: sprite_center(&object),
                 previous_bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.4),
                 bone_textures: skin.map(|s| s.3).unwrap_or_default(),
                 primitive,
@@ -3872,7 +3889,7 @@ impl Renderer {
         output: Option<crate::materials::OutputContext>,
         mrt_for: &dyn Fn(&MeshBasicNodeMaterial) -> Option<MrtContext>,
     ) -> Renderable {
-        let (material, key) = match &scene.override_material {
+        let (material, key) = match override_for(scene, &material) {
             Some(base) => {
                 // `override_material()` keys on the source's own id, which
                 // the snapshot does not have.
@@ -4499,12 +4516,12 @@ impl Renderer {
             // `batch()`'s `OnObjectUpdate` with the shadow camera: the
             // casters are the instances *it* sees, in its own table. It
             // takes the object mutably, so the borrow starts over.
-            let transparent = item
-                .material(&object)
-                .is_some_and(|material| material.transparent);
+            let (transparent, wireframe) = item.material(&object).map_or((false, false), |own| {
+                (own.transparent, own.wireframe && !own.allow_override)
+            });
             drop(object);
             let (batch, sub_draws) =
-                batch_draws(item, &batch_camera, (transparent, false), call_depth);
+                batch_draws(item, &batch_camera, (transparent, wireframe), call_depth);
             let object = item.node.borrow();
             // A `Line` casts a shadow in three.js too — the shadow pass is
             // an ordinary `renderer.render()` with `overrideMaterial` — so
@@ -4514,9 +4531,10 @@ impl Renderer {
                 .expect("three-rs: the render list only holds drawables")
                 .clone();
             let source = item.material(&object).unwrap_or(&self.default_material);
-            // The shadow material is never `wireframe`, so neither is the
-            // draw.
-            let primitive = Primitive::of(&object, &geometry, false);
+            // The shadow material is never `wireframe`.
+            let primitive = Primitive::of(&object, &geometry, wireframe);
+            let (shadow_material, shadow_key) = shadow_draw_material(source, shadow_type);
+            let own = !source.allow_override;
             let (morph, morph_influences, morph_base) = morph_state(&object, &geometry);
             let instances = InstanceAttributes::of(&object);
             let instance_count = draw_instance_count(&object, &geometry);
@@ -4550,8 +4568,8 @@ impl Renderer {
             items.push(Renderable {
                 object: Some(item.node.clone()),
                 geometry: geometry.clone(),
-                material: materials::shadow_material_for(source, shadow_type),
-                key: MaterialKey::of(source).variant(VARIANT_SHADOW),
+                material: shadow_material,
+                key: shadow_key,
                 setup: SetupContext {
                     // Only a depth array is drawn through an `ArrayCamera`.
                     array_cameras: array_cameras.len(),
@@ -4586,14 +4604,17 @@ impl Renderer {
                     // A fat line does not cast a shadow: three's shadow
                     // material takes the plain MVP path, which the quad
                     // geometry is not in.
-                    sprite: false,
+                    sprite: own && object.payload.is_sprite(),
                     // A shadow pass renders into a depth-only target; MRT
                     // is a colour-attachment feature and three.js's
                     // `renderer._mrt` is null for it either way.
                     mrt: None,
                     // `shadow_material()` leaves `vertexColors` false, so
-                    // the shadow program never reads the attribute.
-                    vertex_color_size: 0,
+                    // its program never reads the attribute.
+                    vertex_color_size: geometry
+                        .get_attribute("color")
+                        .filter(|_| own)
+                        .map_or(0, |attribute| attribute.item_size),
                     // A shadow material is `MeshBasicNodeMaterial`: it has
                     // no roughness, so the flag cannot reach any code.
                     geometry_missing_normal: !geometry.has_attribute("normal"),
@@ -4613,7 +4634,7 @@ impl Renderer {
                 previous_morph_base: 1.0,
                 bind_matrix: skin.as_ref().map_or(Matrix4::identity(), |s| s.1),
                 bind_matrix_inverse: skin.as_ref().map_or(Matrix4::identity(), |s| s.2),
-                object_center: Vector2::new(0.5, 0.5),
+                object_center: sprite_center(&object),
                 bone_textures: skin.map(|s| s.3).unwrap_or_default(),
                 previous_bind_matrix_inverse: Matrix4::identity(),
                 primitive,
@@ -4947,12 +4968,13 @@ impl Renderer {
                 // `batch()`'s `OnObjectUpdate` with the shadow camera: the
                 // casters are the instances *it* sees, in its own table. It
                 // takes the object mutably, so the borrow starts over.
-                let transparent = item
-                    .material(&object)
-                    .is_some_and(|material| material.transparent);
+                let (transparent, wireframe) =
+                    item.material(&object).map_or((false, false), |own| {
+                        (own.transparent, own.wireframe && !own.allow_override)
+                    });
                 drop(object);
                 let (batch, sub_draws) =
-                    batch_draws(item, &batch_camera, (transparent, false), call_depth);
+                    batch_draws(item, &batch_camera, (transparent, wireframe), call_depth);
                 let object = item.node.borrow();
                 // As in the planar pass: a `Line` casts a shadow the same way,
                 // through the same shadow material and its own topology.
@@ -4961,17 +4983,18 @@ impl Renderer {
                     .expect("three-rs: the render list only holds drawables")
                     .clone();
                 let source = item.material(&object).unwrap_or(&self.default_material);
-                // The shadow material is never `wireframe`, so neither is the
-                // draw.
-                let primitive = Primitive::of(&object, &geometry, false);
+                // The shadow material is never `wireframe`.
+                let primitive = Primitive::of(&object, &geometry, wireframe);
+                let (shadow_material, shadow_key) = shadow_draw_material(source, shadow_type);
+                let own = !source.allow_override;
                 let (morph, morph_influences, morph_base) = morph_state(&object, &geometry);
                 let instances = InstanceAttributes::of(&object);
                 let instance_count = draw_instance_count(&object, &geometry);
                 items.push(Renderable {
                     object: Some(item.node.clone()),
                     geometry: geometry.clone(),
-                    material: materials::shadow_material_for(source, shadow_type),
-                    key: MaterialKey::of(source).variant(VARIANT_SHADOW),
+                    material: shadow_material,
+                    key: shadow_key,
                     setup: SetupContext {
                         // A shadow camera is never an `ArrayCamera`; a point light's
                         // six are `PerspectiveCamera`s.
@@ -5005,14 +5028,17 @@ impl Renderer {
                         // A fat line does not cast a shadow: three's shadow
                         // material takes the plain MVP path, which the quad
                         // geometry is not in.
-                        sprite: false,
+                        sprite: own && object.payload.is_sprite(),
                         // A shadow pass renders into a depth-only target; MRT
                         // is a colour-attachment feature and three.js's
                         // `renderer._mrt` is null for it either way.
                         mrt: None,
                         // `shadow_material()` leaves `vertexColors` false, so
-                        // the shadow program never reads the attribute.
-                        vertex_color_size: 0,
+                        // its program never reads the attribute.
+                        vertex_color_size: geometry
+                            .get_attribute("color")
+                            .filter(|_| own)
+                            .map_or(0, |attribute| attribute.item_size),
                         // A shadow material is `MeshBasicNodeMaterial`: it has
                         // no roughness, so the flag cannot reach any code.
                         geometry_missing_normal: !geometry.has_attribute("normal"),
@@ -5032,7 +5058,7 @@ impl Renderer {
                     previous_morph_base: 1.0,
                     bind_matrix: Matrix4::identity(),
                     bind_matrix_inverse: Matrix4::identity(),
-                    object_center: Vector2::new(0.5, 0.5),
+                    object_center: sprite_center(&object),
                     bone_textures: BoneTextures::default(),
                     previous_bind_matrix_inverse: Matrix4::identity(),
                     primitive,

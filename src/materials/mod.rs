@@ -1031,6 +1031,9 @@ pub struct MeshBasicNodeMaterial {
     pub blend_color: Color,
     /// `Material.blendAlpha` — the same for its alpha.
     pub blend_alpha: f64,
+    /// `Material.allowOverride` — off, the material is drawn as it is where
+    /// `scene.override_material` or a shadow pass would replace it.
+    pub allow_override: bool,
     /// `Material.depthTest`.
     pub depth_test: bool,
     /// `Material.depthWrite`.
@@ -1267,6 +1270,7 @@ impl Default for MeshBasicNodeMaterial {
             blend_equation_alpha: None,
             blend_color: Color::new(0.0, 0.0, 0.0),
             blend_alpha: 0.0,
+            allow_override: true,
             depth_test: true,
             depth_write: true,
             depth_func: DepthFunc::LessEqual,

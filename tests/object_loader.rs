@@ -256,6 +256,7 @@ fn materials_start_from_the_class_and_take_the_json() {
         "polygonOffset": true, "polygonOffsetFactor": 1, "polygonOffsetUnits": -2,
         "depthFunc": 7, "vertexColors": 2, "normalScale": 3, "normalMapType": 1, "blendSrcAlpha": 201,
         "blendColor": 255, "blendAlpha": 0.25,
+        "allowOverride": false,
         // three's defaults for what the port has no field for
         "toneMapped": true, "dithering": true, "envMapIntensity": 2,
     }))
@@ -268,7 +269,7 @@ fn materials_start_from_the_class_and_take_the_json() {
         (m.polygon_offset_factor, m.polygon_offset_units),
         (1.0, -2.0)
     );
-    assert!(m.vertex_colors);
+    assert!(m.vertex_colors && !m.allow_override);
     assert_eq!(m.normal_scale, Vector2::new(3.0, 3.0));
     assert_eq!(
         m.normal_map_type,

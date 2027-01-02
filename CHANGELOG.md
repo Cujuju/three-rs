@@ -206,6 +206,8 @@ have their own sections after the release they ship with. The format follows [Ke
   reads, and `normal_map_with`.
 - `blend_color` and `blend_alpha`, which the constant blend factors read.
   Drawing with one of those factors was a validation error.
+- `allow_override`: off, a material is drawn as it is under
+  `scene.override_material` and in a shadow map.
 
 ### Changed
 

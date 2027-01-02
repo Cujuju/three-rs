@@ -168,6 +168,7 @@ impl MaterialLoader {
             polygon_offset = "polygonOffset",
             fog = "fog",
             flat_shading = "flatShading",
+            allow_override = "allowOverride",
             transparent = "transparent",
             alpha_hash = "alphaHash",
             depth_test = "depthTest",
@@ -354,10 +355,8 @@ fn check_material_fields(json: &Value) -> Result<(), Error> {
             return Err(unsupported(key, value));
         }
     }
-    for (key, default) in [("allowOverride", true), ("toneMapped", true)] {
-        if boolean(json, key)?.is_some_and(|value| value != default) {
-            return Err(unsupported(key, &json[key]));
-        }
+    if boolean(json, "toneMapped")? == Some(false) {
+        return Err(unsupported("toneMapped", &json["toneMapped"]));
     }
     if !list(json, "clippingPlanes").is_empty() {
         return Err(unsupported("clippingPlanes", &json["clippingPlanes"]));

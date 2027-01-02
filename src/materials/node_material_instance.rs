@@ -319,6 +319,7 @@ impl MeshBasicNodeMaterial {
             blend_equation_alpha,
             blend_color: _,
             blend_alpha: _,
+            allow_override: _,
             depth_test,
             depth_write,
             depth_func,

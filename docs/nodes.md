@@ -10089,13 +10089,19 @@ and checks that it does not move.
 
 ## 103. `scene.overrideMaterial`: what it takes from the object
 
-`renderObject()` writes four things from an object's own material into
+`renderObject()` writes five things from an object's own material into
 `scene.overrideMaterial` before it draws the object, and restores them after:
-`positionNode` when the object has one, `alphaTest`, `alphaMap` and
-`transparent`. `renderer::override_material` makes a clone with them for each
-draw. Its cache key names the source material only when the source brings a
-`positionNode`, an `alphaMap` or an `alphaTest`, so objects without them share a
-program.
+`positionNode` when the object has one, `alphaTest`, `alphaMap`, the
+displacement map with its scale and bias, and `transparent`.
+`renderer::override_material` makes a clone with them for each draw. Its cache
+key names the source material only when the source brings a `positionNode`, an
+`alphaMap`, an `alphaTest` or a displacement map, so objects without them share
+a program.
+
+A material with `allowOverride` off is drawn as it is. That holds in a shadow map
+too, whose `ShadowMaterial` is a scene override: the material's own side, nodes
+and `wireframe` count there. The port sets it up with no lights, fog or
+environment, which only the colour of a transmitted shadow (§43.4) can show.
 
 `transparent` is not simply copied:
 
@@ -10112,9 +10118,7 @@ The test for the two draws of a `DoubleSide` material compares with `true`, so
 only a transparent object gets two. The port has no third value: it sets
 `transparent`, and `force_single_pass` for an opaque object.
 
-`tests/renderer_override_material.rs` checks each of these. Not ported:
-`material.allowOverride`, and the displacement map, which node materials here do
-not have.
+`tests/renderer_override_material.rs` checks each of these.
 
 `depth` (`tsl::depth()`) is the fragment's own depth as the camera writes it. It
 is linear under an orthographic camera, which is decided when the program is

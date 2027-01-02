@@ -142,7 +142,8 @@ pub struct Scene {
     /// in the scene (rung 5).
     pub fog_node: Option<FogNode>,
     /// `scene.overrideMaterial` — used to draw every object in the scene with
-    /// this material instead of its own.
+    /// this material instead of its own, unless its own has
+    /// [`allow_override`](MeshBasicNodeMaterial::allow_override) off.
     pub override_material: Option<MeshBasicNodeMaterial>,
     /// `scene.onBeforeRender( renderer, scene, camera, renderTarget )` —
     /// called at the start of every render of this scene, after its matrices
