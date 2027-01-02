@@ -11,11 +11,15 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Renderer::copy_framebuffer_to_texture` and
   `copy_framebuffer_to_depth_texture`, for what the last render left in the
   canvas or the render target, and `Texture::framebuffer` to copy it into.
+- `viewport_mip_texture` and `viewport_opaque_mip_texture`, the frame so far
+  with a mip chain, each with a level to read.
 
 ### Fixed
 
 - A viewport texture node read by a pass and by a render nested inside it has
   a copy for each, so the outer draw no longer reads the nested frame.
+- A transmissive material can be drawn into a render target whose size or
+  format is not the canvas's. The copy it refracts was always the canvas's.
 
 ## [0.5.0] - 2026-12-30
 

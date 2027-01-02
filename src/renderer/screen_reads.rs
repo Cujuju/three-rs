@@ -165,10 +165,8 @@ fn bind_depth(depth: &DepthTexture, gpu: &wgpu::Texture) {
 
 /// One copy between two segments of a pass.
 pub(super) enum FramebufferCopy {
-    /// One of the transmission pass's mipped viewport textures:
-    /// `viewportOpaqueMipTexture()` or `viewportBackSideTexture`.
-    OpaqueFrame(Texture),
-    /// The colour attachment into this texture.
+    /// The colour attachment into this texture's first level, and the levels
+    /// below it made from that.
     Color(wgpu::Texture),
     /// The part of the colour attachment at this origin that this texture
     /// covers: `copyFramebufferToTexture( framebufferTexture, rectangle )`.
@@ -212,7 +210,7 @@ impl Renderer {
     /// Whether the pass being built has a copy in the texture `id`. A nested
     /// render of the same node takes the node's once-a-render guard with it,
     /// where three's is per render target.
-    pub(crate) fn has_framebuffer_copy(&self, id: usize) -> bool {
+    fn has_framebuffer_copy(&self, id: usize) -> bool {
         self.screen_reads
             .as_ref()
             .is_some_and(|reads| reads.bound.iter().any(|read| read.id() == id))
@@ -220,7 +218,8 @@ impl Renderer {
 
     /// `renderer.copyFramebufferToTexture( framebufferTexture )`: size
     /// `texture` to the pass being built and copy the colour attachment into
-    /// it before the draw being built.
+    /// it before the draw being built. A `texture` with `generateMipmaps` set
+    /// gets a full mip chain, made from the copy.
     ///
     /// Outside a pass — nothing to copy from — the texture still gets a GPU
     /// texture, 1×1, so that the draw that binds it has something to bind.
@@ -230,11 +229,12 @@ impl Renderer {
             None => (1, 1, wgpu::TextureFormat::Rgba8Unorm, false),
         };
 
+        texture.set_size(width, height);
         let shape = Shape {
             width,
             height,
             format,
-            mip_level_count: 1,
+            mip_level_count: texture.mip_level_count(),
             sample_count: 1,
         };
         let gpu = self.color_destination(texture, self.current_target(), shape);
@@ -245,6 +245,14 @@ impl Renderer {
                     .copies
                     .push((reads.draw_index, FramebufferCopy::Color(gpu)));
             }
+        }
+    }
+
+    /// [`request_framebuffer_copy`](Self::request_framebuffer_copy), unless
+    /// the pass being built has asked for one into `texture` already.
+    pub(crate) fn request_framebuffer_copy_once(&mut self, texture: &Texture) {
+        if !self.has_framebuffer_copy(texture.id()) {
+            self.request_framebuffer_copy(texture);
         }
     }
 
@@ -438,13 +446,9 @@ impl Renderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("three-rs copyFramebufferToTexture"),
             });
-        let mut opaque_frames = Vec::new();
+        let mut mipped = Vec::new();
         for copy in copies {
             let (source, destination) = match copy {
-                FramebufferCopy::OpaqueFrame(texture) => {
-                    opaque_frames.push(texture.clone());
-                    continue;
-                }
                 FramebufferCopy::ColorAt(destination, [x, y]) => {
                     if let Some(source) = target.color_texture.as_ref() {
                         encoder.copy_texture_to_texture(
@@ -481,15 +485,13 @@ impl Renderer {
                     depth_or_array_layers: 1,
                 },
             );
+            if destination.mip_level_count() > 1 {
+                mipped.push(destination);
+            }
         }
         self.queue.submit(Some(encoder.finish()));
-        if !opaque_frames.is_empty() {
-            let source = target.color_texture.clone().expect(
-                "three-rs: a transmissive split only happens on a target with a copy source",
-            );
-            for texture in &opaque_frames {
-                self.copy_framebuffer_to_opaque_frame(&source, texture);
-            }
+        for texture in mipped {
+            self.generate_mipmaps(texture, texture.format(), texture.mip_level_count(), 1);
         }
     }
 }

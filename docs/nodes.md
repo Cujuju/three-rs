@@ -2649,11 +2649,11 @@ refracted ray. Three does this by splitting the frame in two, and the dump of
 * pass 90 draws `lamp glass` alone and reads texture 349;
 * pass 91 is the output colour transform.
 
-The port does the same in [`Renderer::draw`]: `transmission_split` is the index
-of the first item whose material has `transmission > 0`, the draws before it go
-in one pass, the encoder is submitted, `copy_framebuffer_to_opaque_frame()`
-copies and re-mips, and the draws from the split on go in a second pass that
-loads rather than clears. Three things fall out of that:
+The port does the same in [`Renderer::draw`]: the first item whose program
+reads the frame asks for a copy (`request_framebuffer_copy_once()`, §61), the
+draws before it go in one pass, the encoder is submitted, the copy is made and
+re-mipped, and the draws from there on go in a second pass that loads rather
+than clears. Three things fall out of that:
 
 * **The copy source is the resolve target, not the MSAA attachment.** A
   multisampled texture cannot be sampled as a plain `texture_2d`, so
@@ -2667,10 +2667,10 @@ loads rather than clears. Three things fall out of that:
   DoubleSide && forceSinglePass === false`. The lamp's glass is single-sided,
   so `transparentDoublePass` is empty and the port does not implement it.
 
-`Renderer::opaque_frame_texture()` mirrors `viewportOpaqueMipTexture()`: a
+The texture is `viewportOpaqueMipTexture()`'s own (§61): a
 `FramebufferTexture` with `generateMipmaps: true` and
-`MinFilter::LinearMipmapLinear`, cached and reused while the size and format
-hold.
+`MinFilter::LinearMipmapLinear`, of the render target's size and format, cached
+and reused while both hold.
 
 ### 26.4 A transmissive material sorts with the transparent list
 
@@ -5858,6 +5858,9 @@ in the opaque-then-transparent list, and nothing after.
   `FramebufferTexture` shared by every such node, `NearestFilter`.
 * `viewportTexture()` has a `FramebufferTexture` of its own,
   `LinearMipmapLinearFilter`.
+* `viewportMipTexture()` is the same with a full mip chain, rebuilt after every
+  copy. `viewportOpaqueMipTexture()` is one such node that every caller
+  samples, a transmissive material included, so they share one copy a render.
 * `viewportDepthTexture()` (`ViewportDepthTextureNode`) is one shared
   `DepthTexture`, `_sharedDepthbuffer`.
 * `viewportLinearDepth` is `viewportDepthTexture()` turned into an
@@ -5893,9 +5896,8 @@ The copy therefore lands where three's does, in three's opaque/transparent
 order.
 
 Transmission's `viewportOpaqueMipTexture()` copy, which the port already
-had as a split of its own, is now one more request
-(`FramebufferCopy::OpaqueFrame`) in the same sorted list. A transmissive
-page with a backdrop sphere gets both copies at their own indices.
+had as a split of its own, is one more request. A transmissive page with a
+backdrop sphere gets both copies at their own indices.
 
 **A pass that reads nothing records one segment**, exactly as before. No
 request means no split, no extra submit and no extra texture. The
@@ -9729,10 +9731,10 @@ with `side = FrontSide`. So:
 
 The port had one texture, copied before the first transmissive draw and bound
 to both halves. That left the lower opaque band of the sphere about 33 levels
-darker than three's, and scored 208. The renderer now keeps a second mipped
-texture (`Renderer::back_side_frame`) for materials drawn `BackSide`. Each item
-gets the texture for its side. `draw()` queues one copy per distinct texture,
-at the index of the first item that reads it. Copying the same texture twice
+darker than three's, and scored 208. There is now a second mipped texture
+(`back_side_framebuffer()`) for materials drawn `BackSide`. Each item gets the
+texture for its side. `draw()` queues one copy per distinct texture, at the
+index of the first item that reads it. Copying the same texture twice
 in one pass is what `NodeFrame` prevents. Most pages are unchanged: a
 front-only transmissive scene still makes one copy, at the same draw.
 
