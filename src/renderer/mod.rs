@@ -9,6 +9,7 @@ mod background_blur;
 pub use background_blur::dump_materials as background_blur_dump_materials;
 mod bindings;
 mod bundles;
+mod canvas_target;
 pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
 mod direct_render_pipeline;
@@ -42,6 +43,8 @@ use bindings::{
     BindGroupKey, DrawKey, LayoutKey, Occurrences, Resource, SamplerKey, Serial, Serials, SlotKey,
     SlotOwner,
 };
+pub use canvas_target::CanvasTarget;
+use canvas_target::{CanvasFramebuffer, ParkedCanvas};
 use cube_map_generator::CubeMapSource;
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
@@ -270,20 +273,6 @@ impl GeometryGpu {
             .find(|(candidate, _, _)| *candidate == key)
             .map(|(_, buffer, _)| buffer)
     }
-}
-
-/// The stand-in for the renderer's canvas / default framebuffer: a colour
-/// texture at drawing-buffer size, plus the MSAA texture the `antialias` option
-/// asks for.
-struct CanvasTarget {
-    width: u32,
-    height: u32,
-    sample_count: u32,
-    color: wgpu::Texture,
-    msaa: Option<wgpu::Texture>,
-    /// `Renderer.depth` is `true` by default, so a canvas pass gets a depth
-    /// buffer, in [`depth_buffer_format`].
-    depth: Option<wgpu::Texture>,
 }
 
 /// `RenderObject.getDrawParameters()`'s `instanceCount`: an
@@ -1085,6 +1074,8 @@ struct PassTarget {
     /// `RenderContext.viewportValue` — the rectangle of this target the pass is
     /// confined to, already in the target's pixels and already floored.
     viewport: Rect,
+    /// `renderContext.viewportValue.minDepth` and `.maxDepth`.
+    viewport_depth: [f32; 2],
     /// `RenderContext.scissorValue`, present only when the scissor test is on
     /// (`RenderContext.scissor`).
     scissor: Option<Rect>,
@@ -1159,6 +1150,9 @@ struct VsmPasses {
     vertical_material: MeshBasicNodeMaterial,
     horizontal_material: MeshBasicNodeMaterial,
 }
+
+/// A viewport's default `minDepth` and `maxDepth`.
+const FULL_DEPTH_RANGE: [f32; 2] = [0.0, 1.0];
 
 /// A viewport or scissor rectangle in a pass target's own pixels, with its
 /// origin at the **top-left**.
@@ -1268,25 +1262,12 @@ pub struct Renderer {
     /// `builder.isAvailable( 'clipDistance' )` answers, so whether a
     /// `ClippingGroup`'s union planes clip in the vertex stage or by discard.
     clip_distances: bool,
-    pixel_ratio: f64,
-    width: f64,
-    height: f64,
 
     /// `Renderer._clearColor`: black, and `alpha` defaults to `true` so the
     /// clear alpha is 0. That zero alpha is the whole effect at rung 9 — a mask
     /// scene has `background === null`, so its render target clears to
     /// `(0, 0, 0, 0)` and the untouched texels are transparent.
     clear_color: [f64; 4],
-
-    /// `CanvasTarget._viewport` — `new Vector4( 0, 0, width, height )` in
-    /// *logical* pixels; the pass rectangle is this times the pixel ratio. See
-    /// [`Renderer::set_viewport`] for the origin.
-    viewport: Vector4,
-    /// `CanvasTarget._scissor`, applied only when [`Renderer::scissor_test`] is
-    /// on.
-    scissor: Vector4,
-    /// `CanvasTarget._scissorTest`.
-    scissor_test: bool,
 
     /// `Renderer.autoClear`, default true — whether `render()` clears the
     /// target it draws into before the first object. A second `render()` into
@@ -1380,7 +1361,12 @@ pub struct Renderer {
     /// item's `z` alone and the lists keep traversal order.
     pub sort_objects: bool,
 
-    canvas: Option<CanvasTarget>,
+    /// `Renderer._canvasTarget`.
+    canvas_target: CanvasTarget,
+    /// What `canvas_target` was last drawn into.
+    canvas: Option<CanvasFramebuffer>,
+    /// The canvases of the other targets drawn into.
+    parked_canvases: Vec<ParkedCanvas>,
     render_target: Option<RenderTarget>,
     /// `Renderer._activeMipmapLevel` — the level of `render_target`'s colour
     /// texture a pass draws into.
@@ -2046,15 +2032,7 @@ impl Renderer {
             power_preference: parameters.power_preference,
             canvas_format,
             clip_distances,
-            pixel_ratio: 1.0,
-            width: 300.0,
-            height: 150.0,
             clear_color: [0.0, 0.0, 0.0, 0.0],
-            // `new CanvasTarget()`: the viewport and the scissor start as the
-            // whole canvas, which `setSize()` then keeps in step.
-            viewport: Vector4::new(0.0, 0.0, 300.0, 150.0),
-            scissor: Vector4::new(0.0, 0.0, 300.0, 150.0),
-            scissor_test: false,
             auto_clear: true,
             auto_clear_color: true,
             auto_clear_depth: true,
@@ -2072,7 +2050,9 @@ impl Renderer {
             outline_selection: None,
             camera_layers: None,
             sort_objects: true,
+            canvas_target: CanvasTarget::default(),
             canvas: None,
+            parked_canvases: Vec::new(),
             render_target: None,
             active_mipmap_level: 0,
             active_cube_face: 0,
@@ -2180,31 +2160,58 @@ impl Renderer {
 
     /// `renderer.getPixelRatio()`.
     pub fn pixel_ratio(&self) -> f64 {
-        self.pixel_ratio
+        self.canvas_target.pixel_ratio()
     }
 
-    /// `renderer.setPixelRatio( pixelRatio )`.
+    /// `renderer.setPixelRatio( pixelRatio )`. A new ratio also resets the
+    /// viewport, as [`set_size`](Self::set_size) does.
     pub fn set_pixel_ratio(&mut self, pixel_ratio: f64) {
-        self.pixel_ratio = pixel_ratio;
-        self.canvas = None;
+        self.canvas_target.set_pixel_ratio(pixel_ratio);
+        self.sync_canvas();
     }
 
-    /// `renderer.setSize( width, height )` — also resets the viewport and
-    /// scissor to the whole canvas, as `CanvasTarget.setSize()` does.
+    /// `renderer.setSize( width, height )` — also resets the viewport to the
+    /// whole canvas, but not the scissor, as `CanvasTarget.setSize()` does.
     pub fn set_size(&mut self, width: f64, height: f64) {
-        self.width = width;
-        self.height = height;
-        // `CanvasTarget.setSize()` ends in `this.setViewport( 0, 0, width,
-        // height )` and `setScissor` with the same rectangle.
-        self.viewport = Vector4::new(0.0, 0.0, width, height);
-        self.scissor = Vector4::new(0.0, 0.0, width, height);
-        self.canvas = None;
+        self.canvas_target.set_size(width, height);
+        self.sync_canvas();
+    }
+
+    /// Makes the canvas draw into `texture` instead of one the renderer
+    /// allocates. `None` goes back.
+    ///
+    /// This is [`CanvasTarget::set_texture`] on the current canvas target. The
+    /// texture must be
+    /// `Rgba8Unorm` (`Rgba16Float` when [`RendererParameters::output_type`] is
+    /// `HalfFloat`), 2D, single-sample, single-mip, single-layer, match the
+    /// drawing buffer's size, and include
+    /// `RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING`.
+    ///
+    /// Swapping to a same-size texture keeps MSAA, depth buffers and
+    /// pipelines, and drops the previous texture immediately. `set_size` and
+    /// `set_pixel_ratio` keep the host texture set, so either order works.
+    /// Setting the texture already in use does nothing.
+    ///
+    /// A new texture's old contents stay visible wherever a partial viewport or
+    /// scissor leaves the canvas undrawn.
+    ///
+    /// The host orders access to `texture`: the frame is finished once
+    /// everything `render()` submitted to the queue has completed.
+    ///
+    /// # Panics
+    ///
+    /// The next `render()` panics if the texture does not meet the requirements
+    /// above; [`read_canvas_pixels`](Self::read_canvas_pixels) returns
+    /// [`Error::CanvasTexture`] instead.
+    pub fn set_canvas_texture(&mut self, texture: Option<wgpu::Texture>) {
+        self.canvas_target.set_texture(texture);
+        self.sync_canvas();
     }
 
     /// `renderer.getSize( target )`: the canvas size in logical pixels, as
     /// [`set_size`](Self::set_size) last set it.
     pub fn size(&self) -> (f64, f64) {
-        (self.width, self.height)
+        self.canvas_target.size()
     }
 
     /// `renderer.setViewport( x, y, width, height )` — the rectangle of the
@@ -2222,42 +2229,54 @@ impl Renderer {
     /// [`RenderTarget::set_viewport`] instead, so a target tiled into several
     /// views needs no renderer state at all.
     pub fn set_viewport(&mut self, x: f64, y: f64, width: f64, height: f64) {
-        self.viewport = Vector4::new(x, y, width, height);
+        self.canvas_target.set_viewport(x, y, width, height);
+    }
+
+    /// `renderer.setViewport( x, y, width, height, minDepth, maxDepth )`. See
+    /// [`CanvasTarget::set_viewport_with_depth`].
+    pub fn set_viewport_with_depth(
+        &mut self,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        min_depth: f32,
+        max_depth: f32,
+    ) {
+        self.canvas_target
+            .set_viewport_with_depth(x, y, width, height, min_depth, max_depth);
     }
 
     /// `renderer.getViewport( target )`, in logical pixels.
     pub fn viewport(&self) -> Vector4 {
-        self.viewport
+        self.canvas_target.viewport()
     }
 
     /// `renderer.setScissor( x, y, width, height )`, in logical pixels and with
     /// [`set_viewport`](Self::set_viewport)'s origin. Only applied while
     /// [`set_scissor_test`](Self::set_scissor_test) is on.
     pub fn set_scissor(&mut self, x: f64, y: f64, width: f64, height: f64) {
-        self.scissor = Vector4::new(x, y, width, height);
+        self.canvas_target.set_scissor(x, y, width, height);
     }
 
     /// `renderer.getScissor( target )`.
     pub fn scissor(&self) -> Vector4 {
-        self.scissor
+        self.canvas_target.scissor()
     }
 
     /// `renderer.setScissorTest( boolean )`.
     pub fn set_scissor_test(&mut self, scissor_test: bool) {
-        self.scissor_test = scissor_test;
+        self.canvas_target.set_scissor_test(scissor_test);
     }
 
     /// `renderer.getScissorTest()`.
     pub fn scissor_test(&self) -> bool {
-        self.scissor_test
+        self.canvas_target.scissor_test()
     }
 
     /// `Renderer.getDrawingBufferSize()`.
     pub fn drawing_buffer_size(&self) -> (u32, u32) {
-        (
-            (self.width * self.pixel_ratio).floor() as u32,
-            (self.height * self.pixel_ratio).floor() as u32,
-        )
+        self.canvas_target.drawing_buffer_size()
     }
 
     /// Rebuilds this renderer on `instance`, carrying over everything an
@@ -5012,6 +5031,7 @@ impl Renderer {
                 // One cube face is drawn whole; `PointShadowNode` sets no
                 // viewport of its own.
                 viewport: Rect::full(size, size),
+                viewport_depth: FULL_DEPTH_RANGE,
                 scissor: None,
                 mipmapped: Vec::new(),
             };
@@ -5209,8 +5229,8 @@ impl Renderer {
             // the canvas target's viewport and scissor, in physical pixels.
             // Without this the scene would be drawn over the whole internal
             // texture and only the *blit* would be clipped.
-            let (viewport, scissor) = (self.viewport, self.scissor);
-            let pixel_ratio = self.pixel_ratio;
+            let (viewport, scissor) = (self.viewport(), self.scissor());
+            let pixel_ratio = self.pixel_ratio();
             target.set_viewport(
                 viewport.x * pixel_ratio,
                 viewport.y * pixel_ratio,
@@ -5223,7 +5243,7 @@ impl Renderer {
                 scissor.z * pixel_ratio,
                 scissor.w * pixel_ratio,
             );
-            target.set_scissor_test(self.scissor_test);
+            target.set_scissor_test(self.scissor_test());
             Some(target)
         } else {
             self.render_target.clone()
@@ -5588,7 +5608,7 @@ impl Renderer {
                 // dimensions, `VIEWPORT` the rectangle the pass is confined to.
                 viewport_size: Vector2::new(target.width as f64, target.height as f64),
                 viewport: target.viewport.to_vector4(),
-                screen_dpr: self.pixel_ratio,
+                screen_dpr: self.pixel_ratio(),
                 clipping: item.setup.clipping.as_deref(),
                 ..camera_uniforms
             };
@@ -5923,13 +5943,20 @@ impl Renderer {
         // the whole attachment, which is what the full-target rectangle
         // resolves to, so every existing caller is bit-identical.
         let vp = target.viewport;
+        // `renderContext.viewport` compares the rectangle alone, so three
+        // skips `setViewport()`, depth range included, for the whole target.
+        let [min_depth, max_depth] = if vp == Rect::full(target.width, target.height) {
+            FULL_DEPTH_RANGE
+        } else {
+            target.viewport_depth
+        };
         pass.set_viewport(
             vp.x as f32,
             vp.y as f32,
             vp.width as f32,
             vp.height as f32,
-            0.0,
-            1.0,
+            min_depth,
+            max_depth,
         );
         if let Some(sc) = target.scissor {
             pass.set_scissor_rect(sc.x, sc.y, sc.width, sc.height);
@@ -5992,7 +6019,8 @@ impl Renderer {
                     continue;
                 }
                 if let Some([x, y, width, height]) = sub.viewport {
-                    pass.set_viewport(x, y, width, height, 0.0, 1.0);
+                    let [min_depth, max_depth] = target.viewport_depth;
+                    pass.set_viewport(x, y, width, height, min_depth, max_depth);
                 }
                 if let Some((index, group)) = &sub.camera_index {
                     pass.set_bind_group(*index, group, &[]);
@@ -6503,7 +6531,7 @@ impl Renderer {
     /// [`read_canvas_pixels_rgba16f`](Self::read_canvas_pixels_rgba16f) gives
     /// the values the canvas has.
     pub fn read_canvas_pixels(&mut self) -> Result<(u32, u32, Vec<u8>), Error> {
-        let (texture, width, height) = self.canvas_color();
+        let (texture, width, height) = self.canvas_color()?;
         if texture.format() == wgpu::TextureFormat::Rgba16Float {
             return Ok(standard_range(
                 self.read_texture_bytes(&texture, width, height)?,
@@ -6517,7 +6545,7 @@ impl Renderer {
     /// before a display clamps them. An 8-bit canvas is an error.
     #[doc(hidden)]
     pub fn read_canvas_pixels_rgba16f(&mut self) -> Result<(u32, u32, Vec<f32>), Error> {
-        let (texture, width, height) = self.canvas_color();
+        let (texture, width, height) = self.canvas_color()?;
         let format = texture.format();
         if format != wgpu::TextureFormat::Rgba16Float {
             return Err(Error::Readback {
@@ -6542,7 +6570,7 @@ impl Renderer {
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let (texture, width, height) = self.canvas_color();
+            let (texture, width, height) = self.canvas_color()?;
             let readback = self.submit_readback(&texture, width, height)?;
             let pixels = self.await_readback(readback).await?;
             Ok(match texture.format() {
@@ -6567,21 +6595,28 @@ impl Renderer {
 
     /// The canvas' colour texture and its size, created first if nothing has
     /// been drawn yet.
-    fn canvas_color(&mut self) -> (wgpu::Texture, u32, u32) {
+    fn canvas_color(&mut self) -> Result<(wgpu::Texture, u32, u32), Error> {
         // Only when there is nothing to read yet. `prepare_canvas()` rebuilds
         // the canvas whenever the sample count it is asked for differs from
         // the one the canvas has, so asking for a single-sample canvas here
         // would *discard* the frame a multisampled pass had just drawn — which
         // is every frame of a page whose last pass is the scene itself rather
         // than the single-sampled output quad (`webgpu_tsl_interoperability`).
-        if self.canvas.is_none() {
-            self.prepare_canvas(false, 1);
+        self.sync_canvas();
+        let drawn = |canvas: &CanvasFramebuffer| canvas.color.is_some();
+        if !self.canvas.as_ref().is_some_and(drawn) {
+            if let Some(texture) = &self.canvas_target.state().texture {
+                let (width, height) = self.drawing_buffer_size();
+                check_canvas_texture(texture, self.canvas_format, width, height)?;
+            }
+            let sample_count = self.canvas.as_ref().map_or(1, |c| c.sample_count);
+            self.prepare_canvas(false, sample_count);
         }
         let canvas = self
             .canvas
             .as_ref()
             .expect("three-rs: prepare_canvas() has just created the canvas");
-        (canvas.color.clone(), canvas.width, canvas.height)
+        Ok((canvas.color().clone(), canvas.width, canvas.height))
     }
 
     /// The same readback off a [`RenderTarget`] rather than the canvas
@@ -7240,7 +7275,7 @@ impl Renderer {
         object: Option<&crate::core::Object3D>,
     ) -> Vec<SubCameraDraw> {
         let pixel_ratio = if self.render_target.is_none() {
-            self.pixel_ratio
+            self.pixel_ratio()
         } else {
             1.0
         };
@@ -9336,6 +9371,7 @@ impl Renderer {
 
     fn sweep_caches(&mut self) {
         self.sweep_readback_buffers();
+        self.sweep_parked_canvases();
         self.geometries
             .retain(|_, entry| entry.owner.strong_count() > 0);
         self.info.memory.geometries = self.geometries.len();
@@ -10059,6 +10095,7 @@ impl Renderer {
                 (inner.width >> level).max(1),
                 (inner.height >> level).max(1),
             ),
+            viewport_depth: FULL_DEPTH_RANGE,
             scissor: inner.scissor_test.then(|| {
                 Rect::of(
                     mip_rect(inner.scissor, level),
@@ -10082,12 +10119,8 @@ impl Renderer {
         let sample_count = self.current_samples().max(1);
         self.prepare_canvas(needs_depth, sample_count);
 
-        let (viewport, scissor, scissor_test, pixel_ratio) = (
-            self.viewport,
-            self.scissor,
-            self.scissor_test,
-            self.pixel_ratio,
-        );
+        let state = self.canvas_target.state();
+        let pixel_ratio = state.pixel_ratio;
         let canvas = self
             .canvas
             .as_ref()
@@ -10095,9 +10128,9 @@ impl Renderer {
         let (color, resolve) = match &canvas.msaa {
             Some(msaa) => (
                 Some(msaa.create_view(&Default::default())),
-                Some(canvas.color.create_view(&Default::default())),
+                Some(canvas.color().create_view(&Default::default())),
             ),
-            None => (Some(canvas.color.create_view(&Default::default())), None),
+            None => (Some(canvas.color().create_view(&Default::default())), None),
         };
         let depth = canvas
             .depth
@@ -10112,7 +10145,7 @@ impl Renderer {
             color_blend: None,
             clear_colors: Vec::new(),
             resolve,
-            color_texture: Some(canvas.color.clone()),
+            color_texture: Some(canvas.color().clone()),
             depth: depth.clone(),
             depth_layers: Vec::new(),
             depth_texture: canvas.depth.clone(),
@@ -10122,9 +10155,11 @@ impl Renderer {
             sample_count: canvas.sample_count,
             width: canvas.width,
             height: canvas.height,
-            viewport: Rect::of(viewport, pixel_ratio, canvas.width, canvas.height),
-            scissor: scissor_test
-                .then(|| Rect::of(scissor, pixel_ratio, canvas.width, canvas.height)),
+            viewport: Rect::of(state.viewport, pixel_ratio, canvas.width, canvas.height),
+            viewport_depth: state.viewport_depth,
+            scissor: state
+                .scissor_test
+                .then(|| Rect::of(state.scissor, pixel_ratio, canvas.width, canvas.height)),
             mipmapped: Vec::new(),
         }
     }
@@ -10133,42 +10168,37 @@ impl Renderer {
     /// `sample_count` is `Renderer.currentSamples` for it: both the canvas depth
     /// buffer and the canvas MSAA texture are created on demand and then kept.
     fn prepare_canvas(&mut self, needs_depth: bool, sample_count: u32) {
+        self.sync_canvas();
         let (width, height) = self.drawing_buffer_size();
+        let host = self.canvas_target.state().texture.clone();
+        if let Some(texture) = &host {
+            if let Err(error) = check_canvas_texture(texture, self.canvas_format, width, height) {
+                panic!("three-rs: {error}");
+            }
+        }
 
         if let Some(canvas) = &self.canvas {
             if canvas.width == width
                 && canvas.height == height
                 && canvas.sample_count == sample_count
             {
-                if needs_depth && canvas.depth.is_none() {
-                    let depth = self.create_depth_buffer(width, height, sample_count, self.stencil);
-                    self.canvas
-                        .as_mut()
-                        .expect("three-rs: the canvas is Some in this branch")
-                        .depth = Some(depth);
-                }
+                let color = canvas
+                    .color
+                    .is_none()
+                    .then(|| self.canvas_color_texture(width, height));
+                let depth = (needs_depth && canvas.depth.is_none())
+                    .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
+                let canvas = self
+                    .canvas
+                    .as_mut()
+                    .expect("three-rs: the canvas is Some in this branch");
+                canvas.color = color.or(canvas.color.take());
+                canvas.depth = depth.or(canvas.depth.take());
                 return;
             }
         }
 
-        let color = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("three-rs canvas"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.canvas_format,
-            // `TEXTURE_BINDING` is the viewer's: `Renderer::present()` samples
-            // the canvas to blit it into a surface texture.
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
+        let color = self.canvas_color_texture(width, height);
 
         let msaa = (sample_count > 1).then(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
@@ -10190,14 +10220,37 @@ impl Renderer {
         let depth = needs_depth
             .then(|| self.create_depth_buffer(width, height, sample_count, self.stencil));
 
-        self.canvas = Some(CanvasTarget {
+        self.canvas = Some(CanvasFramebuffer {
             width,
             height,
             sample_count,
-            color,
+            resizes: self.canvas_target.state().resizes,
+            host,
+            color: Some(color),
             msaa,
             depth,
         });
+    }
+
+    /// The host's canvas texture, or a new one.
+    fn canvas_color_texture(&self, width: u32, height: u32) -> wgpu::Texture {
+        if let Some(texture) = &self.canvas_target.state().texture {
+            return texture.clone();
+        }
+        self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("three-rs canvas"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: self.canvas_format,
+            usage: CANVAS_USAGES,
+            view_formats: &[],
+        })
     }
 
     /// The auto-allocated depth buffer of a pass, in [`depth_buffer_format`].
@@ -10513,6 +10566,50 @@ impl std::future::Future for MapFuture {
 /// target with the channels already in readback order.
 /// [`RendererParameters::output_type`] can ask for `rgba16float` instead.
 const CANVAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+
+/// What the canvas colour texture is used for, whoever makes it.
+/// `TEXTURE_BINDING` is the viewer's: [`Renderer::present`] samples the canvas
+/// to blit it into a surface texture.
+const CANVAS_USAGES: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
+    .union(wgpu::TextureUsages::COPY_SRC)
+    .union(wgpu::TextureUsages::TEXTURE_BINDING);
+
+/// Whether a host texture can be the canvas of a `width` x `height` drawing buffer.
+fn check_canvas_texture(
+    texture: &wgpu::Texture,
+    format: wgpu::TextureFormat,
+    width: u32,
+    height: u32,
+) -> Result<(), Error> {
+    let size = (texture.width(), texture.height());
+    let reason = if texture.format() != format {
+        format!("format must be {format:?}, got {:?}", texture.format())
+    } else if texture.dimension() != wgpu::TextureDimension::D2 {
+        format!("dimension must be D2, got {:?}", texture.dimension())
+    } else if texture.sample_count() != 1 {
+        format!("sample count must be 1, got {}", texture.sample_count())
+    } else if texture.mip_level_count() != 1 {
+        format!(
+            "mip level count must be 1, got {}",
+            texture.mip_level_count()
+        )
+    } else if texture.depth_or_array_layers() != 1 {
+        format!(
+            "layer count must be 1, got {}",
+            texture.depth_or_array_layers()
+        )
+    } else if size != (width, height) {
+        format!("size must be {:?}, got {size:?}", (width, height))
+    } else if !texture.usage().contains(CANVAS_USAGES) {
+        format!(
+            "usage must include {CANVAS_USAGES:?}, got {:?}",
+            texture.usage()
+        )
+    } else {
+        return Ok(());
+    };
+    Err(Error::CanvasTexture { reason })
+}
 
 /// `WebGPUUtils.getCurrentDepthStencilFormat()` for an auto-allocated depth
 /// buffer: `depth24plus`, or `depth32float` when `reversed`, each with its

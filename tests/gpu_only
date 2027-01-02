@@ -35,6 +35,7 @@ three-rs/renderer_compute_birds
 three-rs/renderer_compute_cloth
 three-rs/renderer_compute_geometry
 three-rs/renderer_camera_logarithmicdepthbuffer
+three-rs/renderer_canvas_target
 three-rs/renderer_centroid_sampling
 three-rs/renderer_tsl_noise_smoothing
 three-rs/renderer_compute_indirect
@@ -55,6 +56,7 @@ three-rs/renderer_first_frame_order
 three-rs/renderer_geometry_loft
 three-rs/renderer_gpu_timer
 three-rs/renderer_half_float_target
+three-rs/renderer_host_canvas
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
 three-rs/renderer_instancing_morph

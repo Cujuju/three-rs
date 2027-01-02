@@ -155,6 +155,13 @@ have their own sections after the release they ship with. The format follows [Ke
   range, and `read_buffer_into` maps them into a `ReadbackBuffer` that is
   allocated once and reused. Both have an `_async` form for wasm32.
   `info.memory` counts the readback buffers.
+- **`CanvasTarget` and `Renderer::set_canvas_target`**: one renderer can fill
+  several canvases, each with its own size, pixel ratio, viewport, scissor and
+  contents. `Renderer::set_viewport_with_depth` takes the depth range too.
+- **`Renderer::set_canvas_texture( texture )`**: a host that owns the final
+  texture has frames drawn straight into it, without `present()`'s extra
+  texture and pass. `read_canvas_pixels()` reports an unsuitable texture as
+  `Error::CanvasTexture`; `render()` panics.
 
 ### Changed
 
@@ -170,6 +177,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - Breaking: `Box3Helper::box3`, `PlaneHelper::plane` and `PlaneHelper::size`
   are shared (`Rc<RefCell<_>>` and `Rc<Cell<f64>>`), as three.js shares the
   caller's object, so that the traversal can read them.
+- `Renderer::set_size` no longer resets the scissor, and a new
+  `set_pixel_ratio` resets the viewport, as in three.js.
 
 ### Fixed
 
