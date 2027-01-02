@@ -5070,10 +5070,11 @@ impl Renderer {
             .map(|render_target| MrtContext::for_target(self.mrt.clone(), render_target))
             .filter(|context| context.needed_by(&material));
 
+        let geometry = self.quad_geometry();
         let items = [Renderable {
             object: None,
             fog: None,
-            geometry: self.quad_geometry(),
+            geometry: geometry.clone(),
             material,
             key,
             // `QuadMesh` draws through its own
@@ -5081,6 +5082,9 @@ impl Renderer {
             setup: SetupContext {
                 orthographic: true,
                 mrt,
+                geometry_missing_normal: !geometry.has_attribute("normal"),
+                has_tangent_attribute: geometry.has_attribute("tangent"),
+                geometry_attributes: geometry.attribute_descs(),
                 ..SetupContext::default()
             },
             model_world: Matrix4::identity(),

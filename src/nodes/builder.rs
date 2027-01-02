@@ -2058,6 +2058,11 @@ impl NodeBuilder {
             return None;
         }
         eprintln!("three-rs: AttributeNode: Vertex attribute \"{name}\" not found on geometry.");
+        // `normalLocal` is `vec3( 0, 1, 0 )` without the attribute. Three's
+        // `normalGeometry` is a zero, which only a bitangent would read.
+        if name == "normal" {
+            return Some("vec3<f32>( 0.0, 1.0, 0.0 )".into());
+        }
         Some(wgsl::default_constant(ty))
     }
 
