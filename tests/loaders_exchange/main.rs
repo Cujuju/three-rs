@@ -8,6 +8,7 @@
 //! Regenerate with `node tests/exchange/gen.mjs` after a vendor bump.
 
 mod bvh;
+mod damaged;
 mod describe;
 mod ksplat;
 mod md2;
@@ -18,6 +19,7 @@ mod pdb;
 mod splat;
 mod spz;
 mod tds;
+mod tga;
 mod vox;
 
 use serde_json::Value;
@@ -60,26 +62,33 @@ fn hex(text: &str) -> Vec<u8> {
     pairs.map(|&[a, b]| nibble(a) << 4 | nibble(b)).collect()
 }
 
-/// Runs `parse( bytes, options, is_asset )` over every case of a format's
-/// oracle.
-fn check(format: &str, parse: impl Fn(&[u8], &Value, bool) -> Result<Value, Error>) {
+/// The cases of a format's oracle.
+fn oracle(format: &str) -> serde_json::Map<String, Value> {
     let path = format!(
         "{}/tests/exchange/{format}.json",
         env!("CARGO_MANIFEST_DIR")
     );
     let oracle = std::fs::read_to_string(path).expect("the oracle is in the tree");
-    let oracle: Value = serde_json::from_str(&oracle).expect("the oracle is JSON");
+    serde_json::from_str(&oracle).expect("the oracle is a JSON object")
+}
 
-    for (name, case) in oracle.as_object().unwrap() {
+/// The bytes a case is about.
+fn input(case: &Value) -> Vec<u8> {
+    if let Some(asset) = case["asset"].as_str() {
+        std::fs::read(three_js_dir().join("examples").join(asset)).unwrap()
+    } else if let Some(text) = case["hex"].as_str() {
+        hex(text)
+    } else {
+        case["text"].as_str().unwrap().as_bytes().to_vec()
+    }
+}
+
+/// Runs `parse( bytes, options, is_asset )` over every case of a format's
+/// oracle.
+fn check(format: &str, parse: impl Fn(&[u8], &Value, bool) -> Result<Value, Error>) {
+    for (name, case) in &oracle(format) {
         let name = format!("{format}/{name}");
-        let bytes = if let Some(asset) = case["asset"].as_str() {
-            std::fs::read(three_js_dir().join("examples").join(asset)).unwrap()
-        } else if let Some(text) = case["hex"].as_str() {
-            hex(text)
-        } else {
-            case["text"].as_str().unwrap().as_bytes().to_vec()
-        };
-        let got = parse(&bytes, &case["options"], case["asset"].is_string());
+        let got = parse(&input(case), &case["options"], case["asset"].is_string());
         if case["rejected"] == true {
             assert!(got.is_err(), "{name}: three rejects it");
         } else {

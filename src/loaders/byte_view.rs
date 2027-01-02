@@ -78,6 +78,28 @@ pub(super) fn zeroed<T: Copy + Default>(
     }
 }
 
+/// The most bytes an image may decode to: 16384 texels a side, the most WebGPU
+/// offers, of eight bytes. A few bytes of header can ask for any size.
+const MAX_IMAGE_BYTES: usize = 16384 * 16384 * 8;
+
+/// An image's buffer, its length the product of `sizes`: an error where that
+/// passes [`MAX_IMAGE_BYTES`] or there is no memory for it.
+pub(super) fn image_buffer<T: Copy>(
+    loader: &'static str,
+    sizes: &[usize],
+    fill: T,
+) -> Result<Vec<T>, Error> {
+    let length = sizes.iter().try_fold(1usize, |all, n| all.checked_mul(*n));
+    let mut out = Vec::new();
+    match length.filter(|n| *n <= MAX_IMAGE_BYTES / size_of::<T>()) {
+        Some(length) if out.try_reserve_exact(length).is_ok() => {
+            out.resize(length, fill);
+            Ok(out)
+        }
+        _ => Err(Error::parse(loader, "the image is too large")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -91,5 +113,9 @@ mod tests {
         assert!(view.slice(5, 0).unwrap().is_empty());
         assert!(zeroed::<u8>("TestLoader", None).is_err());
         assert!(zeroed::<f64>("TestLoader", Some(usize::MAX)).is_err());
+        assert_eq!(image_buffer("TestLoader", &[2, 3], 7).unwrap(), [7; 6]);
+        for sizes in [[65535, 65535], [usize::MAX, 2]] {
+            assert!(image_buffer("TestLoader", &sizes, 0u8).is_err());
+        }
     }
 }
