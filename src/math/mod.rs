@@ -7,6 +7,7 @@ mod color_management;
 mod cylindrical;
 mod euler;
 mod frustum;
+pub(crate) mod frustum_array;
 pub(crate) mod interpolant;
 pub(crate) mod interpolants;
 mod line3;
@@ -33,6 +34,7 @@ pub use color_management::{ColorManagement, ColorSpace};
 pub use cylindrical::Cylindrical;
 pub use euler::{Euler, EulerOrder};
 pub use frustum::Frustum;
+pub use frustum_array::FrustumArray;
 pub use interpolant::{Ending, Interpolant, InterpolantData, InterpolantSettings, Interpolation};
 pub use interpolants::{
     bezier_interpolant, cubic_interpolant, discrete_interpolant, linear_interpolant,

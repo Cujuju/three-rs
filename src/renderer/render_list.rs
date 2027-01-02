@@ -9,9 +9,10 @@
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use crate::cameras::{PerspectiveCamera, RenderCamera};
+use crate::cameras::RenderCamera;
 use crate::core::{Group, Layers, Object3D, ObjectRef};
 use crate::materials::MeshBasicNodeMaterial;
+use crate::math::frustum_array::camera_frustum;
 use crate::math::{CoordinateSystem, Frustum, Matrix4, Vector3};
 use crate::nodes::clipping::{ClippingContext, ClippingView};
 use crate::objects::{Lod, Payload};
@@ -284,20 +285,11 @@ impl ProjectCamera {
             proj_screen_matrix,
             frustum,
             reversed_depth: camera.reversed_depth(),
-            sub_frustums: camera.sub_cameras().iter().map(sub_frustum).collect(),
+            sub_frustums: camera.sub_cameras().iter().map(camera_frustum).collect(),
             clipping: ClippingView::new(clipping_matrix, false, hardware_clipping),
             lod_view: Some((position, camera.zoom())),
         }
     }
-}
-
-/// `FrustumArray.setFromArrayCamera()` for one sub-camera.
-pub(super) fn sub_frustum(camera: &PerspectiveCamera) -> Frustum {
-    let mut matrix = Matrix4::identity();
-    matrix.multiply_matrices(&camera.projection_matrix, &camera.matrix_world_inverse);
-    let mut frustum = Frustum::default();
-    frustum.set_from_projection_matrix(&matrix, camera.coordinate_system, camera.reversed_depth);
-    frustum
 }
 
 /// `Renderer._projectObject( object, camera, groupOrder, renderList, … )`.

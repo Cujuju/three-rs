@@ -389,20 +389,22 @@ impl ArrayKind {
 
     /// `MathUtils.denormalize( value, array )`. The float arrays have no
     /// range and return the value as it is.
-    fn denormalize(self, value: f64) -> f64 {
+    pub(crate) fn denormalize(self, value: f64) -> f64 {
+        // `Math.max( value, - 1 )`, which keeps a `NaN`.
+        let signed = |value: f64| if value < -1.0 { -1.0 } else { value };
         match self {
             ArrayKind::F32 | ArrayKind::F16 => value,
             ArrayKind::U32 => value / 4294967295.0,
             ArrayKind::U16 => value / 65535.0,
             ArrayKind::U8 | ArrayKind::U8Clamped => value / 255.0,
-            ArrayKind::I32 => (value / 2147483647.0).max(-1.0),
-            ArrayKind::I16 => (value / 32767.0).max(-1.0),
-            ArrayKind::I8 => (value / 127.0).max(-1.0),
+            ArrayKind::I32 => signed(value / 2147483647.0),
+            ArrayKind::I16 => signed(value / 32767.0),
+            ArrayKind::I8 => signed(value / 127.0),
         }
     }
 
     /// `MathUtils.normalize( value, array )` — `Math.round( value * max )`.
-    fn normalize(self, value: f64) -> f64 {
+    pub(crate) fn normalize(self, value: f64) -> f64 {
         let scale = match self {
             ArrayKind::F32 | ArrayKind::F16 => return value,
             ArrayKind::U32 => 4294967295.0,

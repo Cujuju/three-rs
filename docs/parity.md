@@ -6,7 +6,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 
 | area | rows | Present | Partial | Absent | N.A. | Present of applicable |
 |---|---|---|---|---|---|---|
-| math | 29 | 27 | 2 | 0 | 0 | 93% |
+| math | 29 | 28 | 1 | 0 | 0 | 97% |
 | core | 29 | 22 | 2 | 2 | 3 | 85% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
 | extras | 21 | 17 | 0 | 2 | 2 | 89% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **915** | **137** | **173** | **115** | **75%** |
 
 TSL by family:
 
@@ -120,7 +120,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## math
 
-29 rows: 27 Present, 2 Partial, 0 Absent, 0 N.A..
+29 rows: 28 Present, 1 Partial, 0 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -131,12 +131,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BezierInterpolant` | Present | BezierInterpolant (src/math/interpolants/bezier.rs:22) | tests/animation_keyframe_track.rs |  |
 | `Interpolant` | Present | Interpolant<I> (src/math/interpolant.rs:110) | tests/math_interpolant.rs |  |
 | `Triangle` | Present | Triangle (src/math/triangle.rs:10) | tests/math_triangle.rs |  |
-| `MathUtils` | Partial | math_utils fns (src/math/math_utils.rs) | tests/math_math_utils.rs | no generateUUID/randInt/randFloat/randFloatSpread/setQuaternionFromProperEuler/normalize/denormalize; `seededRandom` is `SeededRandom` |
+| `MathUtils` | Partial | math_utils fns (src/math/math_utils.rs) | tests/math_math_utils.rs | no generateUUID/randInt/randFloat/randFloatSpread; `seededRandom` is `SeededRandom` |
 | `Spherical` | Present | Spherical (src/math/spherical.rs:8) | tests/math_spherical.rs |  |
 | `Cylindrical` | Present | Cylindrical (src/math/cylindrical.rs:7) | tests/math_cylindrical.rs |  |
 | `Plane` | Present | Plane (src/math/plane.rs:9) | tests/math_plane.rs |  |
 | `Frustum` | Present | Frustum (src/math/frustum.rs:9) | tests/math_frustum.rs |  |
-| `FrustumArray` | Partial | crate-private ProjectCamera.sub_frustums (src/renderer/render_list.rs:193,204) | webgpu_camera_array | behaviour inlined in culling; no public type |
+| `FrustumArray` | Present | FrustumArray (src/math/frustum_array.rs) | tests/math_frustum_array.rs (vs three r188, tools/math_core_reference.mjs), webgpu_camera_array |  |
 | `Sphere` | Present | Sphere (src/math/sphere.rs:9) | tests/math_sphere.rs |  |
 | `Ray` | Present | Ray (src/math/ray.rs:8) | tests/math_ray.rs |  |
 | `Matrix4` | Present | Matrix4 (src/math/matrix4.rs:24) | tests/math_matrix4.rs |  |

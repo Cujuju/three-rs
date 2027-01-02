@@ -3,8 +3,40 @@
 //! Skipped: `generateUUID`, `randInt`, `randFloat`, `randFloatSpread` — the
 //! crate deliberately omits the random helpers (the e2e harness drives its own
 //! deterministic generator, and no rung needs them yet).
+//!
+//! The helpers the unit test leaves out are checked against values three
+//! itself printed (`tools/math_core_reference.mjs`).
 
+use serde_json::Value;
+use three_rs::core::ArrayKind;
 use three_rs::math::math_utils as m;
+use three_rs::math::Quaternion;
+
+/// The `math_utils` section of the reference tool's output.
+fn fixture() -> Value {
+    let text = include_str!("fixtures/math_core/three_r188.json");
+    let mut value: Value = serde_json::from_str(text).expect("the fixture is JSON");
+    assert_eq!(value["revision"], "188");
+    value["math_utils"].take()
+}
+
+fn numbers(value: &Value) -> Vec<f64> {
+    let values = value.as_array().expect("an array");
+    values.iter().map(|v| v.as_f64().unwrap()).collect()
+}
+
+#[track_caller]
+fn assert_close(actual: &[f64], expected: &Value, what: &str) {
+    let expected = numbers(expected);
+    assert_eq!(actual.len(), expected.len(), "{what}");
+    for (a, e) in actual.iter().zip(&expected) {
+        let tolerance = 1e-12 * e.abs().max(1.0);
+        assert!(
+            (a - e).abs() <= tolerance,
+            "{what}: {actual:?} != {expected:?}"
+        );
+    }
+}
 
 #[test]
 fn clamp() {
@@ -175,5 +207,69 @@ fn powers_of_two_use_the_full_number_domain() {
         f64::NAN,
     ] {
         assert!(!m::is_power_of_two_number(value));
+    }
+}
+
+#[test]
+fn set_quaternion_from_proper_euler_matches_three() {
+    use m::ProperEulerOrder::*;
+    let fixture = fixture();
+    let cases = fixture["proper_euler"].as_array().unwrap();
+    assert_eq!(cases.len(), 18);
+    for case in cases {
+        let order = match case["order"].as_str().unwrap() {
+            "XYX" => Xyx,
+            "YZY" => Yzy,
+            "ZXZ" => Zxz,
+            "XZX" => Xzx,
+            "YXY" => Yxy,
+            "ZYZ" => Zyz,
+            other => panic!("order {other}"),
+        };
+        let angles = numbers(&case["angles"]);
+        let mut q = Quaternion::default();
+        m::set_quaternion_from_proper_euler(&mut q, angles[0], angles[1], angles[2], order);
+        assert_close(
+            &[q.x, q.y, q.z, q.w],
+            &case["quaternion"],
+            &format!("{order:?}"),
+        );
+    }
+}
+
+#[test]
+fn signed_denormalization_preserves_nan() {
+    for kind in [ArrayKind::I8, ArrayKind::I16, ArrayKind::I32] {
+        assert!(m::denormalize(f64::NAN, kind).is_nan());
+    }
+}
+
+#[test]
+fn normalize_and_denormalize_match_three() {
+    let fixture = fixture();
+    let cases = fixture["normalize"].as_array().unwrap();
+    assert_eq!(cases.len(), 8);
+    for case in cases {
+        let array = match case["array"].as_str().unwrap() {
+            "F32" => ArrayKind::F32,
+            "U32" => ArrayKind::U32,
+            "U16" => ArrayKind::U16,
+            "U8" => ArrayKind::U8,
+            "U8Clamped" => ArrayKind::U8Clamped,
+            "I32" => ArrayKind::I32,
+            "I16" => ArrayKind::I16,
+            "I8" => ArrayKind::I8,
+            other => panic!("array {other}"),
+        };
+        let normalized: Vec<f64> = numbers(&case["values"])
+            .into_iter()
+            .map(|v| m::normalize(v, array))
+            .collect();
+        assert_eq!(normalized, numbers(&case["normalized"]), "{array:?}");
+        let denormalized: Vec<f64> = normalized
+            .into_iter()
+            .map(|v| m::denormalize(v, array))
+            .collect();
+        assert_close(&denormalized, &case["denormalized"], &format!("{array:?}"));
     }
 }
