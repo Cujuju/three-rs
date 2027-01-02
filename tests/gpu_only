@@ -66,6 +66,7 @@ three-rs/renderer_render_camera
 three-rs/renderer_render_hooks
 three-rs/renderer_render_target_layers
 three-rs/renderer_reversed_depth_buffer  counts the pixels a 24-bit depth buffer mixes up on real hardware; lavapipe's depth mixes up fewer
+three-rs/renderer_shadow_depth
 three-rs/renderer_shadow_mask
 three-rs/renderer_shadow_update
 three-rs/renderer_skinning_instancing_individual

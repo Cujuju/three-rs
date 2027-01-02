@@ -15,6 +15,9 @@ have their own sections after the release they ship with. The format follows [Ke
   sort panic; it sorts last. `slice::sort_by` may panic when a comparator calls
   `NaN` equal to every number, which the raycaster, the render lists,
   `get_keyframe_order`, `ShapePath` and the triangulator's hole sort all did.
+- A material's `depth_node` also writes the shadow map, as three.js's shadow
+  pass does. A caster whose node moved its depth cast the shadow of its
+  undisplaced surface.
 
 ## [0.5.0] - 2026-12-30
 
