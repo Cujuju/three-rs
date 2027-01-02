@@ -39,6 +39,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `addons::controls::MapControls`, a port of `examples/jsm/controls/MapControls.js`.
 - `addons::controls::TrackballControls`, a port of
   `examples/jsm/controls/TrackballControls.js`.
+- `addons::controls::PointerLockControls`, a port of
+  `examples/jsm/controls/PointerLockControls.js`.
 
 ### Fixed
 

@@ -9,7 +9,7 @@ const HEIGHT = 500;
 const BUTTONS = { left: 0, middle: 1, right: 2, other: 3 };
 const DELTA_MODES = { pixel: 0, line: 1, page: 2 };
 
-const EVENTS = [ 'start', 'change', 'end' ];
+const EVENTS = [ 'start', 'change', 'end', 'lock', 'unlock' ];
 
 function createCamera( THREE, { type = 'perspective', position = [ 3, 4, 5 ], up = [ 0, 1, 0 ], zoom = 1, lookAt, parent } ) {
 
@@ -87,6 +87,13 @@ export function runScenario( THREE, Class, control, setup, script ) {
 		} ),
 		keydown: ( { code, shift = false } ) => dom.dispatch( 'keydown', { code, ctrlKey: false, metaKey: false, shiftKey: shift, altKey: false, preventDefault: () => {} } ),
 		keyup: ( { code } ) => dom.dispatch( 'keyup', { code } ),
+		mousemove: ( { dx, dy } ) => dom.dispatch( 'mousemove', { movementX: dx, movementY: dy } ),
+		lockchange: ( { locked } ) => {
+
+			dom.document.pointerLockElement = locked ? dom.element : null;
+			dom.dispatch( 'pointerlockchange', {} );
+
+		},
 		// `controls.<field> = value`
 		set: ( { field, value } ) => assign( THREE, controls, field, value ),
 		// `controls.<method>( …args )`
@@ -120,6 +127,14 @@ export function runScenario( THREE, Class, control, setup, script ) {
 			s.distance = controls.getDistance();
 			s.polar = controls.getPolarAngle();
 			s.azimuth = controls.getAzimuthalAngle();
+
+		}
+
+		if ( controls.getDirection ) {
+
+			s.direction = controls.getDirection( new THREE.Vector3() ).toArray();
+			s.locked = controls.isLocked;
+			s.requests = dom.requests.splice( 0 );
 
 		}
 

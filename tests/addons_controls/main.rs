@@ -8,5 +8,6 @@
 //! exactly.
 
 mod orbit;
+mod pointer_lock;
 mod replay;
 mod trackball;

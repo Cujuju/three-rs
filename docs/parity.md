@@ -23,11 +23,11 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | renderers | 41 | 12 | 7 | 4 | 18 | 52% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
-| addons/controls | 11 | 4 | 4 | 3 | 0 | 36% |
+| addons/controls | 11 | 5 | 4 | 2 | 0 | 45% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 42 | 4 | 39 | 22 | 49% |
-| **total** | **1340** | **941** | **132** | **152** | **115** | **77%** |
+| **total** | **1340** | **942** | **132** | **151** | **115** | **77%** |
 
 TSL by family:
 
@@ -655,7 +655,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/controls
 
-11 rows: 4 Present, 4 Partial, 3 Absent, 0 N.A..
+11 rows: 5 Present, 4 Partial, 2 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -665,7 +665,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `FlyControls` | Partial | addons::controls::FlyControls (src/addons/controls/fly_controls.rs:88) | tests/addons_fly_controls.rs (three's class under node, 5 scenarios, 1e-9) | no change event (update() returns its condition); DOM listener bookkeeping replaced by input methods; the `domElement === document` branch of _getContainerDimensions (window.innerWidth/innerHeight, zero offset) dropped, the host passes the size via set_element_size |
 | `MapControls` | Present | addons::controls::MapControls (src/addons/controls/map_controls.rs) | tests/addons_controls (three's class under node, 1e-9) | an OrbitControls through Deref; three_rs_controls::MapControls (addons/controls) is a design of its own |
 | `OrbitControls` | Present | addons::controls::OrbitControls (src/addons/controls/orbit_controls.rs) | tests/addons_orbit_controls.rs, tests/addons_controls (three's class under node, 1e-9); webgpu_loader_gltf et al. | DOM listener bookkeeping replaced by input methods; events queued for take_events; see docs/controls.md |
-| `PointerLockControls` | Absent | — | — |  |
+| `PointerLockControls` | Present | addons::controls::PointerLockControls (src/addons/controls/pointer_lock_controls.rs) | tests/addons_controls (three's class under node, 1e-9) | the host makes the pointer lock requests the methods return; see docs/controls.md |
 | `TrackballControls` | Present | addons::controls::TrackballControls (src/addons/controls/trackball_controls.rs) | tests/addons_controls (three's class under node, 1e-9) | DOM listener bookkeeping replaced by input methods; see docs/controls.md |
 | `TransformControls` | Partial | addons::controls::TransformControls (src/addons/controls/transform_controls.rs:1153) | tests/addons_transform_controls.rs (three's class under node, 18 scenarios, 1e-9; gizmo graph compared node for node) | drag math and gizmo/picker/helper graph match three; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); `enabled`, `show*`, `min*`/`max*` are plain fields that dispatch no `-changed`/`change`; events returned as values, DOM listeners replaced by input methods, the host calls update(camera) where three's renderer runs the helper's updateMatrixWorld; see docs/controls.md |
 | `TransformControlsGizmo` | Partial | built by addons::controls::TransformControls, the first child of get_helper() (private `Gizmo`, src/addons/controls/transform_controls.rs:502) | tests/addons_transform_controls.rs (the_gizmo_graph_is_three_js_graph: groups and handles node for node; per-frame placement, visibility and highlight in the 18 scenarios) | not a public type; its updateMatrixWorld override is part of TransformControls::update(camera); `toneMapped: false` dropped (no tone-mapping switch on the port's materials) |
