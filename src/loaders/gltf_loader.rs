@@ -8,7 +8,9 @@
 //! What is ported: GLB container, buffers/bufferViews/accessors (every component
 //! type, `normalized`, `byteStride`, `sparse`), meshes/primitives into
 //! [`BufferGeometry`] with three.js' attribute renaming, nodes into the
-//! `Object3D` tree, skins into [`Skeleton`], animations into [`AnimationClip`].
+//! `Object3D` tree, skins into [`Skeleton`], animations into [`AnimationClip`],
+//! and punctual lights via `KHR_lights_punctual` (point, spot and directional
+//! lights, with directional/spot targets attached as `(0, 0, -1)` children).
 //! Each primitive's material is built as `GLTFParser.loadMaterial` builds it
 //! (standard, physical or basic), and the parsed records stay on [`Gltf`] as
 //! [`GltfMaterial`], [`GltfTexture`] and [`GltfImage`].
@@ -44,12 +46,12 @@
 //! that merely uses it loads without it, as in three.
 //!
 //! Not ported (explicit TODOs): every other extension (among them
-//! `KHR_lights_punctual`, `EXT_texture_avif` and
-//! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
-//! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
-//! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
-//! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
-//! which load as if they were `TRIANGLES`.
+//! `EXT_texture_avif` and `EXT_mesh_gpu_instancing`), `CUBICSPLINE`
+//! interpolation (needs `GLTFCubicSplineInterpolant`), cameras, primitive-key
+//! geometry deduplication and the `groups` it implies,
+//! `GLTFMeshStandardSGMaterial`, and the primitive modes other than
+//! `TRIANGLES`, `LINES` and `LINE_STRIP`, which load as if they were
+//! `TRIANGLES`.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -61,6 +63,7 @@ use serde_json::Value;
 use crate::animation::{AnimationClip, InterpolationMode, KeyframeTrack, SceneResolver};
 use crate::core::{BufferAttribute, BufferGeometry, Index, Object3D, ObjectRef};
 use crate::error::{Error, GltfError};
+use crate::lights::{DirectionalLight, PointLight, SpotLight};
 use crate::loaders::draco::{
     self, DracoArray, DracoArrayType, DracoAttribute, DracoPrimitive, Request as DracoRequest,
 };
@@ -71,6 +74,34 @@ use crate::math::ColorSpace;
 use crate::math::{Color, Matrix4, Vector2};
 use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
+
+/// Default `KHR_lights_punctual` spot `outerConeAngle` (`Math.PI / 4.0`).
+const DEFAULT_SPOT_OUTER_CONE_ANGLE: f64 = std::f64::consts::FRAC_PI_4;
+/// Local Z offset of a glTF directional/spot light's target child (`(0, 0, -1)`).
+const LIGHT_TARGET_LOCAL_Z: f64 = -1.0;
+
+/// Reference/use counter matching `GLTFParser._addNodeRef` / `_getNodeRef`.
+#[derive(Default)]
+struct NodeRefCache {
+    refs: HashMap<usize, usize>,
+    uses: HashMap<usize, usize>,
+}
+
+impl NodeRefCache {
+    fn add_ref(&mut self, index: usize) {
+        *self.refs.entry(index).or_insert(0) += 1;
+    }
+
+    fn is_shared(&self, index: usize) -> bool {
+        self.refs.get(&index).copied().unwrap_or(0) > 1
+    }
+
+    fn next_use(&mut self, index: usize) -> usize {
+        let count = self.uses.entry(index).or_insert(0);
+        *count += 1;
+        *count
+    }
+}
 
 /// `WEBGL_CONSTANTS` component types and `WEBGL_COMPONENT_TYPES`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1111,14 +1142,61 @@ impl GltfLoader {
             ))));
         }
 
-        // meshes
+        // Count `KHR_lights_punctual` references per light index (`_markDefs`).
+        let mut light_refs = NodeRefCache::default();
+        for node_def in &node_defs {
+            if let Some(light_idx) = node_light_index(node_def)? {
+                light_refs.add_ref(light_idx);
+            }
+        }
+
+        // meshes and punctual lights
         let mut primitives = Vec::new();
+        let mut lights_cache: HashMap<usize, ObjectRef> = HashMap::new();
         for (index, node_def) in node_defs.iter().enumerate() {
-            let Some(mesh) = json_usize(node_def, "mesh") else {
-                continue;
+            let mesh = json_usize(node_def, "mesh");
+            let light = node_light_index(node_def)?;
+            let is_joint = joints[index];
+
+            let light_node = match light {
+                Some(light_idx) => {
+                    self.ensure_light(light_idx, &mut lights_cache)?;
+                    if light_refs.is_shared(light_idx) {
+                        let instance = clone_light_instance(&lights_cache[&light_idx]);
+                        let use_idx = light_refs.next_use(light_idx);
+                        instance
+                            .borrow_mut()
+                            .name
+                            .push_str(&format!("_instance_{use_idx}"));
+                        Some(instance)
+                    } else {
+                        Some(lights_cache[&light_idx].clone())
+                    }
+                }
+                None => None,
             };
-            let skin = json_usize(node_def, "skin");
-            primitives.extend(self.load_mesh(mesh, &nodes[index], skin)?);
+
+            let has_multi_attachment = mesh.is_some() && light_node.is_some();
+            if let Some(mesh_idx) = mesh {
+                let skin = json_usize(node_def, "skin");
+                primitives.extend(self.load_mesh(
+                    mesh_idx,
+                    &nodes[index],
+                    skin,
+                    has_multi_attachment || is_joint,
+                )?);
+            }
+
+            if let Some(light_node) = light_node {
+                if mesh.is_none() && !is_joint {
+                    install_light_on_node(&nodes[index], &light_node);
+                } else {
+                    if !is_joint {
+                        nodes[index].borrow_mut().object_type = "Group";
+                    }
+                    nodes[index].add(&light_node);
+                }
+            }
         }
 
         // `SkinnedMesh.bind`: the skeletons' bind matrices come from the node's
@@ -1284,6 +1362,7 @@ impl GltfLoader {
         index: usize,
         node: &ObjectRef,
         skin: Option<usize>,
+        force_child: bool,
     ) -> Result<Vec<GltfPrimitive>, Error> {
         let mesh_def = self
             .json
@@ -1321,17 +1400,22 @@ impl GltfLoader {
         // GLTFParser.loadMesh gives a single primitive its mesh name before
         // _loadNodeShallow applies the optional node name. An empty name
         // would bind a weights track to the animation root instead.
-        if primitive_defs.len() == 1 && node.borrow().name.is_empty() {
-            let fallback = format!("mesh_{index}");
-            let name = mesh_def
-                .get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(&fallback);
-            node.borrow_mut().name = self.create_unique_name(Some(name));
+        let single_direct = primitive_defs.len() == 1 && !force_child;
+        let mesh_fallback = format!("mesh_{index}");
+        let raw_mesh_name = mesh_def
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&mesh_fallback);
+        if single_direct && node.borrow().name.is_empty() {
+            node.borrow_mut().name = self.create_unique_name(Some(raw_mesh_name));
         }
         let mut out = Vec::new();
-        let mesh_name = node.borrow().name.clone();
+        let mesh_name = if force_child {
+            self.create_unique_name(Some(raw_mesh_name))
+        } else {
+            node.borrow().name.clone()
+        };
 
         for (i, primitive) in primitive_defs.iter().enumerate() {
             let mut geometry = BufferGeometry::new();
@@ -1417,12 +1501,16 @@ impl GltfLoader {
                 }
             }
 
-            // the node itself for a single primitive, a named child otherwise
-            let primitive_node = if primitive_defs.len() == 1 {
+            // the node itself for a single direct primitive, a named child otherwise
+            let primitive_node = if single_direct {
                 node.clone()
             } else {
                 let child = Object3D::new_node();
-                child.borrow_mut().name = format!("{mesh_name}_{i}");
+                child.borrow_mut().name = if primitive_defs.len() == 1 {
+                    mesh_name.clone()
+                } else {
+                    format!("{mesh_name}_{i}")
+                };
                 node.add(&child);
                 child
             };
@@ -1562,6 +1650,101 @@ impl GltfLoader {
         }
 
         Ok(out)
+    }
+
+    /// `GLTFLightsExtension._loadLight`.
+    fn ensure_light(
+        &mut self,
+        index: usize,
+        cache: &mut HashMap<usize, ObjectRef>,
+    ) -> Result<(), Error> {
+        if cache.contains_key(&index) {
+            return Ok(());
+        }
+
+        let light_def = self
+            .json
+            .pointer(&format!("/extensions/KHR_lights_punctual/lights/{index}"))
+            .ok_or(GltfError::MissingIndex {
+                kind: "light",
+                index,
+            })?
+            .clone();
+
+        // `color.setRGB( r, g, b, LinearSRGBColorSpace )`: glTF light colours
+        // are already linear sRGB, matching `Color::new`.
+        let color = light_def
+            .get("color")
+            .and_then(Value::as_array)
+            .and_then(|c| {
+                Some(Color::new(
+                    c.first()?.as_f64()?,
+                    c.get(1)?.as_f64()?,
+                    c.get(2)?.as_f64()?,
+                ))
+            })
+            .unwrap_or_else(|| Color::new(1.0, 1.0, 1.0));
+
+        let intensity = light_def
+            .get("intensity")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0);
+        let range = light_def
+            .get("range")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+
+        let light_type = light_def.get("type").and_then(Value::as_str).unwrap_or("");
+
+        let light_node = match light_type {
+            "directional" => {
+                let node = DirectionalLight::new(color, intensity);
+                attach_light_target(&node);
+                node
+            }
+            "point" => PointLight::new(color, intensity, range),
+            "spot" => {
+                let node = SpotLight::new(color, intensity);
+                let spot = light_def.get("spot");
+                let inner = spot
+                    .and_then(|s| s.get("innerConeAngle"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(0.0);
+                let outer = spot
+                    .and_then(|s| s.get("outerConeAngle"))
+                    .and_then(Value::as_f64)
+                    .unwrap_or(DEFAULT_SPOT_OUTER_CONE_ANGLE);
+                {
+                    let mut object = node.borrow_mut();
+                    let light = object
+                        .light_mut()
+                        .expect("three-rs: SpotLight::new builds a light");
+                    light.distance = range;
+                    light.angle = outer;
+                    light.penumbra = 1.0 - inner / outer;
+                }
+                attach_light_target(&node);
+                node
+            }
+            other => return Err(GltfError::UnsupportedLightType(other.to_string()).into()),
+        };
+
+        // Reset default `(0, 1, 0)` on `DirectionalLight` / `SpotLight` to the
+        // origin so node-level transforms apply cleanly.
+        light_node.borrow_mut().position.set(0.0, 0.0, 0.0);
+
+        assign_extras_to_user_data(&light_node, &light_def);
+
+        let fallback = format!("light_{index}");
+        let raw_name = light_def
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&fallback);
+        light_node.borrow_mut().name = self.create_unique_name(Some(raw_name));
+
+        cache.insert(index, light_node);
+        Ok(())
     }
 
     /// `GLTFParser.loadMaterial`, as a data record.
@@ -2692,6 +2875,82 @@ fn draco_buffer_attribute(attribute: &DracoAttribute) -> BufferAttribute {
     }
 }
 
+/// `nodeDef.extensions.KHR_lights_punctual.light`.
+fn node_light_index(node_def: &Value) -> Result<Option<usize>, Error> {
+    let Some(value) = node_def.pointer("/extensions/KHR_lights_punctual/light") else {
+        return Ok(None);
+    };
+    let Some(index) = value.as_u64() else {
+        return Err(GltfError::MissingField {
+            what: "KHR_lights_punctual.light",
+        }
+        .into());
+    };
+    Ok(Some(index as usize))
+}
+
+/// Copies `def.extras` object keys into `node.user_data`, matching
+/// `assignExtrasToUserData`.
+fn assign_extras_to_user_data(node: &ObjectRef, def: &Value) {
+    if let Some(extras) = def.get("extras").and_then(Value::as_object) {
+        let mut object = node.borrow_mut();
+        for (key, value) in extras {
+            object.user_data.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+/// Places a directional or spot light's `target` at `(0, 0, -1)` and adds it
+/// as a child of the light node so the light aims along local `-Z`.
+fn attach_light_target(light_node: &ObjectRef) {
+    let target = light_node
+        .borrow()
+        .light()
+        .and_then(|light| light.target.clone());
+    if let Some(target) = target {
+        target
+            .borrow_mut()
+            .position
+            .set(0.0, 0.0, LIGHT_TARGET_LOCAL_Z);
+        light_node.add(&target);
+    }
+}
+
+/// Clones a cached light node for `_getNodeRef` when multiple nodes share one
+/// `KHR_lights_punctual` light, attaching the cloned target as `children[0]`.
+fn clone_light_instance(template: &ObjectRef) -> ObjectRef {
+    let cloned = template.borrow().clone().into_node();
+    let target = cloned
+        .borrow()
+        .light()
+        .and_then(|light| light.target.clone());
+    if let Some(target) = target {
+        cloned.add(&target);
+    }
+    cloned
+}
+
+/// Installs a single-attachment light onto its existing scene-graph node
+/// without replacing the `ObjectRef` identity.
+fn install_light_on_node(node: &ObjectRef, light_node: &ObjectRef) {
+    let target = {
+        let mut dst = node.borrow_mut();
+        let src = light_node.borrow();
+        dst.object_type = src.object_type;
+        dst.payload = src.payload.clone();
+        for (k, v) in &src.user_data {
+            dst.user_data.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+        if dst.name.is_empty() {
+            dst.name = src.name.clone();
+        }
+        dst.light().and_then(|light| light.target.clone())
+    };
+    if let Some(target) = target {
+        node.add(&target);
+    }
+}
+
 /// `json[ key ]` as a `usize`, for the many optional indices in a glTF.
 fn json_usize(value: &Value, key: &str) -> Option<usize> {
     value.get(key).and_then(Value::as_u64).map(|v| v as usize)
@@ -2705,6 +2964,7 @@ const SUPPORTED_EXTENSIONS: &[&str] = &[
     "EXT_meshopt_compression",
     "EXT_texture_webp",
     "KHR_draco_mesh_compression",
+    "KHR_lights_punctual",
     "KHR_materials_anisotropy",
     "KHR_materials_clearcoat",
     "KHR_materials_diffuse_roughness",

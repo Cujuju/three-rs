@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `GltfLoader`: support `KHR_lights_punctual` (directional, point and spot lights, shared light instancing, mesh+light and bone+light node attachment, and light `extras` in `user_data`).
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
