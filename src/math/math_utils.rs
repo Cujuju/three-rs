@@ -8,6 +8,9 @@
 //! them would have to go through that, and no rung needs them yet.
 //! `seededRandom` does not read `Math.random`, and is [`SeededRandom`].
 
+use crate::core::ArrayKind;
+use crate::math::Quaternion;
+
 /// `MathUtils.DEG2RAD`.
 pub const DEG2RAD: f64 = std::f64::consts::PI / 180.0;
 /// `MathUtils.RAD2DEG`.
@@ -143,6 +146,67 @@ pub fn floor_power_of_two(value: f64) -> f64 {
 pub(crate) fn compare_numbers(a: f64, b: f64) -> std::cmp::Ordering {
     a.partial_cmp(&b)
         .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+}
+
+/// The `order` argument of [`set_quaternion_from_proper_euler`]: three's
+/// `'XYX'`, `'YZY'`, … strings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProperEulerOrder {
+    /// `'XYX'`.
+    Xyx,
+    /// `'YZY'`.
+    Yzy,
+    /// `'ZXZ'`.
+    Zxz,
+    /// `'XZX'`.
+    Xzx,
+    /// `'YXY'`.
+    Yxy,
+    /// `'ZYZ'`.
+    Zyz,
+}
+
+/// `MathUtils.setQuaternionFromProperEuler()` — sets `q` from the intrinsic
+/// proper Euler angles `a`, `b`, `c` in radians, applied in that order.
+pub fn set_quaternion_from_proper_euler(
+    q: &mut Quaternion,
+    a: f64,
+    b: f64,
+    c: f64,
+    order: ProperEulerOrder,
+) {
+    let c2 = (b / 2.0).cos();
+    let s2 = (b / 2.0).sin();
+
+    let c13 = ((a + c) / 2.0).cos();
+    let s13 = ((a + c) / 2.0).sin();
+
+    let c1_3 = ((a - c) / 2.0).cos();
+    let s1_3 = ((a - c) / 2.0).sin();
+
+    let c3_1 = ((c - a) / 2.0).cos();
+    let s3_1 = ((c - a) / 2.0).sin();
+
+    match order {
+        ProperEulerOrder::Xyx => q.set(c2 * s13, s2 * c1_3, s2 * s1_3, c2 * c13),
+        ProperEulerOrder::Yzy => q.set(s2 * s1_3, c2 * s13, s2 * c1_3, c2 * c13),
+        ProperEulerOrder::Zxz => q.set(s2 * c1_3, s2 * s1_3, c2 * s13, c2 * c13),
+        ProperEulerOrder::Xzx => q.set(c2 * s13, s2 * s3_1, s2 * c3_1, c2 * c13),
+        ProperEulerOrder::Yxy => q.set(s2 * c3_1, c2 * s13, s2 * s3_1, c2 * c13),
+        ProperEulerOrder::Zyz => q.set(s2 * s3_1, s2 * c3_1, c2 * s13, c2 * c13),
+    };
+}
+
+/// `MathUtils.denormalize( value, array )` — a normalized integer component
+/// as a float. `array` is the typed array's element type.
+pub fn denormalize(value: f64, array: ArrayKind) -> f64 {
+    array.denormalize(value)
+}
+
+/// `MathUtils.normalize( value, array )` — a float as the normalized integer
+/// component a typed array of `array` stores.
+pub fn normalize(value: f64, array: ArrayKind) -> f64 {
+    array.normalize(value)
 }
 
 /// `Math.min` — differs from Rust's `f64::min` in that NaN propagates.

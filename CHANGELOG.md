@@ -245,6 +245,8 @@ have their own sections after the release they ship with. The format follows [Ke
   and `instanced_dynamic_buffer_attribute()` read a `BufferAttribute` that is
   not on the geometry, interleaved views and `mat3` / `mat4` items included.
   The dynamic ones upload every render without `set_needs_update()`.
+- `FrustumArray`, and `set_quaternion_from_proper_euler`, `normalize` and
+  `denormalize` in `math_utils`.
 
 ### Changed
 

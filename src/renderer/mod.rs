@@ -3694,7 +3694,7 @@ impl Renderer {
             .map(|c| SubCamera {
                 viewport: c.viewport,
                 layers: c.node.borrow().layers,
-                frustum: per_camera_culled.then(|| render_list::sub_frustum(c)),
+                frustum: per_camera_culled.then(|| crate::math::frustum_array::camera_frustum(c)),
             })
             .collect();
 
