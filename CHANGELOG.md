@@ -25,6 +25,8 @@ have their own sections after the release they ship with. The format follows [Ke
   three.js and glTF. A camera under a scaled node drew a distorted scene.
 - `ObjectRef::update_world_matrix` no longer changes a skinned mesh's
   `bind_matrix_inverse`. As in three.js, only `update_matrix_world` does.
+- `Skeleton::pose` divides out a bone's parent only when the parent is a bone,
+  as three.js does.
 
 ## [0.5.0] - 2026-12-30
 

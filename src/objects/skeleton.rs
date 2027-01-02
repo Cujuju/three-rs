@@ -5,6 +5,7 @@
 
 use crate::core::ObjectRef;
 use crate::math::Matrix4;
+use crate::objects::is_bone;
 use crate::textures::DataTexture;
 
 /// `class Skeleton`.
@@ -88,7 +89,12 @@ impl Skeleton {
 
         // compute the local matrices, positions, rotations and scales
         for bone in &self.bones {
-            let parent_world = bone.parent().map(|parent| parent.borrow().matrix_world);
+            // `bone.parent && bone.parent.isBone`: a root bone's matrix is its
+            // world matrix, whatever the skeleton hangs from.
+            let parent_world = bone
+                .parent()
+                .filter(|parent| is_bone(&parent.borrow()))
+                .map(|parent| parent.borrow().matrix_world);
 
             let matrix = match parent_world {
                 Some(parent_world) => {
