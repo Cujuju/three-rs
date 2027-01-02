@@ -131,6 +131,22 @@ have their own sections after the release they ship with. The format follows [Ke
   `addons::renderers` (port of `examples/jsm/renderers/CSS2DRenderer.js`).
 - `math`: port `ColorSpaces` (`DisplayP3`, `LinearDisplayP3`, `LinearRec2020`, primaries, luminance coefficients and XYZ conversion matrices) alongside `ExtendedSrgb`.
 - `GltfLoader`: support `EXT_materials_bump` (`bumpFactor` → `bump_scale`, `bumpTexture` → `bump_map`, and promotion to `MeshPhysicalMaterial`).
+- `GltfLoader`: `EXT_mesh_gpu_instancing` loads a node's mesh as an
+  `InstancedMesh`, with `_COLOR_0` as its instance colours and custom
+  attributes on its geometry.
+- `GltfLoader`: points, line loops, triangle strips and triangle fans, which
+  loaded as triangle lists. A mode outside glTF's is
+  `GltfError::UnsupportedPrimitiveMode`. A primitive without a material has
+  glTF's default one, where its `material` was `None`.
+- `GltfLoader`: primitives with the same accessors share one geometry, a node's
+  `weights` override its mesh's, mesh `extras` reach `user_data`, and a weights
+  animation reaches every primitive of the mesh. Meshes carry three.js's names:
+  the primitives of `Mesh` are `Mesh`, `Mesh_1`, …, where they took the node's
+  name, and a mesh that several unnamed nodes use is `Mesh_instance_0`, ….
+- `GltfLoader`: load perspective and orthographic cameras into `Gltf::cameras` (`GltfCamera` implementing `RenderCamera`), with shared camera instancing, mesh+camera and bone+camera attachment, and camera `extras` in `user_data`.
+- `GltfLoader`: `KHR_lights_punctual`, and the `extras` and names of nodes and
+  lights in `user_data`. A bone that holds a mesh now keeps the mesh as a child
+  instead of becoming it, as in three.js.
 
 ### Changed
 
