@@ -8,8 +8,8 @@ use serde_json::Value;
 use three_rs::cameras::{ArrayCamera, PerspectiveCamera};
 use three_rs::geometries::sphere_geometry;
 use three_rs::materials::MeshBasicNodeMaterial;
-use three_rs::math::{Box3, CoordinateSystem, FrustumArray, Sphere, Vector3};
-use three_rs::objects::{Mesh, Sprite};
+use three_rs::math::{Box3, CoordinateSystem, FrustumArray, Matrix4, Sphere, Vector3};
+use three_rs::objects::{InstancedMesh, Mesh, Sprite};
 
 fn cameras() -> ArrayCamera {
     let cameras = [0.0, std::f64::consts::PI].map(|angle| {
@@ -91,4 +91,19 @@ fn copies_are_independent_and_the_count_shrinks() {
     assert!(array.get_frustum(1).is_none());
     assert!(clone.contains_point(&behind));
     assert!(copy.contains_point(&behind));
+}
+
+#[test]
+fn computes_missing_instance_bounds() {
+    let mut array = FrustumArray::new();
+    array.set_from_array_camera(&cameras());
+    let mesh = InstancedMesh::new(
+        Rc::new(sphere_geometry(0.25, 8, 8)),
+        MeshBasicNodeMaterial::new(),
+        1,
+    );
+    let mut transform = Matrix4::identity();
+    transform.make_translation(0.0, 0.0, -10.0);
+    mesh.borrow_mut().set_matrix_at(0, &transform);
+    assert!(array.intersects_object(&mesh));
 }
