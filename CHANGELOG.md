@@ -115,6 +115,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - **A choice of GPU.** `RendererParameters::backend` names the graphics API to
   draw with in place of the target's own, with `Error::NoBackendAdapter` where
   there is none, and `power_preference` is three's `powerPreference`.
+- **`GpuTimer`.** three's `GPUTimer`: the GPU time of the render and compute
+  passes between `begin()` and `end()`, as a future or from
+  `Renderer::read_gpu_timing()`. Renderers ask for `TIMESTAMP_QUERY`.
 
 ### Changed
 

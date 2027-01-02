@@ -20,14 +20,14 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | materials | 36 | 15 | 16 | 3 | 2 | 44% |
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
-| renderers | 41 | 12 | 7 | 4 | 18 | 52% |
+| renderers | 41 | 13 | 7 | 3 | 18 | 57% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 43 | 5 | 37 | 22 | 51% |
-| **total** | **1340** | **977** | **139** | **109** | **115** | **80%** |
+| **total** | **1340** | **978** | **139** | **108** | **115** | **80%** |
 
 TSL by family:
 
@@ -458,7 +458,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## renderers
 
-41 rows: 12 Present, 7 Partial, 4 Absent, 18 N.A..
+41 rows: 13 Present, 7 Partial, 3 Absent, 18 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -502,7 +502,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `StandardNodeLibrary` | N.A. | — | — | static dispatch |
 | `WGSLNodeBuilder` | Present | NodeBuilder (src/nodes/builder.rs:926) | tests/nodes_*_wgsl.rs vs three dumps |  |
 | `StandardDrawingPipeline` | Absent | — | — | new at r188, the seam the meshlet pipelines replace |
-| `GPUTimer` | Absent | — | — | new at r188 |
+| `GPUTimer` | Present | GpuTimer (src/renderer/gpu_timer.rs) | tests/renderer_gpu_timer.rs | new at r188; `begin()` makes the timer and `end()` takes it |
 
 ## nodes
 
