@@ -302,6 +302,11 @@ pub struct GltfMaterial {
     /// extension being present, which promotes the material to a
     /// `MeshPhysicalMaterial` even at 0.
     pub dispersion: Option<f64>,
+    /// `EXT_materials_bump.bumpFactor` (default 1). `Some` is the extension
+    /// being present, which promotes the material to a `MeshPhysicalMaterial`.
+    pub bump_factor: Option<f64>,
+    /// `EXT_materials_bump.bumpTexture`, a height map.
+    pub bump_texture: Option<GltfTextureRef>,
 }
 
 /// `KHR_materials_iridescence`'s scalar factors, with the extension's own
@@ -1804,6 +1809,13 @@ impl GltfLoader {
                 dispersion: material_def
                     .pointer("/extensions/KHR_materials_dispersion")
                     .map(|ext| ext.get("dispersion").and_then(Value::as_f64).unwrap_or(0.0)),
+                // `GLTFMaterialsBumpExtension.extendMaterialParams`
+                bump_factor: material_def
+                    .pointer("/extensions/EXT_materials_bump")
+                    .map(|ext| ext.get("bumpFactor").and_then(Value::as_f64).unwrap_or(1.0)),
+                bump_texture: GltfTextureRef::parse(
+                    material_def.pointer("/extensions/EXT_materials_bump/bumpTexture"),
+                ),
                 // `GLTFMaterialsVolume.extendMaterialParams`
                 thickness_factor: material_def
                     .pointer("/extensions/KHR_materials_volume")
@@ -2225,7 +2237,8 @@ impl GltfLoader {
             || material.clearcoat_factor.is_some()
             || material.transmission_factor.is_some()
             || material.thickness_factor.is_some()
-            || material.dispersion.is_some();
+            || material.dispersion.is_some()
+            || material.bump_factor.is_some();
         let mut out = if physical {
             MeshBasicNodeMaterial::physical(
                 Color::new(r, g, b),
@@ -2397,6 +2410,15 @@ impl GltfLoader {
         // `GLTFMaterialsDispersionExtension.extendMaterialParams`.
         if let Some(dispersion) = material.dispersion {
             out.dispersion = dispersion;
+        }
+
+        // `GLTFMaterialsBumpExtension.extendMaterialParams`.
+        if let Some(factor) = material.bump_factor {
+            out.bump_scale = factor;
+        }
+        if let Some(map_def) = &material.bump_texture {
+            out.bump_map =
+                self.assign_texture(cache, textures, images, map_def, ColorSpace::NoColorSpace)?;
         }
 
         // `GLTFMaterialsTransmission` / `GLTFMaterialsVolume`.
@@ -2702,6 +2724,7 @@ fn json_usize(value: &Value, key: &str) -> Option<usize> {
 /// cover. The geometry-rewriting extensions `KHR_draco_mesh_compression`,
 /// `EXT_meshopt_compression` and `KHR_mesh_quantization` are all here.
 const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "EXT_materials_bump",
     "EXT_meshopt_compression",
     "EXT_texture_webp",
     "KHR_draco_mesh_compression",

@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `GltfLoader`: support `EXT_materials_bump` (`bumpFactor` → `bump_scale`, `bumpTexture` → `bump_map`, and promotion to `MeshPhysicalMaterial`).
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
