@@ -65,6 +65,11 @@ impl<T> OrderedMap<T> {
             .map(|(key, value)| (key.as_str(), value))
     }
 
+    /// The entries as they were added, to keep.
+    pub fn into_entries(self) -> Vec<(String, T)> {
+        self.entries
+    }
+
     /// The entries as `for ( key in object )` has them: array indices first and
     /// ascending, then the rest as they were added.
     pub fn for_in(&self) -> impl Iterator<Item = (&str, &T)> {

@@ -210,7 +210,7 @@ mod implementations {
         DdsLoader => Texture,
         DracoLoader => BufferGeometry,
         ExrLoader => Texture,
-        FbxLoader => ObjectRef,
+        FbxLoader => Fbx,
         FileLoader => Vec<u8>,
         FontLoader => Font,
         GcodeLoader => ObjectRef,

@@ -2631,7 +2631,7 @@ pub(super) fn decode_data_uri(uri: &str) -> Result<Vec<u8>, Error> {
 }
 
 /// `atob`, for the `data:` URIs glTF embeds buffers in.
-fn decode_base64(input: &str) -> Result<Vec<u8>, Error> {
+pub(super) fn decode_base64(input: &str) -> Result<Vec<u8>, Error> {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
     let mut out = Vec::with_capacity(input.len() / 4 * 3);

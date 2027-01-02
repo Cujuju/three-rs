@@ -98,6 +98,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `UsdLoader`, for USD layers, as text and binary, and USDZ packages: meshes,
   shapes, materials, skins, cameras, lights, variants, references and
   animations.
+- `FbxLoader` reads binary files, textures and embedded images, skins, morph
+  targets, cameras, lights, NURBS curves and animations, where it read ASCII
+  static meshes and refused the rest.
 
 ### Changed
 
@@ -106,6 +109,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `FbxLoader` are made with `new()` rather than by their bare name,
   `LutImageLoader` and `ObjectLoader` with `new()` and a field assignment
   rather than a struct literal, and `FileLoader` is no longer `Copy`.
+- Breaking: `FbxLoader::load` and `parse` return an `Fbx`, whose `scene` is
+  the group they returned, and `parse` takes the directory of the textures.
 - A JSON file that is not UTF-8 is an `Error::Json`, where it was an
   `Error::Io`.
 

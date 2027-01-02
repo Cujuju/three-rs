@@ -685,7 +685,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DDSLoader` | Partial | DdsLoader (src/loaders/dds_loader.rs:56) | tests/loaders_exchange (bit oracle against three's parse under node) | a cube map parses but does not load (CubeTexture has no compressed form) |
 | `DRACOLoader` | Present | DracoLoader (src/loaders/draco_loader.rs:20) | tests/loaders_exchange (bit oracle against three's parse under node); tests/gltf_draco.rs | the decoder is built in |
 | `EXRLoader` | Partial | ExrLoader (src/loaders/exr_loader.rs:49) | tests/exr_loader.rs; webgpu_materials_matcap (ungraded) | uncompressed, RLE, ZIPS and ZIP only |
-| `FBXLoader` | Partial | FbxLoader (src/loaders/fbx_loader.rs:64) | tests/loaders_fbx.rs; webgpu_materials_sss (graded) | ASCII static meshes only |
+| `FBXLoader` | Partial | FbxLoader (src/loaders/fbx/mod.rs:79) | tests/loaders_exchange and tests/loaders_fbx.rs (oracles against three's parse); webgpu_materials_sss (graded) | `ReflectionColor` maps are errors, as are layers of an unknown mapping and textures that cannot be read |
 | `FontLoader` | Present | FontLoader, Font (src/loaders/font_loader.rs:14) | tests/geometries_shape_oracle.rs; webgpu_materials_toon |  |
 | `GCodeLoader` | Present | GcodeLoader (src/loaders/gcode_loader.rs:25) | tests/loaders_text.rs (bit oracle against three's parse under node) | G2/G3 arcs skipped, as upstream |
 | `GLTFGaussianSplatLoaderExtension` | Absent | — | — |  |
