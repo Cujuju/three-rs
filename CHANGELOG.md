@@ -8,7 +8,9 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Added
 
-- `GltfLoader`: support `KHR_lights_punctual` (directional, point and spot lights, shared light instancing, mesh+light and bone+light node attachment, and light `extras` in `user_data`).
+- `GltfLoader`: `KHR_lights_punctual`, and the `extras` and names of nodes and
+  lights in `user_data`. A bone that holds a mesh now keeps the mesh as a child
+  instead of becoming it, as in three.js.
 
 ## [0.5.0] - 2026-12-30
 

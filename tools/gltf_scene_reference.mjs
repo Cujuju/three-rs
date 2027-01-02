@@ -1,19 +1,21 @@
-// Reference oracle for KHR_lights_punctual in three.js r188 GLTFLoader.
-// Reads a glTF JSON string from stdin and prints a JSON summary of the loaded
-// lights (names, types, colors, intensities, distances, angles, penumbras,
-// target positions, transforms, userData) for comparison in tests/gltf_lights.rs.
+// The scene three.js's GLTFLoader builds from the glTF JSON on stdin: names,
+// types, transforms, userData and light parameters, for
+// tests/support/gltf_scene.rs.
 
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const threeDir = process.argv[2];
 if ( ! threeDir ) {
-	console.error( 'usage: node tools/gltf_lights_reference.mjs <three.js dir>' );
+	console.error( 'usage: node tools/gltf_scene_reference.mjs <three.js dir>' );
 	process.exit( 2 );
 }
 
 const loaderUrl = pathToFileURL( path.join( threeDir, 'examples/jsm/loaders/GLTFLoader.js' ) ).href;
 const { GLTFLoader } = await import( loaderUrl );
+
+// Node lacks it; FileLoader reports `data:` buffers with one.
+globalThis.ProgressEvent ??= class extends Event {};
 
 const chunks = [];
 for await ( const chunk of process.stdin ) chunks.push( chunk );
@@ -23,8 +25,6 @@ const loader = new GLTFLoader();
 const gltf = await new Promise( ( resolve, reject ) => {
 	loader.parse( input, '', resolve, reject );
 } );
-
-gltf.scene.updateMatrixWorld( true );
 
 function serializeNode( obj ) {
 	const out = {
@@ -41,10 +41,10 @@ function serializeNode( obj ) {
 			color: [ obj.color.r, obj.color.g, obj.color.b ],
 			intensity: obj.intensity,
 			distance: obj.distance ?? 0,
-			decay: obj.decay ?? 2,
 			angle: obj.angle ?? null,
 			penumbra: obj.penumbra ?? null,
 			targetPosition: obj.target ? obj.target.position.toArray() : null,
+			targetIsChild: obj.target ? obj.children.includes( obj.target ) : null,
 		};
 	}
 	return out;

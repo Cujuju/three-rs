@@ -1804,4 +1804,4 @@ Every graded example passes, so graded examples cannot rank the gaps. The rankin
 **Runners-up, and why they rank lower:**
 - `compileAsync` (7 pages call it). It changes when work happens and not the picture, so a graded frame does not need it.
 - The TSL long tail: 33 absent `three/tsl` names. They port cheaply in batches against WGSL dump gates.
-- One Partial matters more than its page count suggests: `GLTFLoader` has no `KHR_lights_punctual` and no cameras. No r188 page needs the lights, but arbitrary glTF assets from users will.
+- One Partial matters more than its page count suggests: `GLTFLoader` has no cameras, which arbitrary glTF assets from users will need.

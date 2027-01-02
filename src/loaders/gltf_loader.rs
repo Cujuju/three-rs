@@ -72,7 +72,7 @@ use crate::loaders::{Ktx2Loader, TextureLoader};
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::ColorSpace;
 use crate::math::{Color, Matrix4, Vector2};
-use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
+use crate::objects::{Bone, Group, Line, Mesh, Skeleton, SkinnedMesh};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
 
 /// Default `KHR_lights_punctual` spot `outerConeAngle` (`Math.PI / 4.0`).
@@ -80,26 +80,42 @@ const DEFAULT_SPOT_OUTER_CONE_ANGLE: f64 = std::f64::consts::FRAC_PI_4;
 /// Local Z offset of a glTF directional/spot light's target child (`(0, 0, -1)`).
 const LIGHT_TARGET_LOCAL_Z: f64 = -1.0;
 
-/// Reference/use counter matching `GLTFParser._addNodeRef` / `_getNodeRef`.
-#[derive(Default)]
-struct NodeRefCache {
+/// `parser.meshCache` and its siblings: objects that several nodes may share.
+struct NodeRefCache<T> {
+    /// How many nodes reference each index.
     refs: HashMap<usize, usize>,
+    /// How many clones of each index exist.
     uses: HashMap<usize, usize>,
+    /// The loaded original of each index.
+    loaded: HashMap<usize, T>,
 }
 
-impl NodeRefCache {
+impl<T> Default for NodeRefCache<T> {
+    fn default() -> Self {
+        Self {
+            refs: HashMap::new(),
+            uses: HashMap::new(),
+            loaded: HashMap::new(),
+        }
+    }
+}
+
+impl<T> NodeRefCache<T> {
+    /// `GLTFParser._addNodeRef`.
     fn add_ref(&mut self, index: usize) {
         *self.refs.entry(index).or_insert(0) += 1;
     }
 
-    fn is_shared(&self, index: usize) -> bool {
-        self.refs.get(&index).copied().unwrap_or(0) > 1
-    }
-
-    fn next_use(&mut self, index: usize) -> usize {
-        let count = self.uses.entry(index).or_insert(0);
-        *count += 1;
-        *count
+    /// The suffix of the clone `GLTFParser._getNodeRef` hands out, or `None`
+    /// when one node alone uses the object and gets the original.
+    fn next_instance_suffix(&mut self, index: usize) -> Option<String> {
+        if self.refs.get(&index).copied().unwrap_or(0) <= 1 {
+            return None;
+        }
+        let uses = self.uses.entry(index).or_insert(0);
+        let suffix = format!("_instance_{uses}");
+        *uses += 1;
+        Some(suffix)
     }
 }
 
@@ -1054,7 +1070,16 @@ impl GltfLoader {
             }
         }
 
+        // `GLTFLightsExtension._markDefs`
+        let mut lights = NodeRefCache::default();
+        for node_def in &node_defs {
+            if let Some(light) = node_light_index(node_def)? {
+                lights.add_ref(light);
+            }
+        }
+
         let mut nodes = Vec::with_capacity(node_defs.len());
+        let mut attachments = Vec::with_capacity(node_defs.len());
         for (index, node_def) in node_defs.iter().enumerate() {
             // `_loadNodeShallow`: `nodeDef.name ? createUniqueName( nodeDef.name
             // ) : ''`. An unnamed node keeps `''` *and does not reserve a name*,
@@ -1065,33 +1090,38 @@ impl GltfLoader {
                 _ => String::new(),
             };
 
+            // `createNodeAttachment`: what the node holds besides its mesh
+            let node_attachments: Vec<ObjectRef> = match node_light_index(node_def)? {
+                Some(light) => vec![self.node_light(light, &mut lights)?],
+                None => Vec::new(),
+            };
+
+            // A bone keeps its own object. Any other node *is* the one object
+            // it holds, or a `Group` of several.
+            let has_mesh = json_usize(node_def, "mesh").is_some();
             let node = if joints[index] {
                 Bone::new()
             } else {
-                Object3D::new_node()
+                match node_attachments.as_slice() {
+                    [] => Object3D::new_node(),
+                    [object] if !has_mesh => object.clone(),
+                    _ => Group::new(),
+                }
             };
 
             {
                 let mut object = node.borrow_mut();
-                object.name = name;
+                if !name.is_empty() {
+                    let original = node_def["name"].clone();
+                    object.user_data.insert("name".to_string(), original);
+                    object.name = name;
+                }
                 apply_node_transform(&mut object, node_def);
             }
+            assign_extras_to_user_data(&node, node_def);
 
             nodes.push(node);
-        }
-
-        // parent/child wiring
-        for (index, node_def) in node_defs.iter().enumerate() {
-            for child in node_def
-                .get("children")
-                .and_then(Value::as_array)
-                .map(Vec::as_slice)
-                .unwrap_or(&[])
-            {
-                if let Some(child) = child.as_u64() {
-                    nodes[index].add(&nodes[child as usize]);
-                }
-            }
+            attachments.push(node_attachments);
         }
 
         // skins
@@ -1142,59 +1172,38 @@ impl GltfLoader {
             ))));
         }
 
-        // Count `KHR_lights_punctual` references per light index (`_markDefs`).
-        let mut light_refs = NodeRefCache::default();
-        for node_def in &node_defs {
-            if let Some(light_idx) = node_light_index(node_def)? {
-                light_refs.add_ref(light_idx);
+        // meshes, then the node's other objects, then its children
+        let mut primitives = Vec::new();
+        for (index, node_def) in node_defs.iter().enumerate() {
+            let node = &nodes[index];
+            if let Some(mesh) = json_usize(node_def, "mesh") {
+                let skin = json_usize(node_def, "skin");
+                let target = if joints[index] || !attachments[index].is_empty() {
+                    let target = Object3D::new_node();
+                    node.add(&target);
+                    target
+                } else {
+                    node.clone()
+                };
+                primitives.extend(self.load_mesh(mesh, &target, skin)?);
+            }
+            for object in &attachments[index] {
+                if !ObjectRef::ptr_eq(object, node) {
+                    node.add(object);
+                }
             }
         }
 
-        // meshes and punctual lights
-        let mut primitives = Vec::new();
-        let mut lights_cache: HashMap<usize, ObjectRef> = HashMap::new();
+        // parent/child wiring
         for (index, node_def) in node_defs.iter().enumerate() {
-            let mesh = json_usize(node_def, "mesh");
-            let light = node_light_index(node_def)?;
-            let is_joint = joints[index];
-
-            let light_node = match light {
-                Some(light_idx) => {
-                    self.ensure_light(light_idx, &mut lights_cache)?;
-                    if light_refs.is_shared(light_idx) {
-                        let instance = clone_light_instance(&lights_cache[&light_idx]);
-                        let use_idx = light_refs.next_use(light_idx);
-                        instance
-                            .borrow_mut()
-                            .name
-                            .push_str(&format!("_instance_{use_idx}"));
-                        Some(instance)
-                    } else {
-                        Some(lights_cache[&light_idx].clone())
-                    }
-                }
-                None => None,
-            };
-
-            let has_multi_attachment = mesh.is_some() && light_node.is_some();
-            if let Some(mesh_idx) = mesh {
-                let skin = json_usize(node_def, "skin");
-                primitives.extend(self.load_mesh(
-                    mesh_idx,
-                    &nodes[index],
-                    skin,
-                    has_multi_attachment || is_joint,
-                )?);
-            }
-
-            if let Some(light_node) = light_node {
-                if mesh.is_none() && !is_joint {
-                    install_light_on_node(&nodes[index], &light_node);
-                } else {
-                    if !is_joint {
-                        nodes[index].borrow_mut().object_type = "Group";
-                    }
-                    nodes[index].add(&light_node);
+            for child in node_def
+                .get("children")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
+            {
+                if let Some(child) = child.as_u64() {
+                    nodes[index].add(&nodes[child as usize]);
                 }
             }
         }
@@ -1362,7 +1371,6 @@ impl GltfLoader {
         index: usize,
         node: &ObjectRef,
         skin: Option<usize>,
-        force_child: bool,
     ) -> Result<Vec<GltfPrimitive>, Error> {
         let mesh_def = self
             .json
@@ -1400,22 +1408,17 @@ impl GltfLoader {
         // GLTFParser.loadMesh gives a single primitive its mesh name before
         // _loadNodeShallow applies the optional node name. An empty name
         // would bind a weights track to the animation root instead.
-        let single_direct = primitive_defs.len() == 1 && !force_child;
-        let mesh_fallback = format!("mesh_{index}");
-        let raw_mesh_name = mesh_def
-            .get("name")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(&mesh_fallback);
-        if single_direct && node.borrow().name.is_empty() {
-            node.borrow_mut().name = self.create_unique_name(Some(raw_mesh_name));
+        if primitive_defs.len() == 1 && node.borrow().name.is_empty() {
+            let fallback = format!("mesh_{index}");
+            let name = mesh_def
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .unwrap_or(&fallback);
+            node.borrow_mut().name = self.create_unique_name(Some(name));
         }
         let mut out = Vec::new();
-        let mesh_name = if force_child {
-            self.create_unique_name(Some(raw_mesh_name))
-        } else {
-            node.borrow().name.clone()
-        };
+        let mesh_name = node.borrow().name.clone();
 
         for (i, primitive) in primitive_defs.iter().enumerate() {
             let mut geometry = BufferGeometry::new();
@@ -1501,16 +1504,12 @@ impl GltfLoader {
                 }
             }
 
-            // the node itself for a single direct primitive, a named child otherwise
-            let primitive_node = if single_direct {
+            // the node itself for a single primitive, a named child otherwise
+            let primitive_node = if primitive_defs.len() == 1 {
                 node.clone()
             } else {
                 let child = Object3D::new_node();
-                child.borrow_mut().name = if primitive_defs.len() == 1 {
-                    mesh_name.clone()
-                } else {
-                    format!("{mesh_name}_{i}")
-                };
+                child.borrow_mut().name = format!("{mesh_name}_{i}");
                 node.add(&child);
                 child
             };
@@ -1652,16 +1651,37 @@ impl GltfLoader {
         Ok(out)
     }
 
-    /// `GLTFLightsExtension._loadLight`.
-    fn ensure_light(
+    /// `GLTFLightsExtension.createNodeAttachment`: the light itself, or a clone
+    /// of it when several nodes share it.
+    fn node_light(
         &mut self,
         index: usize,
-        cache: &mut HashMap<usize, ObjectRef>,
-    ) -> Result<(), Error> {
-        if cache.contains_key(&index) {
-            return Ok(());
-        }
+        lights: &mut NodeRefCache<ObjectRef>,
+    ) -> Result<ObjectRef, Error> {
+        let light = match lights.loaded.get(&index) {
+            Some(light) => light.clone(),
+            None => {
+                let light = self.load_light(index)?;
+                lights.loaded.insert(index, light.clone());
+                light
+            }
+        };
+        let Some(suffix) = lights.next_instance_suffix(index) else {
+            return Ok(light);
+        };
 
+        // As in three.js, the clone's `target` is its own copy and not the
+        // child, which `Object3D.copy` clones separately.
+        let clone = light.borrow().clone().into_node();
+        for child in light.children() {
+            clone.add(&child.borrow().clone().into_node());
+        }
+        clone.borrow_mut().name.push_str(&suffix);
+        Ok(clone)
+    }
+
+    /// `GLTFLightsExtension._loadLight`.
+    fn load_light(&mut self, index: usize) -> Result<ObjectRef, Error> {
         let light_def = self
             .json
             .pointer(&format!("/extensions/KHR_lights_punctual/lights/{index}"))
@@ -1743,8 +1763,7 @@ impl GltfLoader {
             .unwrap_or(&fallback);
         light_node.borrow_mut().name = self.create_unique_name(Some(raw_name));
 
-        cache.insert(index, light_node);
-        Ok(())
+        Ok(light_node)
     }
 
     /// `GLTFParser.loadMaterial`, as a data record.
@@ -2913,41 +2932,6 @@ fn attach_light_target(light_node: &ObjectRef) {
             .position
             .set(0.0, 0.0, LIGHT_TARGET_LOCAL_Z);
         light_node.add(&target);
-    }
-}
-
-/// Clones a cached light node for `_getNodeRef` when multiple nodes share one
-/// `KHR_lights_punctual` light, attaching the cloned target as `children[0]`.
-fn clone_light_instance(template: &ObjectRef) -> ObjectRef {
-    let cloned = template.borrow().clone().into_node();
-    let target = cloned
-        .borrow()
-        .light()
-        .and_then(|light| light.target.clone());
-    if let Some(target) = target {
-        cloned.add(&target);
-    }
-    cloned
-}
-
-/// Installs a single-attachment light onto its existing scene-graph node
-/// without replacing the `ObjectRef` identity.
-fn install_light_on_node(node: &ObjectRef, light_node: &ObjectRef) {
-    let target = {
-        let mut dst = node.borrow_mut();
-        let src = light_node.borrow();
-        dst.object_type = src.object_type;
-        dst.payload = src.payload.clone();
-        for (k, v) in &src.user_data {
-            dst.user_data.entry(k.clone()).or_insert_with(|| v.clone());
-        }
-        if dst.name.is_empty() {
-            dst.name = src.name.clone();
-        }
-        dst.light().and_then(|light| light.target.clone())
-    };
-    if let Some(target) = target {
-        node.add(&target);
     }
 }
 
