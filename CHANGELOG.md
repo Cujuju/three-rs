@@ -6,6 +6,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- `renderer`: tone mapping and dithering apply to a canvas whose output colour
+  space is `LinearSrgb`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

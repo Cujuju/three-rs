@@ -1986,8 +1986,8 @@ shader on the ladder — nothing else joins components of mixed primitive type.
 
 ### `outputColorSpace` and the canvas
 
-`Renderer.needsFrameBufferTarget` is `isOutputTarget && ( toneMapping !==
-NoToneMapping || outputColorSpace !== workingColorSpace )`. The port had no
+`Renderer.needsFrameBufferTarget` is `toneMapping !== NoToneMapping ||
+outputColorSpace !== workingColorSpace || dithering`. The port had no
 `outputColorSpace`, so the second term was always true and the predicate was
 `neutral_output` alone. This page sets the output space *to* the working space,
 which makes it false: the scene is drawn straight into the canvas and there is
