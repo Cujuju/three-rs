@@ -783,12 +783,17 @@ fn setup_overridden(
     // same `NORMAL` sub-build the base normal map uses, which is why the two
     // share one `NORMAL_TBNViewMatrix` in the dump.
     let clearcoat_normal = with_material_side(material.side, || {
-        material.clearcoat_normal_map.as_ref().map(|map| {
-            normal_map_scaled(
+        match (
+            &material.clearcoat_normal_node,
+            &material.clearcoat_normal_map,
+        ) {
+            (Some(node), _) => Some(to_vec3(node.clone())),
+            (None, Some(map)) => Some(normal_map_scaled(
                 material_texture("clearcoatNormalMap", map),
                 material_clearcoat_normal_scale(),
-            )
-        })
+            )),
+            (None, None) => None,
+        }
     });
     // `materialMetalness` / `materialRoughness`, one node each for the whole
     // setup — the material's own `Metalness` / `Roughness` and a deferred MRT
@@ -1698,7 +1703,8 @@ fn setup_phong(
 
     // setupVariants: `PhongLightingModel` reads these three properties.
     if specular {
-        fragment.push(shininess().assign(max(material_shininess(), float(0.0001))));
+        let shininess_value = float_or(&material.shininess_node, material_shininess);
+        fragment.push(shininess().assign(max(shininess_value, float(0.0001))));
         let specular_value = match &material.specular_node {
             Some(node) => node.clone().xyz(),
             None => material_specular(),
@@ -1900,7 +1906,7 @@ fn light_map_irradiance(material: &MeshBasicNodeMaterial, fragment: &mut Vec<Nod
 }
 
 /// `NodeMaterial.setupAmbientOcclusion()` — `AmbientOcclusion.assign( aoNode )`
-/// when the material has an `aoMap`, the pass has a `builtinAOContext`, or
+/// when the material has an `aoNode` or an `aoMap`, the pass has a `builtinAOContext`, or
 /// both. Returns whether it assigned, which is three's
 /// `builder.context.ambientOcclusion` being set — what makes
 /// `setupMaterialLightings()` push the `AONode` the lighting models multiply
@@ -1923,7 +1929,10 @@ fn setup_ambient_occlusion(
     ctx: &SetupContext,
     fragment: &mut Vec<NodeRef>,
 ) -> bool {
-    let map_ao = material.ao_map.as_ref().map(|_| material_ao(material));
+    let map_ao = match &material.ao_node {
+        Some(node) => Some(node.to_float()),
+        None => material.ao_map.as_ref().map(|_| material_ao(material)),
+    };
     // `builtinAOContext`'s `getAO`: `if ( material.transparent === true )
     // return inputNode;`.
     let context_ao = ctx
@@ -1975,6 +1984,11 @@ fn material_emissive_value(material: &MeshBasicNodeMaterial) -> NodeRef {
             .xyz(),
         None => emissive,
     }
+}
+
+/// `node ? float( node ) : fallback`, as `setupVariants()` picks each input.
+fn float_or(node: &Option<NodeRef>, fallback: impl FnOnce() -> NodeRef) -> NodeRef {
+    node.as_ref().map_or_else(fallback, NodeRef::to_float)
 }
 
 /// `MeshStandardNodeMaterial`'s fragment flow: `setupDiffuseColor`,
@@ -2029,15 +2043,31 @@ fn setup_standard(
         // `specularColor` (times `specularColorMap`) and scaled by
         // `specularIntensity` — which is also the F90. This block is the entire
         // delta over the Standard material above.
-        fragment.push(ior().assign(material_ior()));
+        fragment.push(ior().assign(float_or(&material.ior_node, material_ior)));
         // `pow2( ior.sub( 1 ).div( ior.add( 1 ) ) )` — the quotient is read
         // twice, so it is a var.
         let f0 = to_var(None, ior().sub(float(1.0)).div(ior().add(float(1.0))));
-        let specular = match &material.specular_color_map {
-            Some(map) => {
+        let specular = match (&material.specular_color_node, &material.specular_color_map) {
+            (Some(node), _) => to_vec3(node.clone()),
+            (None, Some(map)) => {
                 material_specular_color().mul(material_texture("specularColorMap", map).xyz())
             }
-            None => material_specular_color(),
+            (None, None) => material_specular_color(),
+        };
+        // Read by both the colour and the F90: a node is hoisted, as
+        // `metalness_node` is, and a product is not, being three's
+        // `MaterialNode`.
+        let intensity = match (
+            &material.specular_intensity_node,
+            &material.specular_intensity_map,
+        ) {
+            (Some(node), _) => crate::nodes::tsl::to_const(None, node.to_float()),
+            (None, Some(map)) => context(
+                material_specular_intensity()
+                    .mul(material_texture("specularIntensityMap", map).w()),
+                crate::nodes::node::ContextValue::new(),
+            ),
+            (None, None) => material_specular_intensity(),
         };
         fragment.push(
             specular_color().assign(
@@ -2045,7 +2075,7 @@ fn setup_standard(
                     .mul(f0)
                     .mul(specular)
                     .min(vec3(1.0, 1.0, 1.0))
-                    .mul(material_specular_intensity()),
+                    .mul(intensity.clone()),
             ),
         );
         fragment.push(specular_color_blended().assign(mix(
@@ -2053,11 +2083,7 @@ fn setup_standard(
             diffuse_color().xyz(),
             metalness(),
         )));
-        fragment.push(specular_f90().assign(mix(
-            material_specular_intensity(),
-            float(1.0),
-            metalness(),
-        )));
+        fragment.push(specular_f90().assign(mix(intensity, float(1.0), metalness())));
     } else {
         // `setupSpecular()`: a dielectric F0 of 0.04, blended towards the
         // albedo by metalness, and an F90 of 1.
@@ -2076,17 +2102,26 @@ fn setup_standard(
     // `MeshStandardNodeMaterial`'s: diffuse roughness, clearcoat, sheen,
     // retroreflection, iridescence, then anisotropy.
     //
-    // DIFFUSE ROUGHNESS — `useDiffuseRoughness` is `diffuseRoughness > 0`, and
+    // DIFFUSE ROUGHNESS — `useDiffuseRoughness` is `diffuseRoughness > 0 ||
+    // diffuseRoughnessNode !== null`, and
     // `DiffuseRoughness` is `materialDiffuseRoughness.clamp()`.
-    let use_diffuse_roughness =
-        table.reads(Field::DiffuseRoughness) && material.diffuse_roughness > 0.0;
+    let use_diffuse_roughness = table.reads(Field::DiffuseRoughness)
+        && (material.diffuse_roughness > 0.0 || material.diffuse_roughness_node.is_some());
     if use_diffuse_roughness {
-        fragment.push(diffuse_roughness().assign(material_diffuse_roughness().clamp(0.0, 1.0)));
+        let value = float_or(&material.diffuse_roughness_node, || {
+            match &material.diffuse_roughness_map {
+                Some(map) => material_diffuse_roughness()
+                    .mul(material_texture("diffuseRoughnessMap", map).x()),
+                None => material_diffuse_roughness(),
+            }
+        });
+        fragment.push(diffuse_roughness().assign(value.clamp(0.0, 1.0)));
     }
 
     let use_clearcoat = table.reads(Field::Clearcoat)
         && (material.clearcoat > 0.0 || material.clearcoat_node.is_some());
-    let use_anisotropy = table.reads(Field::Anisotropy) && material.anisotropy > 0.0;
+    let use_anisotropy = table.reads(Field::Anisotropy)
+        && (material.anisotropy > 0.0 || material.anisotropy_node.is_some());
 
     if use_clearcoat {
         // `MaterialNode.CLEARCOAT` / `.CLEARCOAT_ROUGHNESS`: the factor
@@ -2116,14 +2151,30 @@ fn setup_standard(
     }
 
     // `setupVariants()`' SHEEN block, gated on
-    // `useSheen` — `this.sheen > 0`. `MaterialNode.SHEEN` is `sheenColor.mul(
+    // `useSheen` — `this.sheen > 0 || this.sheenNode !== null`. `MaterialNode.SHEEN` is `sheenColor.mul(
     // sheen )` with the multiply left in the shader, and
     // `MaterialNode.SHEEN_ROUGHNESS` clamps to `[ 0.0001, 1 ]` so `1 / alpha`
     // in `D_Charlie` cannot divide by zero.
-    let use_sheen = table.reads(Field::Sheen) && material.sheen > 0.0;
+    let use_sheen =
+        table.reads(Field::Sheen) && (material.sheen > 0.0 || material.sheen_node.is_some());
     if use_sheen {
-        fragment.push(sheen().assign(material_sheen_color().mul(material_sheen())));
-        fragment.push(sheen_roughness().assign(material_sheen_roughness().clamp(0.0001, 1.0)));
+        let factor = || material_sheen_color().mul(material_sheen());
+        let value = match (&material.sheen_node, &material.sheen_color_map) {
+            (Some(node), _) => to_vec3(node.clone()),
+            (None, Some(map)) => factor().mul(material_texture("sheenColorMap", map).rgb()),
+            (None, None) => factor(),
+        };
+        fragment.push(sheen().assign(value));
+        let roughness_value = float_or(&material.sheen_roughness_node, || {
+            let value = match &material.sheen_roughness_map {
+                Some(map) => {
+                    material_sheen_roughness().mul(material_texture("sheenRoughnessMap", map).w())
+                }
+                None => material_sheen_roughness(),
+            };
+            value.clamp(0.0001, 1.0)
+        });
+        fragment.push(sheen_roughness().assign(roughness_value));
     }
 
     // RETROREFLECTION, gated on `useRetroreflection` — `this.retroreflectivity
@@ -2138,31 +2189,43 @@ fn setup_standard(
         fragment.push(retroreflectivity().assign(value));
     }
 
-    // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0`.
+    // IRIDESCENCE, gated on `useIridescence` — `this.iridescence > 0 ||
+    // this.iridescenceNode !== null`.
     // `MaterialNode.IRIDESCENCE_THICKNESS` is the odd one: with no thickness
     // map it is `iridescenceThicknessMaximum` alone (the minimum is not even referenced), and with a map it interpolates between
     // the two by the map's green channel.
-    let use_iridescence = table.reads(Field::Iridescence) && material.iridescence > 0.0;
+    let use_iridescence = table.reads(Field::Iridescence)
+        && (material.iridescence > 0.0 || material.iridescence_node.is_some());
     if use_iridescence {
-        fragment.push(iridescence().assign(material_iridescence()));
-        fragment.push(iridescence_ior().assign(material_iridescence_ior()));
-        let thickness_value = match &material.iridescence_thickness_map {
-            // One `iridescenceThicknessMinimum` uniform, read twice.
-            Some(map) => {
-                let minimum = material_iridescence_thickness_min();
-                material_iridescence_thickness_max()
-                    .sub(minimum.clone())
-                    .mul(material_texture("iridescenceThicknessMap", map).y())
-                    .add(minimum)
+        fragment
+            .push(iridescence().assign(float_or(&material.iridescence_node, material_iridescence)));
+        fragment.push(iridescence_ior().assign(float_or(
+            &material.iridescence_ior_node,
+            material_iridescence_ior,
+        )));
+        let thickness_value = float_or(&material.iridescence_thickness_node, || {
+            match &material.iridescence_thickness_map {
+                // One `iridescenceThicknessMinimum` uniform, read twice.
+                Some(map) => {
+                    let minimum = material_iridescence_thickness_min();
+                    material_iridescence_thickness_max()
+                        .sub(minimum.clone())
+                        .mul(material_texture("iridescenceThicknessMap", map).y())
+                        .add(minimum)
+                }
+                None => material_iridescence_thickness_max(),
             }
-            None => material_iridescence_thickness_max(),
-        };
+        });
         fragment.push(iridescence_thickness().assign(thickness_value));
     }
 
     if use_anisotropy {
         // `materialAnisotropy` — `MaterialNode.ANISOTROPY`.
-        let anisotropy_v = to_var(None, material_anisotropy(material));
+        let value = match &material.anisotropy_node {
+            Some(node) => to_vec2(node.clone()),
+            None => material_anisotropy(material),
+        };
+        let anisotropy_v = to_var(None, value);
 
         fragment.push(anisotropy().assign(length(anisotropy_v.clone())));
         fragment.push(if_else(
@@ -2198,10 +2261,11 @@ fn setup_standard(
         );
     }
 
-    // TRANSMISSION. `useTransmission` is `transmission > 0`; the volume
+    // TRANSMISSION. `useTransmission` is `transmission > 0 || transmissionNode !==
+    // null`; the volume
     // fields ride with it whether or not `KHR_materials_volume` set them,
     // because three assigns all four unconditionally inside the branch.
-    let opaque_frame = if table.reads(Field::Transmission) && material.transmission > 0.0 {
+    let opaque_frame = if table.reads(Field::Transmission) && material.transmits() {
         ctx.viewport_opaque_mip.as_ref()
     } else {
         None
@@ -2211,19 +2275,31 @@ fn setup_standard(
         && (material.dispersion > 0.0 || material.dispersion_node.is_some());
     if opaque_frame.is_some() {
         // `MaterialNode.TRANSMISSION`: the factor times the map's red channel.
-        let transmission_value = match &material.transmission_map {
-            Some(map) => material_transmission().mul(material_texture("transmissionMap", map).x()),
-            None => material_transmission(),
-        };
+        let transmission_value = float_or(&material.transmission_node, || {
+            match &material.transmission_map {
+                Some(map) => {
+                    material_transmission().mul(material_texture("transmissionMap", map).x())
+                }
+                None => material_transmission(),
+            }
+        });
         fragment.push(transmission().assign(transmission_value));
         // `MaterialNode.THICKNESS`: the factor times the map's green channel.
-        let thickness_value = match &material.thickness_map {
-            Some(map) => material_thickness().mul(material_texture("thicknessMap", map).y()),
-            None => material_thickness(),
-        };
+        let thickness_value =
+            float_or(&material.thickness_node, || match &material.thickness_map {
+                Some(map) => material_thickness().mul(material_texture("thicknessMap", map).y()),
+                None => material_thickness(),
+            });
         fragment.push(thickness().assign(thickness_value));
-        fragment.push(attenuation_distance().assign(material_attenuation_distance()));
-        fragment.push(attenuation_color().assign(material_attenuation_color()));
+        fragment.push(attenuation_distance().assign(float_or(
+            &material.attenuation_distance_node,
+            material_attenuation_distance,
+        )));
+        let color = match &material.attenuation_color_node {
+            Some(node) => to_vec3(node.clone()),
+            None => material_attenuation_color(),
+        };
+        fragment.push(attenuation_color().assign(color));
         if use_dispersion {
             let value = match &material.dispersion_node {
                 Some(node) => node.to_float(),

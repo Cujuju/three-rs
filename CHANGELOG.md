@@ -6,6 +6,18 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `materials`: `sheen_color_map`, `sheen_roughness_map`,
+  `diffuse_roughness_map` and `specular_intensity_map`, which `GltfLoader` and
+  `ObjectLoader` fill, and the rest of the physical material's node inputs:
+  `ior_node`, `specular_intensity_node`, `specular_color_node`,
+  `diffuse_roughness_node`, `clearcoat_normal_node`, `sheen_node`,
+  `sheen_roughness_node`, `iridescence_node`, `iridescence_ior_node`,
+  `iridescence_thickness_node`, `anisotropy_node`, `transmission_node`,
+  `thickness_node`, `attenuation_distance_node` and `attenuation_color_node`.
+- `materials`: `ao_node` on every lit kind and `shininess_node` on Phong.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

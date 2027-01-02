@@ -120,7 +120,7 @@ impl MeshBasicNodeMaterial {
             return;
         };
         let from = node_material.borrow();
-        copy_nodes!(from => self; env_node, color_node, opacity_node, alpha_test_node, emissive_node, lights_node, mask_node, mask_shadow_node, cast_shadow_node, cast_shadow_position_node, received_shadow_position_node, light_map_node, specular_node, normal_node, position_node, geometry_node, scale_node, rotation_node, size_node, vertex_node, fragment_node, output_node, backdrop_node, backdrop_alpha_node, mrt_node, metalness_node, roughness_node, thickness_color_node, thickness_distortion_node, thickness_ambient_node, thickness_attenuation_node, thickness_power_node, thickness_scale_node, clearcoat_node, clearcoat_roughness_node, retroreflectivity_node, dispersion_node, depth_node, context_overrides, context_node);
+        copy_nodes!(from => self; env_node, color_node, opacity_node, alpha_test_node, emissive_node, lights_node, mask_node, mask_shadow_node, cast_shadow_node, cast_shadow_position_node, received_shadow_position_node, light_map_node, specular_node, normal_node, position_node, geometry_node, scale_node, rotation_node, size_node, vertex_node, fragment_node, output_node, backdrop_node, backdrop_alpha_node, mrt_node, metalness_node, roughness_node, thickness_color_node, thickness_distortion_node, thickness_ambient_node, thickness_attenuation_node, thickness_power_node, thickness_scale_node, clearcoat_node, clearcoat_roughness_node, retroreflectivity_node, dispersion_node, ior_node, specular_intensity_node, specular_color_node, diffuse_roughness_node, clearcoat_normal_node, sheen_node, sheen_roughness_node, iridescence_node, iridescence_ior_node, iridescence_thickness_node, anisotropy_node, transmission_node, thickness_node, attenuation_distance_node, attenuation_color_node, shininess_node, ao_node, depth_node, context_overrides, context_node);
     }
 
     /// This material with its node fields as [`sync_nodes`](Self::sync_nodes)
@@ -219,6 +219,10 @@ impl MeshBasicNodeMaterial {
             normal_map,
             normal_scale: _,
             specular_color_map,
+            sheen_color_map,
+            sheen_roughness_map,
+            diffuse_roughness_map,
+            specular_intensity_map,
             anisotropy,
             anisotropy_rotation,
             anisotropy_map,
@@ -263,6 +267,23 @@ impl MeshBasicNodeMaterial {
             clearcoat_roughness_node: _,
             retroreflectivity_node: _,
             dispersion_node: _,
+            ior_node: _,
+            specular_intensity_node: _,
+            specular_color_node: _,
+            diffuse_roughness_node: _,
+            clearcoat_normal_node: _,
+            sheen_node: _,
+            sheen_roughness_node: _,
+            iridescence_node: _,
+            iridescence_ior_node: _,
+            iridescence_thickness_node: _,
+            anisotropy_node: _,
+            transmission_node: _,
+            thickness_node: _,
+            attenuation_distance_node: _,
+            attenuation_color_node: _,
+            shininess_node: _,
+            ao_node: _,
             subclass,
             depth_node: _,
             context_overrides: _,
@@ -356,6 +377,10 @@ impl MeshBasicNodeMaterial {
             clearcoat_roughness_map,
             normal_map,
             specular_color_map,
+            sheen_color_map,
+            sheen_roughness_map,
+            diffuse_roughness_map,
+            specular_intensity_map,
             anisotropy_map,
             iridescence_thickness_map,
             clearcoat_normal_map,

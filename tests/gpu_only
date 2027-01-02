@@ -76,6 +76,7 @@ three-rs/renderer_sun_light
 three-rs/renderer_static
 three-rs/renderer_storage_buffer
 three-rs/renderer_textures
+three-rs/renderer_transmission_node
 three-rs/renderer_tsl_wood
 three-rs/renderer_typed_attributes
 three-rs/renderer_vertex_colors

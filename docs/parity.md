@@ -372,7 +372,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RawShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `ShaderMaterial` | N.A. | — | — | GLSL shaders |
 | `PointsMaterial` | Partial | MaterialKind::Points, ::points (src/materials/mod.rs:1344) | tests/renderer_points.rs; webgpu_instance_points, webgpu_compute_points | no size scalar (materialPointSize) or attenuated sprite-size branch (node_material.rs:880) |
-| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:13) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection | no sheen/diffuseRoughness maps, anisotropic direct BRDF |
+| `MeshPhysicalMaterial` | Partial | MaterialKind::Physical, ::physical (src/materials/mod.rs:13) | webgpu_clearcoat, webgpu_loader_gltf_sheen, webgpu_furnace_test, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection; tests/nodes_physical_inputs_wgsl.rs, tests/renderer_transmission_node.rs | no anisotropic direct BRDF |
 | `MeshStandardMaterial` | Partial | MaterialKind::Standard, ::standard (src/materials/mod.rs:1498) | webgpu_lights_physical, webgpu_loader_gltf | no per-material envMapIntensity/Rotation; raw envMap ignored (needs pmrem_env) |
 | `MeshPhongMaterial` | Partial | MaterialKind::Phong, ::phong (src/materials/mod.rs:12) | webgpu_lights_phong, webgpu_shadowmap | envMap ignored (docs/api.md §7) |
 | `MeshToonMaterial` | Present | MaterialKind::Toon, ::toon (src/materials/mod.rs:14) | webgpu_materials_toon (graded) |  |
@@ -395,7 +395,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `MeshLambertNodeMaterial` | Partial | MeshLambertNodeMaterial alias (src/materials/mod.rs:1528) | webgpu_lights_spotlight, webgpu_lights_projector (graded); tests/room_environment.rs | envMap ignored |
 | `MeshPhongNodeMaterial` | Partial | MeshPhongNodeMaterial alias (src/materials/mod.rs:1524), src/materials/phong.rs | webgpu_lights_phong | envMap ignored (docs/api.md §7) |
 | `MeshStandardNodeMaterial` | Partial | MeshStandardNodeMaterial alias (src/materials/mod.rs:1544), src/materials/physical.rs | webgpu_lights_physical, webgpu_deferred | no per-material envMapIntensity/Rotation |
-| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:1547), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection | no sheen/diffuseRoughness maps, anisotropic direct BRDF |
+| `MeshPhysicalNodeMaterial` | Partial | MeshPhysicalNodeMaterial alias (src/materials/mod.rs:1547), src/materials/physical.rs | webgpu_clearcoat, webgpu_loader_gltf_iridescence, webgpu_materials_transmission; webgpu_loader_gltf_dispersion, webgpu_materials_retroreflection; tests/nodes_physical_inputs_wgsl.rs, tests/renderer_transmission_node.rs | no anisotropic direct BRDF |
 | `MeshSSSNodeMaterial` | Present | MeshSSSNodeMaterial (src/materials/physical.rs) | webgpu_materials_sss (graded) | docs/nodes.md §99 |
 | `MeshToonNodeMaterial` | Present | MeshToonNodeMaterial alias (src/materials/mod.rs:1532), src/materials/toon.rs | webgpu_materials_toon (graded) |  |
 | `MeshMatcapNodeMaterial` | Present | `MaterialKind::Matcap` (src/materials/mod.rs) | webgpu_materials_matcap (ungraded) | not ported |

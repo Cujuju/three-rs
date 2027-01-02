@@ -5248,8 +5248,6 @@ uniform order is the same (`diffuseRoughness` is `nodeUniform9` in both).
 
 ### 54.4 Divergences
 
-* **`diffuseRoughnessMap` is not ported.** Nothing on the ladder has one.
-  The loader reads only the factor and says so in a comment.
 * **A hoisted temp.** In the `rho > ε` branch the port writes
   `nodeVar7 = clamp(...); nodeVar6 = nodeVar7;` where three assigns
   directly. The value is the same.

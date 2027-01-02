@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>three-rs probes: physical material maps and node inputs</title>
+		<meta charset="utf-8">
+	</head>
+	<body>
+		<!-- Not a three.js example. tests/nodes_physical_inputs_wgsl.rs compares its programs. -->
+		<script type="importmap">
+			{ "imports": { "three/webgpu": "../build/three.webgpu.js", "three/tsl": "../build/three.tsl.js" } }
+		</script>
+		<script type="module">
+
+			import * as THREE from 'three/webgpu';
+			import { float, vec3 } from 'three/tsl';
+
+			// A texture each, so that a line names the map it reads.
+			function map() {
+
+				const texture = new THREE.DataTexture( new Uint8Array( 64 ).fill( 128 ), 4, 4 );
+				texture.magFilter = texture.minFilter = THREE.LinearFilter;
+				texture.needsUpdate = true;
+				return texture;
+
+			}
+
+			const maps = new THREE.MeshPhysicalMaterial( {
+				sheen: 1, sheenColorMap: map(), sheenRoughnessMap: map(),
+				diffuseRoughness: 0.5, diffuseRoughnessMap: map(), specularIntensityMap: map()
+			} );
+
+			const nodes = new THREE.MeshPhysicalNodeMaterial();
+			nodes.iorNode = float( 1.4 );
+			nodes.specularIntensityNode = float( 0.9 );
+			nodes.specularColorNode = vec3( 0.8, 0.7, 0.6 );
+			nodes.diffuseRoughnessNode = float( 0.3 );
+			nodes.clearcoatNode = float( 0.5 );
+			nodes.clearcoatNormalNode = vec3( 0, 0, 1 );
+			nodes.sheenNode = vec3( 0.1, 0.2, 0.3 );
+			nodes.sheenRoughnessNode = float( 0.35 );
+			nodes.iridescenceNode = float( 0.45 );
+			nodes.iridescenceIORNode = float( 1.6 );
+			nodes.iridescenceThicknessNode = float( 250 );
+			nodes.aoNode = float( 0.75 );
+
+			const volume = new THREE.MeshPhysicalNodeMaterial();
+			volume.transmissionNode = float( 0.95 );
+			volume.thicknessNode = float( 0.15 );
+			volume.attenuationDistanceNode = float( 3 );
+			volume.attenuationColorNode = vec3( 0.9, 0.8, 0.7 );
+
+			const phong = new THREE.MeshPhongNodeMaterial();
+			phong.shininessNode = float( 12 );
+			phong.aoNode = float( 0.75 );
+
+			const scenes = Object.entries( { maps, nodes, volume, phong } ).map( ( [ name, material ] ) => {
+
+				material.name = name;
+				const scene = new THREE.Scene();
+				scene.add( new THREE.Mesh( new THREE.SphereGeometry( 1, 16, 8 ), material ) );
+				scene.add( new THREE.DirectionalLight() );
+				return scene;
+
+			} );
+
+			const camera = new THREE.PerspectiveCamera();
+			camera.position.z = 4;
+			const renderer = new THREE.WebGPURenderer();
+			renderer.setSize( window.innerWidth, window.innerHeight );
+			document.body.appendChild( renderer.domElement );
+			await renderer.init();
+			renderer.setAnimationLoop( () => scenes.forEach( ( scene ) => renderer.render( scene, camera ) ) );
+
+		</script>
+	</body>
+</html>
