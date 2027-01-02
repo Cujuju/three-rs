@@ -66,7 +66,6 @@ mod traa;
 mod trace_linear;
 mod transition;
 mod viewport_texture;
-pub(crate) use viewport_texture::framebuffer_texture;
 
 pub use after_image::{after_image, AfterImageNode};
 pub use anaglyph_pass::{

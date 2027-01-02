@@ -14,6 +14,7 @@ mod compile;
 pub(crate) mod cube_map_generator;
 pub mod cube_render_target;
 mod direct_render_pipeline;
+mod framebuffer_copy;
 mod gpu_timer;
 mod info;
 mod mipmap;
@@ -49,6 +50,7 @@ use canvas_target::{CanvasFramebuffer, ParkedCanvas};
 use cube_map_generator::CubeMapSource;
 pub use cube_render_target::CubeRenderTarget;
 pub use direct_render_pipeline::DirectRenderPipeline;
+pub use framebuffer_copy::FramebufferRectangle;
 pub use gpu_timer::{GpuTime, GpuTimer, GpuTiming};
 pub use info::{BuildCounts, ComputeCounts, Info, MemoryCounts, RenderCounts};
 use mipmap::{create_mipmap_pipeline, MipmapShader};
@@ -5505,7 +5507,7 @@ impl Renderer {
                 reads.draw_index = draws.len();
             }
             for (texture, [x, y]) in &item.copies_before {
-                self.copy_framebuffer_region(texture, *x, *y);
+                self.request_framebuffer_region(texture, *x, *y);
             }
             let geometry_id = item.geometry.id();
 

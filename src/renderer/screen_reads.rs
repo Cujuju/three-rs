@@ -1,4 +1,4 @@
-//! `Renderer.copyFramebufferToTexture()` for the viewport nodes — the
+//! `Renderer.copyFramebufferToTexture()` in the middle of a pass — the
 //! framebuffer copy behind `viewportSharedTexture()`, `viewportTexture()` and
 //! `viewportDepthTexture()` (`src/nodes/display/viewport_texture.rs`).
 //!
@@ -114,13 +114,13 @@ impl Renderer {
     ///
     /// Outside a pass — nothing to copy from — the texture still gets a GPU
     /// texture, 1×1, so that the draw that binds it has something to bind.
-    pub(crate) fn copy_framebuffer_to_texture(&mut self, texture: &Texture) {
+    pub(crate) fn request_framebuffer_copy(&mut self, texture: &Texture) {
         let (width, height, format, copy) = match &self.screen_reads {
             Some(reads) => (reads.width, reads.height, reads.color_format, reads.color),
             None => (1, 1, wgpu::TextureFormat::Rgba8Unorm, false),
         };
 
-        let gpu = self.framebuffer_destination(texture, width, height, format);
+        let gpu = self.framebuffer_destination(texture, width, height, format, 1);
         if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
             reads
                 .copies
@@ -133,14 +133,14 @@ impl Renderer {
     /// left corner at `x`, `y`, copied before the draw being built. `texture`
     /// keeps its size. A copy that would leave the attachment, which WebGPU
     /// rejects, is not made.
-    pub(super) fn copy_framebuffer_region(&mut self, texture: &Texture, x: u32, y: u32) {
+    pub(super) fn request_framebuffer_region(&mut self, texture: &Texture, x: u32, y: u32) {
         let Some(reads) = &self.screen_reads else {
             return;
         };
         let (width, height) = texture.size();
         let inside = x + width <= reads.width && y + height <= reads.height;
         let (format, copy) = (reads.color_format, reads.color && inside);
-        let gpu = self.framebuffer_destination(texture, width, height, format);
+        let gpu = self.framebuffer_destination(texture, width, height, format, 1);
         if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
             reads
                 .copies
@@ -150,17 +150,19 @@ impl Renderer {
 
     /// The GPU texture of a colour copy's destination, which is made again
     /// when the one `texture` has is of another size, format or renderer.
-    fn framebuffer_destination(
+    pub(super) fn framebuffer_destination(
         &mut self,
         texture: &Texture,
         width: u32,
         height: u32,
         format: wgpu::TextureFormat,
+        mip_level_count: u32,
     ) -> wgpu::Texture {
         let current = texture
             .has_gpu()
             .then(|| texture.with_gpu(|gpu| gpu.clone()))
             .filter(|gpu| gpu.width() == width && gpu.height() == height && gpu.format() == format)
+            .filter(|gpu| gpu.mip_level_count() == mip_level_count)
             .filter(|gpu| self.screen_read_textures.owns((false, texture.id()), gpu));
         match current {
             Some(gpu) => gpu,
@@ -172,13 +174,17 @@ impl Renderer {
                         height,
                         depth_or_array_layers: 1,
                     },
-                    // `ViewportTextureNode.generateMipmaps` is false for every
-                    // node this port has, so one level, whatever `minFilter`.
-                    mip_level_count: 1,
+                    mip_level_count,
                     sample_count: 1,
                     dimension: wgpu::TextureDimension::D2,
                     format,
-                    usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                    // A mip chain is rendered.
+                    usage: wgpu::TextureUsages::COPY_DST
+                        | wgpu::TextureUsages::TEXTURE_BINDING
+                        | match mip_level_count {
+                            1 => wgpu::TextureUsages::empty(),
+                            _ => wgpu::TextureUsages::RENDER_ATTACHMENT,
+                        },
                     view_formats: &[],
                 });
                 texture.set_size(width, height);
@@ -196,8 +202,8 @@ impl Renderer {
 
     /// `renderer.copyFramebufferToTexture( depthTexture )` — the depth
     /// attachment, for `viewportDepthTexture()`. As
-    /// [`copy_framebuffer_to_texture`](Self::copy_framebuffer_to_texture).
-    pub(crate) fn copy_framebuffer_to_depth_texture(&mut self, depth: &DepthTexture) {
+    /// [`request_framebuffer_copy`](Self::request_framebuffer_copy).
+    pub(crate) fn request_framebuffer_depth(&mut self, depth: &DepthTexture) {
         let (width, height, sample_count, format, copy) = match &self.screen_reads {
             Some(reads) => (
                 reads.width,
@@ -211,6 +217,24 @@ impl Renderer {
             None => (1, 1, 1, wgpu::TextureFormat::Depth24Plus, false),
         };
 
+        let gpu = self.depth_destination(depth, width, height, sample_count, format);
+        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
+            reads
+                .copies
+                .push((reads.draw_index, FramebufferCopy::Depth(gpu)));
+        }
+    }
+
+    /// The GPU texture of a depth copy's destination, as
+    /// [`framebuffer_destination`](Self::framebuffer_destination).
+    pub(super) fn depth_destination(
+        &mut self,
+        depth: &DepthTexture,
+        width: u32,
+        height: u32,
+        sample_count: u32,
+        format: wgpu::TextureFormat,
+    ) -> wgpu::Texture {
         let current = depth
             .inner()
             .borrow()
@@ -219,7 +243,7 @@ impl Renderer {
             .filter(|gpu| gpu.width() == width && gpu.height() == height && gpu.format() == format)
             .filter(|gpu| gpu.sample_count() == sample_count)
             .filter(|gpu| self.screen_read_textures.owns((true, depth.id()), gpu));
-        let gpu = match current {
+        match current {
             Some(gpu) => gpu,
             None => {
                 let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
@@ -259,12 +283,6 @@ impl Renderer {
                     .insert((true, depth.id()), depth.owner(), gpu.clone());
                 gpu
             }
-        };
-
-        if let Some(reads) = self.screen_reads.as_mut().filter(|_| copy) {
-            reads
-                .copies
-                .push((reads.draw_index, FramebufferCopy::Depth(gpu)));
         }
     }
 

@@ -46,7 +46,6 @@ use crate::cameras::RenderCamera;
 use crate::core::{BufferAttribute, BufferGeometry, InterleavedBuffer, ObjectRef, WeakObjectRef};
 use crate::materials::{Blending, MeshBasicNodeMaterial};
 use crate::math::{Color, Vector3};
-use crate::nodes::display::framebuffer_texture;
 use crate::nodes::node::TextureSource;
 use crate::nodes::tsl::{
     block, float, ivec2, position_geometry, texture_load, texture_uv, to_var, uniform_object, uv,
@@ -164,8 +163,8 @@ struct Materials {
 
 impl Materials {
     fn new(values: &Values) -> Self {
-        let temp_map = framebuffer_texture(SIZE, SIZE);
-        let occlusion_map = framebuffer_texture(SIZE, SIZE);
+        let temp_map = Texture::framebuffer(SIZE, SIZE);
+        let occlusion_map = Texture::framebuffer(SIZE, SIZE);
         let map = Texture::new(1, 1, Some(vec![255; 4]));
 
         let value = |ty: Type, read: fn(&DrawValues) -> Vec<f64>| {

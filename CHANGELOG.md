@@ -211,6 +211,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Object3D::pivot`, the point an object is turned and scaled around.
   `ObjectLoader` reads it, and `GltfLoader` restores it from the nodes
   `GLTFExporter` writes for it.
+- `Renderer::copy_framebuffer_to_texture` and
+  `copy_framebuffer_to_depth_texture`, for what the last render left in the
+  canvas or the render target, and `Texture::framebuffer` to copy it into.
 
 ### Changed
 
