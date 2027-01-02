@@ -822,6 +822,9 @@ pub enum BufferSource {
     CameraProjectionMatrices,
     /// The same for `cameraWorldMatrices` — the sub-cameras' `matrixWorld`.
     CameraWorldMatrices,
+    /// The same for `cameraViewports` — the sub-cameras' `viewport`, a `vec4`
+    /// each.
+    CameraViewports,
     /// `ClippingNode`'s `uniformArray( intersectionPlanes ).setGroup(
     /// renderGroup )` — the clipping context's intersection planes in view
     /// space (world space under an `ArrayCamera`), one `vec4` each, written per
@@ -961,6 +964,7 @@ impl BufferSource {
             BufferSource::CameraWorldMatrices => {
                 (UniformGroup::Render, Some("cameraWorldMatrices"))
             }
+            BufferSource::CameraViewports => (UniformGroup::Render, Some("cameraViewports")),
             // `setGroup( renderGroup )` without a name: `nodeUniformN`.
             BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
@@ -1976,6 +1980,11 @@ pub enum Node {
     },
     /// A WGSL builtin input.
     Builtin(Builtin),
+    /// `BuiltinNode` — a name written into the shader as it is.
+    NamedBuiltin {
+        /// The WGSL name.
+        name: Rc<str>,
+    },
     /// `ComputeNode` used as a value — `Fn( () => { …; return x } )().compute(
     /// count )` set as a material's `positionNode`. Outside the compute stage
     /// it generates `output` (`properties.outputComputeNode`); the kernel
@@ -2446,6 +2455,7 @@ impl NodeRef {
             Node::Attribute { ty, .. } => *ty,
             Node::InstancedAttribute { ty, .. } => *ty,
             Node::Builtin(b) => b.ty(),
+            Node::NamedBuiltin { .. } => Type::F32,
             Node::Var(v) => v.ty,
             Node::Assignable(v) => v.ty,
             Node::Let(v) => v.ty,
@@ -2753,6 +2763,7 @@ impl std::hash::Hash for BufferSource {
             | BufferSource::CameraViewMatrices
             | BufferSource::CameraProjectionMatrices
             | BufferSource::CameraWorldMatrices
+            | BufferSource::CameraViewports
             | BufferSource::ClippingIntersection
             | BufferSource::ClippingUnion
             | BufferSource::Storage
@@ -2841,6 +2852,7 @@ impl std::fmt::Debug for BufferSource {
             BufferSource::CameraViewMatrices => f.write_str("CameraViewMatrices"),
             BufferSource::CameraProjectionMatrices => f.write_str("CameraProjectionMatrices"),
             BufferSource::CameraWorldMatrices => f.write_str("CameraWorldMatrices"),
+            BufferSource::CameraViewports => f.write_str("CameraViewports"),
             BufferSource::ClippingIntersection => f.write_str("ClippingIntersection"),
             BufferSource::ClippingUnion => f.write_str("ClippingUnion"),
             BufferSource::Attribute(data) => f

@@ -38,9 +38,10 @@ pub fn batch_color() -> NodeRef {
     varying_property("vBatchColor", Type::Vec4, false)
 }
 
-/// `varyingProperty( 'uint', 'vBatchIndirectId' )`. Nothing reads it — it is
-/// declared because Three declares it, and an integer varying must be flat.
-fn batch_indirect_index() -> NodeRef {
+/// `batchIndirectIndex` — `varyingProperty( 'uint', 'vBatchIndirectId' )`:
+/// which instance of a `BatchedMesh` is being shaded, as `add_instance()`
+/// numbered it. Flat, as an integer varying must be.
+pub fn batch_indirect_index() -> NodeRef {
     varying_property("vBatchIndirectId", Type::U32, true)
 }
 

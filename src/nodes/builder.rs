@@ -1031,11 +1031,13 @@ pub struct NodeBuilder {
 }
 
 /// `Camera.js`' `ArrayCamera` arm: `uniformArray( matrices ).element(
-/// cameraIndex )` for the view, the projection and the world matrix.
+/// cameraIndex )` for the view, the projection and the world matrix and the
+/// viewport.
 struct ArrayCameraNodes {
     view: NodeRef,
     projection: NodeRef,
     world: NodeRef,
+    viewport: NodeRef,
     /// `lightViewPosition( light )`'s `ArrayCamera` arm, by light index. Kept
     /// for the build, as three keeps it on `getLightData( light )`: every
     /// read of one light's position is the same node, so it counts as one.
@@ -1301,6 +1303,7 @@ impl NodeBuilder {
             | Node::Attribute { .. }
             | Node::InstancedAttribute { .. }
             | Node::Builtin(_)
+            | Node::NamedBuiltin { .. }
             | Node::Property { .. }
             | Node::Param { .. } => vec![],
             Node::Compute { output, .. } => output.iter().cloned().collect(),
@@ -3620,6 +3623,7 @@ impl NodeBuilder {
             }
 
             Node::Builtin(_) => self.generate_builtin(node),
+            Node::NamedBuiltin { name } => name.to_string(),
 
             Node::Property { name, ty } => {
                 let ty = *ty;
@@ -4491,7 +4495,8 @@ impl NodeBuilder {
     /// per build from `builder.camera`. The port's accessors are process-wide
     /// singletons that every cached node (`normalWorld`, `positionView`, a
     /// light's direction) already holds, so the decision is made here
-    /// instead: wherever the build reaches one of those uniforms it builds
+    /// instead: wherever the build reaches one of those uniforms, or
+    /// `cameraViewport`, it builds
     /// the `ArrayCamera` arm in its place. The element's index is `cameraIndex`
     /// — `uniform( 0, 'uint' ).setName( 'u_cameraIndex' ).setGroup(
     /// sharedUniformGroup( 'cameraIndex' ) ).toVarying( 'v_cameraIndex' )`,
@@ -4501,41 +4506,31 @@ impl NodeBuilder {
         if count == 0 {
             return self;
         }
-        let camera_index = NodeRef::new(Node::Varying(Rc::new(super::node::VaryingDef {
-            name: Some("v_cameraIndex"),
-            value: NodeRef::new(Node::Uniform(Rc::new(UniformNode {
-                source: UniformSource::CameraIndex,
-                ty: Type::U32,
-                group: UniformGroup::CameraIndex,
-                name: std::cell::Cell::new(Some("u_cameraIndex")),
-            }))),
-            ty: Type::U32,
-            flat: true,
-        })));
-        let element = |source| {
+        let element = |source, element_ty| {
             NodeRef::new(Node::BufferElement {
                 buffer: Rc::new(super::node::BufferNode {
                     id: super::node::BufferId::next(),
                     source,
-                    element_ty: Type::Mat4,
+                    element_ty,
                     count,
                     name: Default::default(),
                 }),
-                index: camera_index.clone(),
+                index: super::tsl::camera_index(),
             })
         };
         self.array_cameras = Some(ArrayCameraNodes {
-            view: element(BufferSource::CameraViewMatrices),
-            projection: element(BufferSource::CameraProjectionMatrices),
-            world: element(BufferSource::CameraWorldMatrices),
+            view: element(BufferSource::CameraViewMatrices, Type::Mat4),
+            projection: element(BufferSource::CameraProjectionMatrices, Type::Mat4),
+            world: element(BufferSource::CameraWorldMatrices, Type::Mat4),
+            viewport: element(BufferSource::CameraViewports, Type::Vec4),
             light_view_positions: RefCell::default(),
         });
         self
     }
 
     /// The node that stands in for `node` under an `ArrayCamera`: the array
-    /// element when `node` is the camera's view, projection or world uniform,
-    /// and `lightViewPosition()`'s `ArrayCamera` arm when it is a light's
+    /// element when `node` is the camera's view, projection or world uniform
+    /// or its viewport, and `lightViewPosition()`'s `ArrayCamera` arm when it is a light's
     /// view position.
     fn array_camera_element(&self, node: &NodeRef) -> Option<NodeRef> {
         let nodes = self.array_cameras.as_ref()?;
@@ -4547,6 +4542,9 @@ impl NodeBuilder {
                 UniformSource::LightViewPosition(light) => Some(nodes.light_view_position(light)),
                 _ => None,
             },
+            Node::Let(_) if node.key() == super::tsl::camera_viewport().key() => {
+                Some(nodes.viewport.clone())
+            }
             _ => None,
         }
     }

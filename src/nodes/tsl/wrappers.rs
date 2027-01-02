@@ -785,10 +785,24 @@ pub fn bit_not(a: impl Into<NodeRef>) -> NodeRef {
     NodeRef::new(Node::BitNot { node, ty })
 }
 
-/// A `BitcastNode` over `x` into the vector of `component` of `x`'s width:
-/// `bitcast<T>( x )`.
-fn bitcast(x: NodeRef, component: Type) -> NodeRef {
-    let ty = Type::vector_of(component, x.ty().components());
+/// `bitcast( x, type )` — `BitcastNode.js`: the bits of `x` as another type of
+/// the same size. A scalar `ty` is widened to `x`'s length.
+///
+/// # Panics
+///
+/// If `ty` is a vector of another length, or not a 32-bit numeric type.
+pub fn bitcast(x: impl Into<NodeRef>, ty: Type) -> NodeRef {
+    let x = x.into();
+    let ty = match ty.components() {
+        1 => Type::vector_of(ty, x.ty().components()),
+        _ => ty,
+    };
+    assert_eq!(
+        ty.components(),
+        x.ty().components(),
+        "three-rs: bitcast from {:?} to {ty:?}",
+        x.ty()
+    );
     let name = match ty {
         Type::F32 => "bitcast<f32>",
         Type::I32 => "bitcast<i32>",
@@ -809,22 +823,22 @@ fn bitcast(x: NodeRef, component: Type) -> NodeRef {
 
 /// `floatBitsToInt( x )` — `BitcastNode.js`: `new BitcastNode( x, 'int' )`.
 pub fn float_bits_to_int(x: impl Into<NodeRef>) -> NodeRef {
-    bitcast(x.into(), Type::I32)
+    bitcast(x, Type::I32)
 }
 
 /// `floatBitsToUint( x )` — `BitcastNode.js`: `new BitcastNode( x, 'uint' )`.
 pub fn float_bits_to_uint(x: impl Into<NodeRef>) -> NodeRef {
-    bitcast(x.into(), Type::U32)
+    bitcast(x, Type::U32)
 }
 
 /// `intBitsToFloat( x )` — `BitcastNode.js`: `new BitcastNode( x, 'float' )`.
 pub fn int_bits_to_float(x: impl Into<NodeRef>) -> NodeRef {
-    bitcast(x.into(), Type::F32)
+    bitcast(x, Type::F32)
 }
 
 /// `uintBitsToFloat( x )` — `BitcastNode.js`: `new BitcastNode( x, 'float' )`.
 pub fn uint_bits_to_float(x: impl Into<NodeRef>) -> NodeRef {
-    bitcast(x.into(), Type::F32)
+    bitcast(x, Type::F32)
 }
 
 /// `increment( a )` — `OperatorNode.js`: `temp = int( a ).toConst();

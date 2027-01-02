@@ -2,7 +2,7 @@
 //! material is a `NodeMaterial`, so this is the only material path.
 
 pub(crate) mod blending;
-mod dfg_lut;
+pub(crate) mod dfg_lut;
 pub mod environment;
 pub(crate) mod fields;
 pub mod lighting_model;

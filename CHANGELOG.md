@@ -6,6 +6,16 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **More of TSL is public**: `camera_index()`, `camera_viewport()`,
+  `batch_indirect_index()`, `tangent_view_frame()`, `bitangent_view_frame()`,
+  `negate_on_back_side()`, `builtin()`, `bitcast()`, `d_ggx()`,
+  `v_ggx_smith_correlated()`, `dfg_lut()`, `environment_brdf()` and
+  `environment_brdf_multi_scattering()`. Under an `ArrayCamera`,
+  `camera_viewport()` is the sub-camera's viewport, which is also what a
+  transmissive material now reads there.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
