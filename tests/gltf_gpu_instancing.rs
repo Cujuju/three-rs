@@ -1,138 +1,170 @@
-//! Tests for `EXT_mesh_gpu_instancing` in `GltfLoader`.
+//! `EXT_mesh_gpu_instancing` in `GltfLoader`, compared with three.js r188.
 
-use std::path::PathBuf;
+use serde_json::{json, Value};
 
-use serde_json::json;
-use three_rs::loaders::GltfLoader;
-use three_rs::math::{Matrix4, Quaternion, Vector3};
-use three_rs::objects::Payload;
+#[path = "support/gltf_scene.rs"]
+mod gltf_scene;
+use gltf_scene::assert_matches_three;
 
-fn encode_f32s_base64(values: &[f32]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut bytes = Vec::with_capacity(values.len() * 4);
-    for &v in values {
-        bytes.extend_from_slice(&v.to_le_bytes());
+const UNSIGNED_BYTE: u32 = 5121;
+const SHORT: u32 = 5122;
+const FLOAT: u32 = 5126;
+
+/// One buffer and the accessors into it.
+#[derive(Default)]
+struct Accessors {
+    bytes: Vec<u8>,
+    views: Vec<Value>,
+    accessors: Vec<Value>,
+}
+
+impl Accessors {
+    fn push(&mut self, bytes: &[u8], component: u32, kind: &str, count: usize) -> usize {
+        self.views.push(json!({
+            "buffer": 0, "byteOffset": self.bytes.len(), "byteLength": bytes.len()
+        }));
+        self.bytes.extend_from_slice(bytes);
+        self.bytes.resize(self.bytes.len().next_multiple_of(4), 0);
+        self.accessors.push(json!({
+            "bufferView": self.views.len() - 1,
+            "componentType": component,
+            "normalized": component != FLOAT,
+            "count": count,
+            "type": kind
+        }));
+        self.accessors.len() - 1
     }
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((n >> 18) & 63) as usize] as char);
-        out.push(TABLE[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((n >> 6) & 63) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(n & 63) as usize] as char
-        } else {
-            '='
-        });
+
+    fn floats(&mut self, values: &[f32], kind: &str, count: usize) -> usize {
+        let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+        self.push(&bytes, FLOAT, kind, count)
     }
-    format!("data:application/octet-stream;base64,{out}")
+
+    fn uri(&self) -> String {
+        const DIGITS: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::from("data:application/octet-stream;base64,");
+        for chunk in self.bytes.chunks(3) {
+            let group = chunk.iter().enumerate().fold(0, |group, (i, &byte)| {
+                group | u32::from(byte) << (16 - 8 * i)
+            });
+            for digit in 0..4 {
+                out.push(if digit <= chunk.len() {
+                    DIGITS[(group >> (18 - 6 * digit)) as usize & 63] as char
+                } else {
+                    '='
+                });
+            }
+        }
+        out
+    }
 }
 
 #[test]
-fn ext_mesh_gpu_instancing_builds_instanced_mesh_with_trs_color_and_custom_attr() {
-    // Buffer layout:
-    // 0..36   : 3 VEC3 mesh positions (9 f32)
-    // 36..60  : 2 VEC3 translations (6 f32)
-    // 60..92  : 2 VEC4 rotations (8 f32)
-    // 92..116 : 2 VEC3 scales (6 f32)
-    // 116..140: 2 VEC3 colors (6 f32)
-    // 140..148: 2 SCALAR custom ids (2 f32)
-    let mut floats = Vec::new();
-    floats.extend_from_slice(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
-    floats.extend_from_slice(&[1.0, 2.0, 3.0, -4.0, 5.0, 6.0]);
-    floats.extend_from_slice(&[0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0]);
-    floats.extend_from_slice(&[2.0, 2.0, 2.0, 0.5, 1.0, 1.5]);
-    floats.extend_from_slice(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
-    floats.extend_from_slice(&[42.0, 99.0]);
+fn instanced_nodes_match_three() {
+    let mut data = Accessors::default();
+    let triangle = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0];
+    let position = data.floats(&triangle, "VEC3", 3);
+    let translation = data.floats(&[1.0, 2.0, 3.0, -4.0, 5.0, 6.0], "VEC3", 2);
+    let rotation = data.floats(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.6, 0.0, 0.8], "VEC4", 2);
+    let quarter = [0i16, 0, 0, 32767, 0, 23170, 0, 23170];
+    let quarter: Vec<u8> = quarter.iter().flat_map(|v| v.to_le_bytes()).collect();
+    let short_rotation = data.push(&quarter, SHORT, "VEC4", 2);
+    let scale = data.floats(&[2.0, 2.0, 2.0, 0.5, 1.0, 1.5], "VEC3", 2);
+    let color = data.floats(&[1.0, 0.0, 0.0, 0.0, 1.0, 0.0], "VEC3", 2);
+    let rgba = [255u8, 0, 51, 255, 0, 128, 0, 255];
+    let byte_color = data.push(&rgba, UNSIGNED_BYTE, "VEC4", 2);
+    let id = data.floats(&[42.0, 99.0], "SCALAR", 2);
+    let joints = data.push(&[0; 12], UNSIGNED_BYTE, "VEC4", 3);
+    data.accessors[joints]["normalized"] = json!(false);
+    let weights = data.floats(&[0.25; 12], "VEC4", 3);
 
-    let uri = encode_f32s_base64(&floats);
-    let doc = json!({
+    let instanced = |mesh: usize, attributes: Value| {
+        json!({
+            "mesh": mesh,
+            "extensions": { "EXT_mesh_gpu_instancing": { "attributes": attributes } }
+        })
+    };
+    let mut nodes = vec![
+        instanced(
+            0,
+            json!({
+                "TRANSLATION": translation, "ROTATION": rotation, "SCALE": scale,
+                "_COLOR_0": color, "_ID": id
+            }),
+        ),
+        instanced(
+            0,
+            json!({ "ROTATION": short_rotation, "_COLOR_0": byte_color }),
+        ),
+        // both primitives of a group
+        instanced(1, json!({ "TRANSLATION": translation, "_ID": id })),
+        // points and an empty list are not instanced
+        instanced(2, json!({ "TRANSLATION": translation })),
+        instanced(0, json!({})),
+        // influences and the skin are lost
+        instanced(3, json!({ "SCALE": scale })),
+        instanced(4, json!({ "SCALE": scale })),
+        json!({ "name": "Joint" }),
+    ];
+    nodes[0]["name"] = json!("Full");
+    nodes[0]["translation"] = json!([9.0, 8.0, 7.0]);
+    nodes[5]["weights"] = json!([0.7]);
+    nodes[6]["skin"] = json!(0);
+
+    let triangles = json!({ "attributes": { "POSITION": position } });
+    let strip = json!({ "attributes": { "POSITION": position }, "mode": 5 });
+    let points = json!({ "attributes": { "POSITION": position }, "mode": 0 });
+    let morphed = json!({
+        "attributes": { "POSITION": position },
+        "targets": [{ "POSITION": position }]
+    });
+    let skinned = json!({
+        "attributes": { "POSITION": position, "JOINTS_0": joints, "WEIGHTS_0": weights }
+    });
+    assert_matches_three(&json!({
         "asset": { "version": "2.0" },
         "extensionsUsed": ["EXT_mesh_gpu_instancing"],
         "extensionsRequired": ["EXT_mesh_gpu_instancing"],
-        "buffers": [{ "uri": uri, "byteLength": floats.len() * 4 }],
-        "bufferViews": [
-            { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
-            { "buffer": 0, "byteOffset": 36, "byteLength": 24 },
-            { "buffer": 0, "byteOffset": 60, "byteLength": 32 },
-            { "buffer": 0, "byteOffset": 92, "byteLength": 24 },
-            { "buffer": 0, "byteOffset": 116, "byteLength": 24 },
-            { "buffer": 0, "byteOffset": 140, "byteLength": 8 }
+        "buffers": [{ "uri": data.uri(), "byteLength": data.bytes.len() }],
+        "bufferViews": data.views,
+        "accessors": data.accessors,
+        "meshes": [
+            { "name": "Mesh", "primitives": [triangles] },
+            { "name": "Pair", "primitives": [triangles, strip] },
+            { "name": "Points", "primitives": [points] },
+            { "name": "Morphed", "weights": [0.5], "primitives": [morphed] },
+            { "name": "Skinned", "primitives": [skinned] }
         ],
-        "accessors": [
-            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3" },
-            { "bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC3" },
-            { "bufferView": 2, "componentType": 5126, "count": 2, "type": "VEC4" },
-            { "bufferView": 3, "componentType": 5126, "count": 2, "type": "VEC3" },
-            { "bufferView": 4, "componentType": 5126, "count": 2, "type": "VEC3" },
-            { "bufferView": 5, "componentType": 5126, "count": 2, "type": "SCALAR" }
-        ],
-        "meshes": [{
-            "primitives": [{ "attributes": { "POSITION": 0 } }]
-        }],
+        "scene": 0,
+        "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
+        "nodes": nodes,
+        "skins": [{ "joints": [7] }]
+    }));
+}
+
+/// The extension asks for equal counts. Without them three.js reads past the
+/// end and gets `NaN`, which draws nothing.
+#[test]
+fn a_short_attribute_hides_its_instances() {
+    let mut data = Accessors::default();
+    let position = data.floats(&[0.0; 9], "VEC3", 3);
+    let rotation = data.floats(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], "VEC4", 2);
+    let translation = data.floats(&[1.0, 2.0, 3.0], "VEC3", 1);
+    assert_matches_three(&json!({
+        "asset": { "version": "2.0" },
+        "extensionsUsed": ["EXT_mesh_gpu_instancing"],
+        "buffers": [{ "uri": data.uri(), "byteLength": data.bytes.len() }],
+        "bufferViews": data.views,
+        "accessors": data.accessors,
+        "meshes": [{ "primitives": [{ "attributes": { "POSITION": position } }] }],
         "scene": 0,
         "scenes": [{ "nodes": [0] }],
         "nodes": [{
-            "name": "InstancedTri",
             "mesh": 0,
-            "extensions": {
-                "EXT_mesh_gpu_instancing": {
-                    "attributes": {
-                        "TRANSLATION": 1,
-                        "ROTATION": 2,
-                        "SCALE": 3,
-                        "_COLOR_0": 4,
-                        "_ID": 5
-                    }
-                }
-            }
+            "extensions": { "EXT_mesh_gpu_instancing": {
+                "attributes": { "ROTATION": rotation, "TRANSLATION": translation }
+            } }
         }]
-    });
-
-    let gltf = GltfLoader::parse(doc.to_string().as_bytes(), PathBuf::from(".")).unwrap();
-    let node = &gltf.scene.children()[0];
-    let obj = node.borrow();
-    assert_eq!(obj.object_type, "InstancedMesh");
-    let Payload::InstancedMesh(instanced) = &obj.payload else {
-        panic!("expected Payload::InstancedMesh");
-    };
-    assert_eq!(instanced.count, 2);
-
-    let mut expected0 = Matrix4::identity();
-    expected0.compose(
-        &Vector3::new(1.0, 2.0, 3.0),
-        &Quaternion::default(),
-        &Vector3::new(2.0, 2.0, 2.0),
-    );
-    let mut expected1 = Matrix4::identity();
-    expected1.compose(
-        &Vector3::new(-4.0, 5.0, 6.0),
-        &Quaternion::new(0.0, 1.0, 0.0, 0.0),
-        &Vector3::new(0.5, 1.0, 1.5),
-    );
-
-    let m0 = instanced.matrix_at(0).to_array();
-    let m1 = instanced.matrix_at(1).to_array();
-    for i in 0..16 {
-        assert!((m0[i] - expected0.to_array()[i]).abs() < 1e-5);
-        assert!((m1[i] - expected1.to_array()[i]).abs() < 1e-5);
-    }
-
-    let color_attr = instanced.instance_color.as_ref().expect("instance_color");
-    assert_eq!(color_attr.item_size, 3);
-    assert_eq!(color_attr.array(), &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
-
-    let custom_attr = instanced
-        .mesh
-        .geometry
-        .get_attribute("_ID")
-        .expect("custom instanced attribute");
-    assert_eq!(&custom_attr.array()[..], &[42.0, 99.0]);
+    }));
 }
