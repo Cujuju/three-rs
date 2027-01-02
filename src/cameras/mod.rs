@@ -16,7 +16,18 @@ use crate::core::Layers;
 use crate::math::{Box3, CoordinateSystem, Matrix4, Quaternion, Vector3};
 
 mod sealed {
-    pub trait Sealed {}
+    // Let generic renderers pass even a ?Sized camera to concrete hook signatures.
+    pub trait AsCamera {
+        fn as_camera(&self) -> &dyn super::RenderCamera;
+    }
+
+    impl<T: super::RenderCamera> AsCamera for T {
+        fn as_camera(&self) -> &dyn super::RenderCamera {
+            self
+        }
+    }
+
+    pub trait Sealed: AsCamera {}
     impl Sealed for super::ArrayCamera {}
     impl Sealed for super::OrthographicCamera {}
     impl Sealed for super::PerspectiveCamera {}
@@ -152,6 +163,8 @@ pub trait RenderCamera: sealed::Sealed {
     fn node(&self) -> Option<&crate::core::ObjectRef> {
         None
     }
+    /// `camera.matrixWorldAutoUpdate`.
+    fn matrix_world_auto_update(&self) -> bool;
 }
 
 impl RenderCamera for PerspectiveCamera {
@@ -217,6 +230,9 @@ impl RenderCamera for PerspectiveCamera {
     fn id(&self) -> u32 {
         self.node.borrow().id
     }
+    fn matrix_world_auto_update(&self) -> bool {
+        self.node.borrow().matrix_world_auto_update
+    }
 }
 
 impl RenderCamera for OrthographicCamera {
@@ -279,6 +295,29 @@ impl RenderCamera for OrthographicCamera {
     fn id(&self) -> u32 {
         self.object.id
     }
+    fn matrix_world_auto_update(&self) -> bool {
+        self.object.matrix_world_auto_update
+    }
+}
+
+/// `Camera.updateMatrixWorld()`'s view-matrix step (`src/cameras/Camera.js`):
+/// excludes scale from `matrixWorldInverse` so scaled camera nodes stay glTF
+/// conformant.
+pub(crate) fn camera_matrix_world_inverse(matrix_world: &Matrix4) -> Matrix4 {
+    let mut position = Vector3::ZERO;
+    let mut quaternion = Quaternion::default();
+    let mut scale = Vector3::ZERO;
+    matrix_world.decompose(&mut position, &mut quaternion, &mut scale);
+
+    let mut inverse = if scale.x == 1.0 && scale.y == 1.0 && scale.z == 1.0 {
+        *matrix_world
+    } else {
+        let mut unscaled = Matrix4::identity();
+        unscaled.compose(&position, &quaternion, &Vector3::new(1.0, 1.0, 1.0));
+        unscaled
+    };
+    inverse.invert();
+    inverse
 }
 
 /// The `matrixWorldInverse` that `Camera.updateMatrixWorld()` and

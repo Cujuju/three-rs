@@ -326,7 +326,8 @@ impl ObjectRef {
             | Payload::ClippingGroup(_)
             | Payload::BundleGroup(_)
             | Payload::Lod(_)
-            | Payload::Gyroscope => {}
+            | Payload::Gyroscope
+            | Payload::Css2DObject(_) => {}
             Payload::Mesh(mesh) => {
                 if mesh.line_segments.is_some() {
                     crate::addons::lines::raycast(mesh, &matrix_world, self, raycaster, intersects);

@@ -43,6 +43,7 @@ pub mod misc;
 pub mod modifiers;
 pub mod objects;
 pub mod raymarching;
+pub mod renderers;
 pub mod scene_optimizer;
 pub mod scene_utils;
 pub mod shadows;

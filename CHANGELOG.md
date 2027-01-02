@@ -127,6 +127,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Object3D::update_matrix_world_override` and `ObjectRef::update_matrix_world_base`,
   making `Box3Helper`, `PlaneHelper` and `SkeletonHelper` self-updating during
   scene world-matrix traversal.
+- `Css2DRenderer`, `Css2DObject`, `Css2DLabel` and `Css2DElement` in
+  `addons::renderers` (port of `examples/jsm/renderers/CSS2DRenderer.js`).
 
 ### Changed
 

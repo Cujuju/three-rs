@@ -169,6 +169,26 @@ pub(crate) fn js_max(a: f64, b: f64) -> f64 {
     }
 }
 
+/// Numeric order with `-0.0` equal to `+0.0`, and every `NaN` sorting after
+/// `+∞` so sorts never panic on an inconsistent comparator.
+pub(crate) fn cmp_f64(a: f64, b: f64) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a.is_nan(), b.is_nan()) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => {
+            if a < b {
+                Ordering::Less
+            } else if a > b {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
