@@ -5956,7 +5956,10 @@ impl Renderer {
             }
             None => wgpu::LoadOp::Load,
         };
-        let load = load_for(0, clear.color.unwrap_or_default());
+        // `Background.update()` and `WebGPUBackend.getClearColor()` premultiply
+        // the clear colour; an MRT's own clear colours are used as they are.
+        let [r, g, b, a] = clear.color.unwrap_or_default();
+        let load = load_for(0, [r * a, g * a, b * a, a]);
         let mut color_attachments: Vec<_> = target
             .color
             .iter()

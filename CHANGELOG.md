@@ -234,6 +234,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `BatchedMesh`: avoid panicking when adding or editing geometries while the batch `Rc<BufferGeometry>` is shared (e.g. after rendering).
 - The mip chain of an array texture is generated for every layer, not only the
   first.
+- A translucent clear colour is premultiplied by its alpha, as three does.
+  `set_clear_color( white, 0.0 )` cleared to white with no alpha, which added
+  light to whatever was blended over it or showed through behind it.
 
 ## [0.5.0] - 2026-12-30
 
