@@ -482,19 +482,16 @@ impl NodeProgram {
                     }
                 }
                 AttributeSource::Instance { buffer, offset } => {
-                    let id = Rc::as_ptr(buffer) as *const u8 as usize;
                     let existing = out.iter_mut().find(|desc| match &desc.source {
-                        VertexBufferSource::Instance(other) => {
-                            Rc::as_ptr(other) as *const u8 as usize == id
-                        }
+                        VertexBufferSource::Instance(other) => other.same_vertex_buffer(buffer),
                         VertexBufferSource::Geometry(_) => false,
                     });
-                    let entry = (location, slot.ty, (*offset * 4) as u64, slot.format);
+                    let entry = (location, slot.ty, buffer.byte_offset(*offset), slot.format);
                     match existing {
                         Some(desc) => desc.attributes.push(entry),
                         None => out.push(VertexBufferDesc {
                             source: VertexBufferSource::Instance(buffer.clone()),
-                            array_stride: (buffer.item_size * 4) as u64,
+                            array_stride: buffer.array_stride(),
                             instanced: !buffer.per_vertex,
                             attributes: vec![entry],
                         }),
@@ -3610,7 +3607,7 @@ impl NodeBuilder {
                     .push(AttributeSlot {
                         name: name.clone(),
                         ty: *ty,
-                        format: float_vertex_format(*ty),
+                        format: instance_vertex_format(buffer, *ty),
                         source: AttributeSource::Instance {
                             buffer: buffer.clone(),
                             offset: *offset,
@@ -4326,6 +4323,19 @@ pub struct MaterialFlow {
     pub(crate) position_view: Option<NodeRef>,
 }
 
+/// The format of one `ty` view of `buffer`: a `bufferAttribute()` of a vector
+/// or scalar has its attribute's own, a matrix column is always `f32`.
+fn instance_vertex_format(buffer: &InstanceBuffer, ty: Type) -> wgpu::VertexFormat {
+    match &buffer.source {
+        BufferSource::VertexAttribute { attribute, .. }
+            if attribute.0.item_size == ty.components() =>
+        {
+            attribute.0.desc("", 0).vertex_format()
+        }
+        _ => float_vertex_format(ty),
+    }
+}
+
 /// The 32-bit `GPUVertexFormat` for an attribute declared as `ty` with no
 /// typed array behind it to say otherwise: an `InstanceBuffer` view (always
 /// `f32` data) or a geometry attribute the renderer described no entry for.
@@ -4745,16 +4755,22 @@ impl NodeBuilder {
         // `InstanceBuffer`. Buffer *identity* is deliberately not hashed — it
         // changes every frame for the instance matrix, and the per-draw program
         // (not the cached one) is what resolves resources.
-        for slot in &attributes {
+        for (at, slot) in attributes.iter().enumerate() {
             slot.name.hash(&mut hasher);
             slot.ty.hash(&mut hasher);
             slot.format.hash(&mut hasher);
             match &slot.source {
                 AttributeSource::Geometry(geometry) => geometry.hash(&mut hasher),
                 AttributeSource::Instance { buffer, offset } => {
-                    buffer.item_size.hash(&mut hasher);
+                    buffer.array_stride().hash(&mut hasher);
                     buffer.per_vertex.hash(&mut hasher);
-                    offset.hash(&mut hasher);
+                    buffer.byte_offset(*offset).hash(&mut hasher);
+                    // Which attributes share a buffer is layout too.
+                    let first = attributes[..at].iter().position(|other| {
+                        matches!(&other.source, AttributeSource::Instance { buffer: other, .. }
+                            if other.same_vertex_buffer(buffer))
+                    });
+                    first.hash(&mut hasher);
                 }
             }
         }

@@ -185,9 +185,8 @@
 //!
 //! ## Not in this PR
 //!
-//! TSL `bufferAttribute()` / `dynamicBufferAttribute()` (a `BufferAttributeNode`
-//! over an attribute not on the geometry), `usage`, `onUpload`, `toJSON`, and `InstancedMesh` on an interleaved buffer. Each is a
-//! follow-on with this module as its base.
+//! `usage`, `onUpload`, `toJSON`, and `InstancedMesh` on an interleaved buffer.
+//! Each is a follow-on with this module as its base.
 
 use std::cell::{Cell, Ref, RefCell, RefMut};
 use std::collections::HashMap;
@@ -1752,6 +1751,11 @@ impl BufferAttribute {
             }
             _ => self.clone(),
         }
+    }
+
+    /// `BufferAttribute.id`.
+    pub(crate) fn id(&self) -> &AttributeId {
+        &self.id
     }
 
     /// The renderer's key for this attribute's GPU buffer: the attribute's

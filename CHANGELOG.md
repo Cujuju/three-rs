@@ -12,6 +12,10 @@ have their own sections after the release they ship with. The format follows [Ke
   `clear_update_ranges()` on `BufferAttribute`, `InterleavedBuffer` and
   `InstancedBufferAttribute`: an update uploads the elements they name rather
   than the whole array.
+- **`bufferAttribute()`.** `buffer_attribute()`, `dynamic_buffer_attribute()`
+  and `instanced_dynamic_buffer_attribute()` read a `BufferAttribute` that is
+  not on the geometry, interleaved views and `mat3` / `mat4` items included.
+  The dynamic ones upload every render without `set_needs_update()`.
 
 ## [0.5.0] - 2026-12-30
 

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>buffer attribute node probe</title>
+		<meta charset="utf-8">
+		<link type="text/css" rel="stylesheet" href="example.css">
+	</head>
+	<body>
+		<script type="importmap">
+			{
+				"imports": {
+					"three": "../build/three.webgpu.js",
+					"three/webgpu": "../build/three.webgpu.js",
+					"three/tsl": "../build/three.tsl.js",
+					"three/addons/": "./jsm/"
+				}
+			}
+		</script>
+		<script type="module">
+
+			// `bufferAttribute()` and its dynamic and instanced forms, one material
+			// each: see `tests/nodes_buffer_attributes.rs`.
+
+			import * as THREE from 'three/webgpu';
+			import { bufferAttribute, dynamicBufferAttribute, float, instancedBufferAttribute, instancedDynamicBufferAttribute, uv, vec3, vec4 } from 'three/tsl';
+
+			const probes = [];
+			const probe = ( name, build ) => probes.push( [ name, build ] );
+
+			probe( 'buffer_attribute', () => vec4( bufferAttribute( new Float32Array( 12 ), 'vec3' ), 1 ) );
+			probe( 'buffer_attribute_object', () => vec4( bufferAttribute( new THREE.BufferAttribute( new Uint8Array( 16 ), 4, true ) ).xyz, 1 ) );
+			probe( 'buffer_attribute_int', () => vec4( float( bufferAttribute( new THREE.BufferAttribute( new Int32Array( 4 ), 1 ) ) ), 0, 0, 1 ) );
+			probe( 'buffer_attribute_views', () => {
+
+				const data = new Float32Array( 20 );
+				return vec4( bufferAttribute( data, 'vec2', 5, 0 ), bufferAttribute( data, 'vec2', 5, 3 ) );
+
+			} );
+			probe( 'dynamic_buffer_attribute', () => vec4( dynamicBufferAttribute( new Float32Array( 8 ), 'vec2' ), 0, 1 ) );
+			probe( 'instanced_buffer_attribute', () => vec4( instancedBufferAttribute( new THREE.InstancedBufferAttribute( new Float32Array( 3 ), 3 ) ), 0.5 ) );
+			probe( 'instanced_dynamic_mat3', () => vec4( instancedDynamicBufferAttribute( new Float32Array( 9 ), 'mat3' ).mul( vec3( uv(), 1 ) ), 1 ) );
+			probe( 'instanced_dynamic_mat4', () => instancedDynamicBufferAttribute( new Float32Array( 16 ), 'mat4' ).mul( vec4( uv(), 0, 1 ) ) );
+
+			init();
+
+			async function init() {
+
+				const camera = new THREE.PerspectiveCamera( 50, window.innerWidth / window.innerHeight, 0.1, 100 );
+				camera.position.z = 8;
+				const scene = new THREE.Scene();
+				const geometry = new THREE.PlaneGeometry();
+
+				probes.forEach( ( [ name, build ], i ) => {
+
+					const material = new THREE.MeshBasicNodeMaterial();
+					material.name = name;
+					material.fragmentNode = build();
+					const mesh = new THREE.Mesh( geometry, material );
+					mesh.position.set( ( i % 9 ) - 4, Math.floor( i / 9 ) - 3, 0 );
+					mesh.frustumCulled = false;
+					scene.add( mesh );
+
+				} );
+
+				const renderer = new THREE.WebGPURenderer();
+				renderer.setPixelRatio( window.devicePixelRatio );
+				renderer.setSize( window.innerWidth, window.innerHeight );
+				document.body.appendChild( renderer.domElement );
+				await renderer.init();
+				renderer.setAnimationLoop( () => renderer.render( scene, camera ) );
+
+			}
+
+		</script>
+	</body>
+</html>
