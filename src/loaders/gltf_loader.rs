@@ -45,8 +45,7 @@
 //!
 //! Not ported (explicit TODOs): every other extension (among them
 //! `KHR_lights_punctual`, `EXT_texture_avif` and
-//! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
-//! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
+//! `EXT_mesh_gpu_instancing`), cameras, primitive-key geometry
 //! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
 //! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
 //! which load as if they were `TRIANGLES`.
@@ -2492,43 +2491,36 @@ impl GltfLoader {
                     }
                 }
 
-                let interpolation = match sampler
+                let interpolation_name = sampler
                     .get("interpolation")
                     .and_then(Value::as_str)
-                    .unwrap_or("LINEAR")
-                {
-                    "STEP" => InterpolationMode::Discrete,
-                    // TODO(rung 10): CUBICSPLINE needs
-                    // `GLTFCubicSplineInterpolant`; until the crate has it, drop
-                    // the tangents and treat the keyframes as linear, exactly as
-                    // `GLTFLoader` does for a one-keyframe CUBICSPLINE track.
-                    "CUBICSPLINE" => {
-                        let stride = values.len() / (times.len() * 3);
-                        let mut linear = Vec::with_capacity(times.len() * stride);
-                        for i in 0..times.len() {
-                            let at = i * stride * 3 + stride;
-                            linear.extend_from_slice(&values[at..at + stride]);
-                        }
-                        values = linear;
-                        InterpolationMode::Linear
-                    }
-                    _ => InterpolationMode::Linear,
+                    .unwrap_or("LINEAR");
+                let is_cubic_spline = interpolation_name == "CUBICSPLINE";
+                let interpolation = match interpolation_name {
+                    "STEP" => Some(InterpolationMode::Discrete),
+                    "CUBICSPLINE" => None,
+                    _ => Some(InterpolationMode::Linear),
                 };
 
                 let track_name = format!("{}.{}", node.borrow().name, property);
 
                 let track = match property {
                     "quaternion" => {
-                        KeyframeTrack::quaternion(&track_name, times, values, Some(interpolation))
+                        KeyframeTrack::quaternion(&track_name, times, values, interpolation)
                     }
                     "morphTargetInfluences" => {
-                        KeyframeTrack::number(&track_name, times, values, Some(interpolation))
+                        KeyframeTrack::number(&track_name, times, values, interpolation)
                     }
-                    _ => KeyframeTrack::vector(&track_name, times, values, Some(interpolation)),
+                    _ => KeyframeTrack::vector(&track_name, times, values, interpolation),
                 };
 
                 match track {
-                    Ok(track) => tracks.push(track),
+                    Ok(mut track) => {
+                        if is_cubic_spline {
+                            track.set_gltf_cubic_spline();
+                        }
+                        tracks.push(track);
+                    }
                     // `THREE.KeyframeTrack: no keyframes in track` — skip it
                     Err(_) => continue,
                 }

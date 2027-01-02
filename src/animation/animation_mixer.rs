@@ -470,7 +470,7 @@ impl AnimationMixer {
                 continue;
             };
 
-            let binding = PropertyMixer::new(target, track.value_type(), track.get_value_size());
+            let binding = PropertyMixer::new(target, track.value_type(), track.sample_value_size());
 
             let slot = self.bindings.slots.len();
             self.bindings.slots.push(Some(binding));

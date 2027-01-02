@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `GltfLoader` & `math`: port `GltfCubicSplineInterpolant` and `GltfCubicSplineQuaternionInterpolant` and preserve glTF `CUBICSPLINE` animation tangents across `KeyframeTrack`, `AnimationMixer` and `AnimationUtils`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

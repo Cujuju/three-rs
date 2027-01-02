@@ -35,9 +35,11 @@ pub use euler::{Euler, EulerOrder};
 pub use frustum::Frustum;
 pub use interpolant::{Ending, Interpolant, InterpolantData, InterpolantSettings, Interpolation};
 pub use interpolants::{
-    bezier_interpolant, cubic_interpolant, discrete_interpolant, linear_interpolant,
-    quaternion_linear_interpolant, BezierHandles, BezierInterpolant, CubicInterpolant,
-    DiscreteInterpolant, LinearInterpolant, QuaternionLinearInterpolant,
+    bezier_interpolant, cubic_interpolant, discrete_interpolant, gltf_cubic_spline_interpolant,
+    gltf_cubic_spline_quaternion_interpolant, linear_interpolant, quaternion_linear_interpolant,
+    BezierHandles, BezierInterpolant, CubicInterpolant, DiscreteInterpolant,
+    GltfCubicSplineInterpolant, GltfCubicSplineQuaternionInterpolant, LinearInterpolant,
+    QuaternionLinearInterpolant,
 };
 pub use line3::Line3;
 pub use math_utils::{DEG2RAD, RAD2DEG};

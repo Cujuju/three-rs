@@ -429,7 +429,7 @@ impl AnimationAction {
                 };
 
                 // Stands in for `interpolant.resultBuffer = binding.buffer`.
-                let n = property_mixer.value_size;
+                let n = values.len().min(property_mixer.value_size);
                 property_mixer.buffer[..n].copy_from_slice(&values[..n]);
 
                 match blend_mode {
