@@ -5528,6 +5528,18 @@ impl Renderer {
             for entry in &node.update_before {
                 self.update_before_node(entry);
             }
+            // A `uniformTexture()` may have been given another pass's texture
+            // since the program was built.
+            for texture in node
+                .texture_slots
+                .iter()
+                .filter_map(TextureSource::slot_value)
+            {
+                if let Some(entry) = crate::nodes::frame::texture_update(texture.id()) {
+                    entry.node.set_up();
+                    self.update_before_node(&entry);
+                }
+            }
             for entry in &node.update {
                 self.update_node(entry);
             }
@@ -7934,7 +7946,9 @@ impl Renderer {
             }
             TextureSource::Bones
             | TextureSource::PreviousBones
-            | TextureSource::SkeletonBones(_) => {
+            | TextureSource::SkeletonBones(_)
+            | TextureSource::Uniform2D(_)
+            | TextureSource::UniformCube(_) => {
                 unreachable!("three-rs: resolved by texture_override")
             }
             TextureSource::Cube(cube) => {
@@ -8018,6 +8032,7 @@ impl Renderer {
                     .find(|(id, _)| *id == source.id())
                     .map(|(_, value)| value.clone())
             }
+            TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => source.slot_value(),
             TextureSource::Bones => Some(TextureSource::Data(
                 self.bone_textures
                     .current

@@ -1,0 +1,183 @@
+//! `uniformTexture()`, `uniformCubeTexture()`, `cubeTextureBase()` and the two
+//! sampler nodes against three.js' own WGSL.
+//!
+//! `tests/fixtures/uniform_textures/<probe>.fragment.wgsl` is r188's fragment
+//! shader for that probe of `tools/dump-pages/uniform_textures.html`:
+//!
+//! ```sh
+//! node tools/dump-webgpu.mjs uniform_textures --html tools/dump-pages/uniform_textures.html
+//! ```
+
+use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
+use three_rs::nodes::tsl::*;
+use three_rs::nodes::{NodeBuilder, NodeRef};
+use three_rs::textures::{Mapping, Wrapping};
+use three_rs::{CubeTexture, DepthTexture, MinFilter, Texture, TextureFilter};
+
+fn fragment(node: NodeRef) -> String {
+    let mut material = MeshBasicNodeMaterial::new();
+    material.fragment_node = Some(node);
+    NodeBuilder::new()
+        .build(&setup(&material, &SetupContext::default(), None))
+        .fragment_wgsl
+}
+
+/// Renames every `{prefix}{digits}` by order of first appearance.
+fn renumber(text: &str, prefixes: &[&str], to: &str) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let name = prefixes.iter().find_map(|prefix| {
+            let digits = rest.strip_prefix(prefix)?;
+            let digits = digits.bytes().take_while(u8::is_ascii_digit).count();
+            (digits > 0).then(|| &rest[..prefix.len() + digits])
+        });
+        let Some(name) = name else {
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+            continue;
+        };
+        let index = names.iter().position(|n| *n == name).unwrap_or_else(|| {
+            names.push(name);
+            names.len() - 1
+        });
+        out.push_str(&format!("{to}{index}"));
+        rest = &rest[name.len()..];
+    }
+    out
+}
+
+/// `main`'s statements, then the type of each texture and sampler, in the
+/// order `main` first uses them.
+fn canonical(wgsl: &str) -> String {
+    let start = wgsl.find("// flow").expect("a flow");
+    let end = start + wgsl[start..].find("return output;").expect("a return");
+    let mut text = wgsl[start..end]
+        .replace("// flow", "")
+        .replace("// code", "")
+        .replace("// result", "")
+        .replace("let nodeConst", "nodeConst");
+    let mut bindings: Vec<(usize, String)> = wgsl
+        .lines()
+        .filter_map(|line| {
+            let (name, ty) = line.split_once("var ")?.1.split_once(" : ")?;
+            let used = text.find(&format!("{name},"))?;
+            (line.starts_with("@binding")).then(|| (used, format!("\n{name} : {ty}")))
+        })
+        .collect();
+    bindings.sort();
+    text.extend(bindings.into_iter().map(|(_, binding)| binding));
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = renumber(&text, &["nodeConst", "nodeVarying", "nodeVar"], "v");
+    renumber(&text, &["nodeUniform"], "u")
+}
+
+fn assert_matches(fixture: &str, node: NodeRef) {
+    let path = format!(
+        "{}/tests/fixtures/uniform_textures/{fixture}.fragment.wgsl",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let theirs = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let ours = fragment(node);
+    assert_eq!(canonical(&ours), canonical(&theirs), "{fixture}\n{ours}");
+}
+
+fn map() -> Texture {
+    let map = Texture::new(16, 16, Some(vec![0; 16 * 16 * 4]));
+    map.set_min_filter(MinFilter::LinearMipmapLinear);
+    map.set_mag_filter(TextureFilter::Linear);
+    map
+}
+
+/// Two `uniformTexture()`s of one map are two bindings, and neither merges
+/// with `texture( map )`; samples of one share its binding.
+#[test]
+fn uniform_textures_do_not_merge() {
+    let map = map();
+    assert_matches(
+        "texture_merged",
+        texture(&map).add(texture_uv(&map, uv().mul(2.0))),
+    );
+    let (a, b) = (UniformTexture::new(&map), UniformTexture::new(&map));
+    let node = a
+        .node()
+        .add(b.sample(uv().mul(2.0)))
+        .add(a.sample(uv().mul(3.0)))
+        .add(texture(&map));
+    assert_matches("uniform_texture", node);
+}
+
+#[test]
+fn cube_textures_default_to_the_reflection() {
+    let map = CubeTexture::new(Vec::new());
+    assert_matches("cube_texture_base", cube_texture_base(&map));
+    let refracting = CubeTexture::new(Vec::new());
+    refracting.set_mapping(Mapping::CubeRefraction);
+    assert_matches(
+        "cube_texture_base_refraction",
+        cube_texture_base(&refracting),
+    );
+    let direction = vec3_join(vec![uv(), float(1.0)]);
+    assert_matches(
+        "uniform_cube_texture",
+        uniform_cube_texture(&map)
+            .add(uniform_cube_texture(&map))
+            .add(cube_texture(&map, direction)),
+    );
+}
+
+#[test]
+fn samplers_are_wgsl_arguments() {
+    let sample = wgsl_fn(
+        "fn sampleWith( tex : texture_2d<f32>, tex_sampler : sampler, coord : vec2<f32> ) -> vec4<f32> {
+            return textureSample( tex, tex_sampler, coord );
+        }",
+        vec![],
+    );
+    let map = map();
+    assert_matches(
+        "sampler",
+        call_wgsl(
+            &sample,
+            vec![
+                ("tex", texture(&map)),
+                ("tex_sampler", sampler(&map)),
+                ("coord", uv()),
+            ],
+        ),
+    );
+    let compare = wgsl_fn(
+        "fn compareWith( tex : texture_depth_2d, tex_sampler : sampler_comparison, coord : vec2<f32>, z : f32 ) -> vec4<f32> {
+            return vec4<f32>( textureSampleCompare( tex, tex_sampler, coord, z ) );
+        }",
+        vec![],
+    );
+    let depth = sampler_comparison(&DepthTexture::new());
+    assert_matches(
+        "sampler_comparison",
+        call_wgsl(
+            &compare,
+            vec![
+                ("tex", depth.clone()),
+                ("tex_sampler", depth),
+                ("coord", uv()),
+                ("z", uv().x()),
+            ],
+        ),
+    );
+}
+
+/// With no sampler the wrapping is in the shader, so it cannot be swapped.
+#[test]
+#[should_panic(expected = "needs a different shader")]
+fn a_swap_that_changes_the_shader_panics() {
+    let nearest = |wrapping| {
+        let map = map();
+        map.set_min_filter(MinFilter::Nearest);
+        map.set_mag_filter(TextureFilter::Nearest);
+        map.set_wrapping(wrapping, wrapping);
+        map
+    };
+    UniformTexture::new(&nearest(Wrapping::ClampToEdge)).set_value(&nearest(Wrapping::Repeat));
+}

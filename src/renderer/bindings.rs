@@ -259,6 +259,8 @@ impl SamplerKey {
             | TextureSource::Bones
             | TextureSource::PreviousBones
             | TextureSource::SkeletonBones(_)
+            | TextureSource::Uniform2D(_)
+            | TextureSource::UniformCube(_)
             | TextureSource::Storage(..)
             | TextureSource::Storage3D(..) => {
                 panic!("three-rs: this texture is read with textureLoad, not sampled")

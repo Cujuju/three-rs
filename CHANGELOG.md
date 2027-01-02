@@ -185,6 +185,11 @@ have their own sections after the release they ship with. The format follows [Ke
   `VideoFrame` the page holds, copied with `copyExternalImageToTexture`.
 - `nodes`: `convert_color_space`, `working_to_color_space` and
   `color_space_to_working` (`ColorSpaceNode`), for every `ColorSpace`.
+- `nodes`: `UniformTexture` and `UniformCubeTexture`, whose `set_value()` swaps
+  the texture without a new program, `uniform_cube_texture`,
+  `cube_texture_base`, `sampler` and `sampler_comparison`. A `wgslFn` can
+  declare a `sampler_comparison` parameter.
+- `textures`: `CubeTexture::set_mapping()`, which `cube_texture_base` reads.
 
 ### Changed
 
@@ -202,6 +207,8 @@ have their own sections after the release they ship with. The format follows [Ke
   caller's object, so that the traversal can read them.
 - `Renderer::set_size` no longer resets the scissor, and a new
   `set_pixel_ratio` resets the viewport, as in three.js.
+- `nodes`: `TextureReference::Uniform` is gone. A `uniform_texture` is a
+  `TextureSource::Uniform2D`, which the renderer resolves at each draw.
 
 ### Fixed
 

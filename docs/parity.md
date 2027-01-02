@@ -22,12 +22,12 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
 | nodes | 142 | 107 | 25 | 4 | 6 | 79% |
-| tsl | 702 | 595 | 55 | 27 | 25 | 88% |
+| tsl | 702 | 603 | 53 | 21 | 25 | 89% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 61 | 4 | 20 | 22 | 72% |
-| **total** | **1340** | **1005** | **131** | **90** | **114** | **82%** |
+| **total** | **1340** | **1013** | **129** | **84** | **114** | **83%** |
 
 TSL by family:
 
@@ -36,7 +36,7 @@ TSL by family:
 | math | 109 | 108 | 1 | 0 | 0 |
 | operators | 66 | 51 | 1 | 2 | 12 |
 | conditionals/flow | 12 | 9 | 1 | 2 | 0 |
-| textures | 23 | 17 | 2 | 4 | 0 |
+| textures | 23 | 22 | 1 | 0 | 0 |
 | lighting/material | 122 | 110 | 10 | 2 | 0 |
 | accessors | 99 | 81 | 9 | 8 | 1 |
 | display/postprocessing | 81 | 73 | 5 | 3 | 0 |
@@ -1202,11 +1202,9 @@ Partial: `overloadingFn`.
 
 ### textures
 
-17 of 23 applicable present (2 Partial, 4 Absent, 0 N.A.).
+22 of 23 applicable present (1 Partial, 0 Absent, 0 N.A.).
 
-Missing (Absent): `cubeTextureBase`, `uniformCubeTexture`, `sampler`, `samplerComparison`.
-
-Partial: `uniformTexture`, `textureLoad`.
+Partial: `textureLoad`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1217,17 +1215,17 @@ Partial: `uniformTexture`, `textureLoad`.
 | `spritesheetUV` | Present | spritesheet_uv (src/nodes/tsl.rs:5694) | tests/nodes_tsl_batch.rs |  |
 | `triplanarTextures` | Present | triplanar_textures (src/nodes/tsl.rs:5716) | tests/nodes_tsl_batch.rs | takes Textures, not texture nodes |
 | `triplanarTexture` | Present | triplanar_texture (src/nodes/tsl.rs:5382) | webgpu_materials (graded) |  |
-| `cubeTextureBase` | Absent | — | — |  |
+| `cubeTextureBase` | Present | cube_texture_base (src/nodes/tsl/uniform_texture.rs) | tests/nodes_uniform_textures_wgsl.rs |  |
 | `cubeTexture` | Present | cube_texture (src/nodes/tsl.rs:5961) | tests/renderer_textures.rs, webgpu_instance_uniform (graded) |  |
-| `uniformCubeTexture` | Absent | — | — |  |
+| `uniformCubeTexture` | Present | uniform_cube_texture, UniformCubeTexture (src/nodes/tsl/uniform_texture.rs) | tests/nodes_uniform_textures_wgsl.rs; tests/renderer_uniform_texture.rs | `UniformCubeTexture::set_value` swaps the texture |
 | `textureBicubicLevel` | Present | texture_bicubic_level (src/nodes/tsl.rs:5756) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
 | `textureBicubic` | Present | texture_bicubic (src/nodes/tsl.rs:5747) | tests/nodes_tsl_batch.rs | takes the Texture and uv, not a texture node |
 | `texture` | Present | texture (src/nodes/tsl.rs:4956) | tests/nodes_texture_wgsl.rs, webgpu_materials (graded) |  |
-| `uniformTexture` | Partial | uniform_texture (src/nodes/tsl.rs:4963) | — | no gate or graded example calls it |
+| `uniformTexture` | Present | uniform_texture, UniformTexture (src/nodes/tsl/uniform_texture.rs) | tests/nodes_uniform_textures_wgsl.rs; tests/renderer_uniform_texture.rs | `UniformTexture::set_value` swaps the texture |
 | `textureLoad` | Partial | texture_load_texel (src/nodes/tsl.rs:7466), texture_load_array (:4331) | webgpu_mesh_batch (graded) | DataTexture/DataArrayTexture only; no general texture(map).load() |
 | `textureLevel` | Present | texture_level (src/nodes/tsl.rs:5565) | webgpu_equirectangular (graded) |  |
-| `sampler` | Absent | — | — | comment only: src/error.rs |
-| `samplerComparison` | Absent | — | — | comment only: src/nodes/builder.rs |
+| `sampler` | Present | sampler (src/nodes/tsl/uniform_texture.rs) | tests/nodes_uniform_textures_wgsl.rs | takes the texture; the `wgslFn` parameter's type picks the sampler |
+| `samplerComparison` | Present | sampler_comparison (src/nodes/tsl/uniform_texture.rs) | tests/nodes_uniform_textures_wgsl.rs | takes the `DepthTexture` |
 | `textureSize` | Present | texture_size (src/nodes/tsl.rs:7454) | indirect: used by src/nodes/display/box_blur.rs |  |
 | `texture3D` | Present | texture_3d (src/nodes/tsl.rs:5071) | tests/nodes_texture_wgsl.rs, webgpu_volume_perlin (graded) |  |
 | `texture3DLoad` | Present | texture_3d_load (src/nodes/tsl.rs:5842) | tests/nodes_tsl_batch.rs | filterable volumes only, as texture3D; mip 0 only, no level argument |

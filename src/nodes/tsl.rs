@@ -38,6 +38,7 @@ mod lod_transition;
 mod rnoise;
 mod soft_particles;
 mod specular_helpers;
+mod uniform_texture;
 mod utils;
 mod wrappers;
 pub use depth_aware_blur::depth_aware_blur;
@@ -48,6 +49,7 @@ pub use lod_transition::*;
 pub use rnoise::*;
 pub use soft_particles::{soft_particles, SoftParticlesOptions};
 pub use specular_helpers::*;
+pub use uniform_texture::*;
 pub use utils::*;
 pub use wrappers::*;
 
@@ -5014,17 +5016,6 @@ pub fn texture(map: &Texture) -> NodeRef {
     texture_reference(map, None)
 }
 
-/// `uniformTexture( map )` — [`texture`] with a binding of its own, never
-/// shared with another node that reads the same map (`mergeable = false`).
-/// Every call is a new node.
-pub fn uniform_texture(map: &Texture) -> NodeRef {
-    thread_local! {
-        static NEXT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    }
-    let id = NEXT.with(|next| next.replace(next.get() + 1));
-    texture_reference(map, Some(TextureReference::Uniform(id)))
-}
-
 /// `materialReference( property, 'texture' )` — the map in one of a
 /// material's texture slots. `MaterialNode` keeps one node per property, so
 /// every read of a slot shares a binding and no two slots do, even with the
@@ -5034,6 +5025,22 @@ pub(crate) fn material_texture(property: &'static str, map: &Texture) -> NodeRef
 }
 
 fn texture_reference(map: &Texture, reference: Option<TextureReference>) -> NodeRef {
+    texture_in_context(
+        map,
+        TextureSource::Texture2D(map.clone()),
+        reference,
+        texture_matrix_of(map, reference),
+    )
+}
+
+/// `source`, which reads `map`, at the coordinate and level the context gives
+/// it, or its defaults.
+fn texture_in_context(
+    map: &Texture,
+    source: TextureSource,
+    reference: Option<TextureReference>,
+    matrix: NodeRef,
+) -> NodeRef {
     let (get_uv, level) = current_context(|cx| {
         (
             cx.extra.get("getUV").cloned(),
@@ -5045,7 +5052,13 @@ fn texture_reference(map: &Texture, reference: Option<TextureReference>) -> Node
         (SampleMode::Sample, Some(level)) => SampleMode::Level(level),
         (mode, _) => mode,
     };
-    texture_reference_uv(map, reference, uv, mode)
+    NodeRef::new(Node::Texture {
+        texture: Rc::new(source),
+        reference,
+        uv: transformed_uv(uv, matrix),
+        mode,
+        ty: texture_type_for(map),
+    })
 }
 
 /// A texture node without a uv of its own, at the coordinate `getUV` gave it:

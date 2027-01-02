@@ -429,6 +429,9 @@ pub struct NodeProgram {
     /// Kept with the program, so a steady frame reads the list and walks no
     /// graph. See `docs/nodes.md` §57.
     pub(crate) update_before: Vec<UpdateNode>,
+    /// The bound [`TextureSource`]s whose texture can be swapped. The node that
+    /// fills the one they hold is looked up at every draw.
+    pub(crate) texture_slots: Vec<TextureSource>,
     /// `nodeBuilderState.updateNodes`.
     pub(crate) update: Vec<UpdateNode>,
     /// `nodeBuilderState.updateAfterNodes`.
@@ -1738,9 +1741,13 @@ impl NodeBuilder {
         reference: Option<TextureReference>,
     ) -> (String, TextureKind) {
         let stage = self.stage;
-        let (key, kind) = match &**source {
-            TextureSource::Texture2D(t) => (
-                t.id(),
+        // The binding is the slot's; its declaration is its texture's.
+        let value = source.slot_value();
+        let kind = match value.as_ref().unwrap_or(source) {
+            TextureSource::Uniform2D(_) | TextureSource::UniformCube(_) => {
+                unreachable!("three-rs: a texture slot holds a texture, not a slot")
+            }
+            TextureSource::Texture2D(t) => {
                 // `WGSLNodeBuilder.isUnfilterable()`: a `NearestFilter` /
                 // `NearestFilter` colour texture is bound `non-filtering`,
                 // with no sampler, and read with `textureLoad`.
@@ -1757,69 +1764,60 @@ impl NodeBuilder {
                     TextureKind::FloatData2D
                 } else {
                     TextureKind::Float2D
-                },
-            ),
-            TextureSource::Depth(t) => (
-                t.id(),
+                }
+            }
+            TextureSource::Depth(t) => {
                 if self.depth_is_multisampled(t) {
                     TextureKind::DepthMultisampled2D
                 } else {
                     TextureKind::Depth2D
-                },
-            ),
-            TextureSource::ShadowMap(t) => (
-                t.id(),
+                }
+            }
+            TextureSource::ShadowMap(t) => {
                 if t.is_array() {
                     TextureKind::DepthCompare2DArray
                 } else {
                     TextureKind::DepthCompare2D
-                },
-            ),
-            TextureSource::Cube(t) => (t.id(), TextureKind::Cube),
-            TextureSource::DataArray(t) => (t.id(), TextureKind::Float2DArray),
-            TextureSource::Data(t) => (
-                t.id(),
+                }
+            }
+            TextureSource::Cube(_) => TextureKind::Cube,
+            TextureSource::DataArray(_) => TextureKind::Float2DArray,
+            TextureSource::Data(t) => {
                 if t.is_uint() {
                     TextureKind::Uint2D
                 } else {
                     TextureKind::FloatData2D
-                },
-            ),
-            TextureSource::Bones
-            | TextureSource::PreviousBones
-            | TextureSource::SkeletonBones(_) => (source.id(), TextureKind::FloatData2D),
-            TextureSource::CubeDepth(t) => (t.id(), TextureKind::DepthCube),
-            TextureSource::DepthRead(t) => (t.id(), TextureKind::DepthRead2D),
-            TextureSource::CubeDepthRead(t) => (t.id(), TextureKind::DepthReadCube),
-            TextureSource::Texture3D(t) => {
-                if t.is_unfilterable() {
-                    (t.id(), TextureKind::FloatData3D)
-                } else {
-                    (t.id(), TextureKind::Float3D)
                 }
             }
-            TextureSource::Storage(t, access) => (
-                t.id(),
-                TextureKind::Storage {
-                    format: t.format(),
-                    access: *access,
-                    dimension: if t.is_array() {
-                        wgpu::TextureViewDimension::D2Array
-                    } else {
-                        wgpu::TextureViewDimension::D2
-                    },
+            TextureSource::Bones
+            | TextureSource::PreviousBones
+            | TextureSource::SkeletonBones(_) => TextureKind::FloatData2D,
+            TextureSource::CubeDepth(_) => TextureKind::DepthCube,
+            TextureSource::DepthRead(_) => TextureKind::DepthRead2D,
+            TextureSource::CubeDepthRead(_) => TextureKind::DepthReadCube,
+            TextureSource::Texture3D(t) => {
+                if t.is_unfilterable() {
+                    TextureKind::FloatData3D
+                } else {
+                    TextureKind::Float3D
+                }
+            }
+            TextureSource::Storage(t, access) => TextureKind::Storage {
+                format: t.format(),
+                access: *access,
+                dimension: if t.is_array() {
+                    wgpu::TextureViewDimension::D2Array
+                } else {
+                    wgpu::TextureViewDimension::D2
                 },
-            ),
-            TextureSource::Storage3D(t, access, _) => (
-                t.id(),
-                TextureKind::Storage {
-                    format: t.format(),
-                    access: *access,
-                    dimension: wgpu::TextureViewDimension::D3,
-                },
-            ),
+            },
+            TextureSource::Storage3D(t, access, _) => TextureKind::Storage {
+                format: t.format(),
+                access: *access,
+                dimension: wgpu::TextureViewDimension::D3,
+            },
         };
-        let key = (key, source.role(), reference);
+        let key = (source.id(), source.role(), reference);
 
         if let Some((name, kind, slots)) = self.texture_names.get(&key).cloned() {
             let g = self.groups.entry(UniformGroup::Object).or_default();
@@ -2555,7 +2553,9 @@ impl NodeBuilder {
         else {
             unreachable!()
         };
-        let (texture, uv, mode) = (texture.clone(), uv.clone(), mode.clone());
+        let (source, uv, mode) = (texture.clone(), uv.clone(), mode.clone());
+        // The binding is the slot's; how it is read depends on its texture.
+        let texture = source.slot_value().map_or(source.clone(), Rc::new);
         let mode_is_color = matches!(
             mode,
             SampleMode::Sample
@@ -2567,7 +2567,7 @@ impl NodeBuilder {
         ) && matches!(*texture, TextureSource::Texture2D(_))
             || matches!(mode, SampleMode::Sample)
                 && matches!(*texture, TextureSource::Texture3D(_));
-        let (name, kind) = self.texture_slots(&texture, *reference);
+        let (name, kind) = self.texture_slots(&source, *reference);
         let suv = self.generate(&uv);
         // `TextureNode.generate()` builds the snippet as a `vec4` and
         // `format()`s it to the node type: an RG map's `vec2` node
@@ -4808,8 +4808,13 @@ impl NodeBuilder {
         // is its own texture node, so a material that samples a pass has the
         // pass among its update-before nodes. The port's texture node is a
         // bare texture, so the link is looked up by the texture bound.
+        let mut texture_slots = Vec::new();
         for binding in groups.iter().flatten() {
             if let BindingDesc::Texture { source, .. } = binding {
+                if source.slot_value().is_some() {
+                    texture_slots.push(source.clone());
+                    continue;
+                }
                 if let Some(entry) = crate::nodes::frame::texture_update(source.id()) {
                     entry.node.set_up();
                     self.add_update_node(entry);
@@ -4859,6 +4864,7 @@ impl NodeBuilder {
                 || self.stages[Stage::Fragment.index()].subgroups,
             cache_key,
             update_before,
+            texture_slots,
             update,
             update_after,
             reads_velocity,
