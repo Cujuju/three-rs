@@ -26,7 +26,8 @@ import { runScenario } from './controls_reference/run.mjs';
 
 const CONTROLS = {
 	orbit: 'OrbitControls',
-	map: 'MapControls'
+	map: 'MapControls',
+	trackball: 'TrackballControls'
 };
 
 const [ threeDir, control ] = process.argv.slice( 2 );
