@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use super::mtl_loader::array_index;
+
 #[derive(Clone, Debug)]
 pub(super) struct OrderedMap<T> {
     entries: Vec<(String, T)>,
@@ -45,10 +47,23 @@ impl<T> OrderedMap<T> {
         &mut self.entries[self.positions[key]].1
     }
 
+    /// `map.size`.
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
     /// The entries as they were added.
     pub fn iter(&self) -> impl Iterator<Item = (&str, &T)> {
         self.entries
             .iter()
             .map(|(key, value)| (key.as_str(), value))
+    }
+
+    /// The entries as `for ( key in object )` has them: array indices first and
+    /// ascending, then the rest as they were added.
+    pub fn for_in(&self) -> impl Iterator<Item = (&str, &T)> {
+        let mut entries: Vec<_> = self.iter().collect();
+        entries.sort_by_key(|(key, _)| array_index(key).unwrap_or(u32::MAX));
+        entries.into_iter()
     }
 }

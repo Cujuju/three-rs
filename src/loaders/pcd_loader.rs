@@ -490,7 +490,7 @@ pub(super) fn to_uint32(value: f64) -> u32 {
 
 /// `parseInt( s )` with no radix: `0x` after the sign reads base 16, anything
 /// else base 10.
-fn parse_int_auto(s: &str) -> f64 {
+pub(super) fn parse_int_auto(s: &str) -> f64 {
     let trimmed = s.trim_start_matches(is_js_whitespace);
     let (sign, body) = match trimmed.as_bytes().first() {
         Some(b'-') => (-1.0, &trimmed[1..]),

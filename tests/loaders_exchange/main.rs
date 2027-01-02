@@ -10,6 +10,7 @@
 mod amf;
 mod animation;
 mod bvh;
+mod collada;
 mod compressed;
 mod damaged;
 mod dds;
@@ -21,6 +22,7 @@ mod material;
 mod materials;
 mod md2;
 mod mdd;
+mod nodes;
 mod nrrd;
 mod pcd;
 mod pdb;
