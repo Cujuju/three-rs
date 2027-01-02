@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| addons/other | 107 | 29 | 7 | 49 | 22 | 34% |
+| **total** | **1340** | **916** | **138** | **171** | **115** | **75%** |
 
 TSL by family:
 
@@ -884,8 +884,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `VertexNormalsHelper` | Absent | — | — |  |
 | `VertexTangentsHelper` | Absent | — | — |  |
 | `ViewHelper` | Absent | — | — |  |
-| `ColorEnvironment` | Absent | — | — |  |
-| `DebugEnvironment` | Absent | — | — |  |
+| `ColorEnvironment` | Present | ColorEnvironment (src/environments/color_environment.rs) | tests/environments_addons.rs |  |
+| `DebugEnvironment` | Present | DebugEnvironment (src/environments/debug_environment.rs) | tests/environments_addons.rs |  |
 | `RoomEnvironment` | Present | RoomEnvironment (src/environments/room_environment.rs:38) | tests/room_environment.rs; webgpu_postprocessing_sobel |  |
 | `unwrapUVs` | Present | unwrap_uvs (src/addons/utils/unwrap_uvs.rs:185) | tests/addons_unwrap_uvs.rs; webgpu_unwrap (graded) | new at r188 |
 | `GutterFillGenerator` | Present | GutterFillGenerator (src/addons/utils/gutter_fill_generator.rs:60) | tests/baking_pipeline.rs, tests/baking_pipeline_wgsl.rs | new at r188 |
