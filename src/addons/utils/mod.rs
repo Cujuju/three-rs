@@ -4,6 +4,7 @@ mod buffer_geometry_convert;
 mod buffer_geometry_merge;
 mod buffer_geometry_surface;
 mod buffer_geometry_utils;
+pub mod gaussian_splat_utils;
 mod gutter_fill_generator;
 mod impostor_atlas;
 mod impostor_utils;

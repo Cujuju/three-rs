@@ -65,6 +65,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - `TdsLoader`, for Autodesk 3DS files.
 - `PcdLoader`, for Point Cloud Library files: ASCII, binary and compressed.
 - `PdbLoader`, for Protein Data Bank molecules.
+- `SplatLoader`, for `.splat` Gaussian splats, and
+  `addons::utils::gaussian_splat_utils`, the geometry layout the splat
+  formats share.
 
 ### Changed
 
