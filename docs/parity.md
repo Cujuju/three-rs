@@ -15,7 +15,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
 | objects | 14 | 13 | 0 | 0 | 1 | 100% |
 | lights | 11 | 10 | 0 | 0 | 1 | 100% |
-| helpers | 13 | 9 | 4 | 0 | 0 | 69% |
+| helpers | 13 | 12 | 1 | 0 | 0 | 92% |
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 15 | 16 | 3 | 2 | 44% |
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 55 | 4 | 26 | 22 | 65% |
-| **total** | **1340** | **990** | **138** | **97** | **115** | **81%** |
+| addons/other | 107 | 57 | 4 | 24 | 22 | 67% |
+| **total** | **1340** | **995** | **135** | **95** | **115** | **81%** |
 
 TSL by family:
 
@@ -331,12 +331,12 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## helpers
 
-13 rows: 9 Present, 4 Partial, 0 Absent, 0 N.A..
+13 rows: 12 Present, 1 Partial, 0 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
 | `SpotLightHelper` | Present | SpotLightHelper (src/helpers/spot_light_helper.rs:27) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
-| `SkeletonHelper` | Partial | SkeletonHelper (src/helpers/skeleton_helper.rs:35) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 3 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | updateMatrixWorld override is an explicit `update_matrix_world(force)` the caller runs each frame (after the graph update, before render); three's renderer runs it for you, so a scene that only adds the helper and renders draws it with its construction-time vertices, not the bones' current pose; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
+| `SkeletonHelper` | Present | SkeletonHelper (src/helpers/skeleton_helper.rs:35) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 3 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `PointLightHelper` | Present | PointLightHelper (src/helpers/point_light_helper.rs:25) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `HemisphereLightHelper` | Present | HemisphereLightHelper (src/helpers/hemisphere_light_helper.rs:26) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | three's `this.material` is the octahedron's own material, reached here through `mesh`: one object on both sides, so a different access path, not a behaviour gap; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `GridHelper` | Present | GridHelper (src/helpers/grid_helper.rs:22) | tests/scene_webgpu_materials.rs; webgpu_materials, webgpu_particles |  |
@@ -344,8 +344,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `DirectionalLightHelper` | Present | DirectionalLightHelper (src/helpers/directional_light_helper.rs:25) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | three's one material shared by both lines is a clone per line; update() writes both, so it differs only when a caller mutates one line's material directly; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `CameraHelper` | Partial | CameraHelper (src/helpers/camera_helper.rs:27) | webgpu_camera (#[ignore]d, ungraded) | no graded check: webgpu_camera is ignored because three fails its own reference here |
 | `BoxHelper` | Present | BoxHelper (src/helpers/box_helper.rs:31) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | copy() not ported (the port has no Object3D.copy to extend); `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
-| `Box3Helper` | Partial | Box3Helper (src/helpers/box3_helper.rs:32) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | updateMatrixWorld override is an explicit `update_matrix_world(force)` the caller runs each frame (after the graph update, before render); three's renderer runs it for you, so a scene that only adds the helper and renders draws it as a unit box at the origin, not around its box; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
-| `PlaneHelper` | Partial | PlaneHelper (src/helpers/plane_helper.rs:29) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | updateMatrixWorld override is an explicit `update_matrix_world(force)` the caller runs each frame (after the graph update, before render); three's renderer runs it for you, so a scene that only adds the helper and renders draws it without its plane's orientation, offset and size; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
+| `Box3Helper` | Present | Box3Helper (src/helpers/box3_helper.rs:32) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
+| `PlaneHelper` | Present | PlaneHelper (src/helpers/plane_helper.rs:29) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 1 scenario, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `ArrowHelper` | Present | ArrowHelper (src/helpers/arrow_helper.rs:40) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 4 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | copy() not ported (the port has no Object3D.copy to extend); `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 | `AxesHelper` | Present | AxesHelper (src/helpers/axes_helper.rs:17) | tests/helpers_core.rs (three's class under node via tools/helpers_reference.mjs, 2 scenarios, 1e-9, geometry 1e-6 relative; node for node); tests/helpers.rs | `toneMapped: false` dropped (no tone-mapping switch on the port's materials); dispose() not ported (freed on drop) |
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 55 Present, 4 Partial, 26 Absent, 22 N.A..
+107 rows: 57 Present, 4 Partial, 24 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -881,8 +881,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `RectAreaLightHelper` | Present | RectAreaLightHelper (src/addons/helpers.rs) | webgpu_lights_rectarealight (ungraded) |  |
 | `TextureHelper` | N.A. | — | — | WebGL-only |
 | `TextureHelperGPU` | Present | TextureHelper (src/addons/texture_helper.rs:70) | webgpu_rendertarget_2d-array_3d (ungraded); tests/nodes_render_target_layers_wgsl.rs |  |
-| `VertexNormalsHelper` | Absent | — | — |  |
-| `VertexTangentsHelper` | Absent | — | — |  |
+| `VertexNormalsHelper` | Present | addons::helpers::VertexNormalsHelper (src/addons/helpers/vertex_helpers.rs) | tests/addons_vertex_helpers.rs |  |
+| `VertexTangentsHelper` | Present | addons::helpers::VertexTangentsHelper (src/addons/helpers/vertex_helpers.rs) | tests/addons_vertex_helpers.rs |  |
 | `ViewHelper` | Absent | — | — |  |
 | `ColorEnvironment` | Present | ColorEnvironment (src/environments/color_environment.rs) | tests/environments_addons.rs |  |
 | `DebugEnvironment` | Present | DebugEnvironment (src/environments/debug_environment.rs) | tests/environments_addons.rs |  |

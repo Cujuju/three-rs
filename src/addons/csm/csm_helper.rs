@@ -136,10 +136,13 @@ impl CsmHelper {
             };
             let far_verts = &frustum.vertices.far;
 
-            let cascade_line = &mut self.cascade_lines[i];
-            cascade_line.box3.min = far_verts[2];
-            cascade_line.box3.max = far_verts[0];
-            cascade_line.box3.max.z += 1e-4;
+            let cascade_line = &self.cascade_lines[i];
+            {
+                let mut box3 = cascade_line.box3.borrow_mut();
+                box3.min = far_verts[2];
+                box3.max = far_verts[0];
+                box3.max.z += 1e-4;
+            }
 
             {
                 let mut plane = self.cascade_planes[i].borrow_mut();
@@ -154,7 +157,7 @@ impl CsmHelper {
                 plane.scale = size;
             }
 
-            let (group, shadow_line) = &mut self.shadow_lines[i];
+            let (group, shadow_line) = &self.shadow_lines[i];
             self.node.remove(group);
             {
                 let mut object = group.borrow_mut();
@@ -165,11 +168,11 @@ impl CsmHelper {
             group.update_matrix_world(true);
             self.node.attach(group);
 
-            // `Box3Helper.updateMatrixWorld()` runs in the scene's traversal in
-            // three; see `Box3Helper`.
-            shadow_line.box3.min =
-                Vector3::new(shadow_cam.bottom, shadow_cam.left, -shadow_cam.far);
-            shadow_line.box3.max = Vector3::new(shadow_cam.top, shadow_cam.right, -shadow_cam.near);
+            {
+                let mut box3 = shadow_line.box3.borrow_mut();
+                box3.min = Vector3::new(shadow_cam.bottom, shadow_cam.left, -shadow_cam.far);
+                box3.max = Vector3::new(shadow_cam.top, shadow_cam.right, -shadow_cam.near);
+            }
             shadow_line.update_matrix_world(false);
             cascade_line.update_matrix_world(false);
         }

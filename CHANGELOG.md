@@ -123,6 +123,10 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Gyroscope`, `RollerCoaster` geometries and `ConvexObjectBreaker` in
   `addons::misc`.
 - `addons`: port `SceneUtils`, `SceneOptimizer`, `ColorUtils` (colour temperature), and `GeometryCompressionUtils`.
+- `VertexNormalsHelper` and `VertexTangentsHelper` in `addons::helpers`.
+- `Object3D::update_matrix_world_override` and `ObjectRef::update_matrix_world_base`,
+  making `Box3Helper`, `PlaneHelper` and `SkeletonHelper` self-updating during
+  scene world-matrix traversal.
 
 ### Changed
 
@@ -135,6 +139,9 @@ have their own sections after the release they ship with. The format follows [Ke
   the group they returned, and `parse` takes the directory of the textures.
 - A JSON file that is not UTF-8 is an `Error::Json`, where it was an
   `Error::Io`.
+- Breaking: `Box3Helper::box3`, `PlaneHelper::plane` and `PlaneHelper::size`
+  are shared (`Rc<RefCell<_>>` and `Rc<Cell<f64>>`), as three.js shares the
+  caller's object, so that the traversal can read them.
 
 ### Fixed
 

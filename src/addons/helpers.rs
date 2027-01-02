@@ -1,7 +1,11 @@
 //! Ports of `three.js/examples/jsm/helpers/`: `LightProbeGridHelper.js`,
-//! `RectAreaLightHelper.js`, and
-//! `LightProbeHelperGPU.js`, which r188 reduced to a stub when it removed
+//! `RectAreaLightHelper.js`, `VertexNormalsHelper.js`, `VertexTangentsHelper.js`,
+//! and `LightProbeHelperGPU.js`, which r188 reduced to a stub when it removed
 //! `LightProbe` from the renderers.
+
+mod vertex_helpers;
+
+pub use vertex_helpers::{VertexNormalsHelper, VertexTangentsHelper};
 
 use std::rc::Rc;
 

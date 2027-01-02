@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::core::object_ref::{ObjectRef, WeakObjectRef};
-use crate::core::{Layers, ObjectRenderHook, SceneEventListeners};
+use crate::core::{Layers, ObjectRenderHook, SceneEventListeners, UpdateMatrixWorldOverride};
 use crate::math::{Euler, Matrix4, Quaternion, Vector3};
 use crate::objects::{InstancedBufferAttribute, Mesh, Payload};
 
@@ -150,6 +150,10 @@ pub struct Object3D {
     /// group )` — called once per draw of this object after the scene's pass
     /// (and its output pass, if any) has been recorded.
     pub on_after_render: Option<ObjectRenderHook>,
+    /// The `updateMatrixWorld()` override of a subclass such as `PlaneHelper`,
+    /// run by every world-matrix traversal, the renderer's included. `None` is
+    /// `Object3D`'s own method. A clone does not get it.
+    pub update_matrix_world_override: Option<UpdateMatrixWorldOverride>,
 }
 
 impl std::fmt::Debug for Object3D {
@@ -188,6 +192,10 @@ impl std::fmt::Debug for Object3D {
             .field("listeners", &self.listeners)
             .field("on_before_render", &self.on_before_render.is_some())
             .field("on_after_render", &self.on_after_render.is_some())
+            .field(
+                "update_matrix_world_override",
+                &self.update_matrix_world_override.is_some(),
+            )
             .finish()
     }
 }
@@ -229,6 +237,7 @@ impl Default for Object3D {
             listeners: SceneEventListeners::default(),
             on_before_render: None,
             on_after_render: None,
+            update_matrix_world_override: None,
         }
     }
 }
@@ -275,6 +284,7 @@ impl Clone for Object3D {
             listeners: SceneEventListeners::default(),
             on_before_render: None,
             on_after_render: None,
+            update_matrix_world_override: None,
         }
     }
 }
