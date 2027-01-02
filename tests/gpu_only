@@ -49,6 +49,7 @@ three-rs/renderer_external_device
 three-rs/renderer_first_frame_order
 three-rs/renderer_geometry_loft
 three-rs/renderer_half_float_target
+three-rs/renderer_host_canvas
 three-rs/renderer_instance_buffers
 three-rs/renderer_instanced
 three-rs/renderer_instancing_morph

@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`Renderer::set_canvas_texture( texture )`**: a host that owns the final
+  texture has frames drawn straight into it, without `present()`'s extra
+  texture and pass. `read_canvas_pixels()` reports an unsuitable texture as
+  `Error::CanvasTexture`; `render()` panics.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

@@ -77,7 +77,8 @@ impl Renderer {
     ///
     /// Returns false when there is nothing to present yet (no frame rendered).
     pub fn present(&mut self, target: &wgpu::TextureView, format: wgpu::TextureFormat) -> bool {
-        if self.canvas.is_none() {
+        let drawn = |canvas: &super::CanvasTarget| canvas.color.is_some();
+        if !self.canvas.as_ref().is_some_and(drawn) {
             return false;
         }
 
@@ -177,7 +178,7 @@ impl Renderer {
             .canvas
             .as_ref()
             .expect("three-rs: present() returns early when there is no canvas");
-        let canvas_view = canvas.color.create_view(&Default::default());
+        let canvas_view = canvas.color().create_view(&Default::default());
 
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("three-rs present bind group"),

@@ -166,6 +166,12 @@ pub enum Error {
         /// The kernel's own invocation count.
         count: Option<usize>,
     },
+    /// The texture given to `Renderer::set_canvas_texture` cannot be the canvas,
+    /// for example because its size is not the drawing buffer's.
+    CanvasTexture {
+        /// Which requirement it fails.
+        reason: String,
+    },
     /// Reading pixels back off the GPU failed; `reason` is what wgpu said.
     Readback {
         /// What wgpu said.
@@ -303,6 +309,7 @@ impl fmt::Display for Error {
                  before Renderer::new()"
             ),
             Self::Device(source) => write!(f, "cannot create the device: {source}"),
+            Self::CanvasTexture { reason } => write!(f, "canvas texture {reason}"),
             Self::Readback { reason } => write!(f, "cannot read pixels back: {reason}"),
             Self::ComputeDispatch { count, workgroup_size } => write!(f,
                 "cannot dispatch {count} invocations with workgroup size {workgroup_size:?} within the device and u32 index limits"),

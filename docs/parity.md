@@ -495,7 +495,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `StorageInstancedBufferAttribute` | Partial | StorageArray via tsl::instanced_array / storage_data (src/nodes/tsl.rs:6135,6141,6254) | webgpu_instance_points, webgpu_particles | no attribute class; storage buffer is a node-side StorageArray |
 | `IndirectStorageBufferAttribute` | Present | IndirectStorageBufferAttribute (src/core/indirect_storage_buffer_attribute.rs:22) | tests/renderer_compute_indirect.rs; webgpu_struct_drawindirect |  |
 | `InspectorBase` | Absent | — | — | not ported |
-| `CanvasTarget` | Partial | private CanvasTarget (src/renderer/mod.rs:270) | tests/renderer_viewport.rs | private; one canvas per renderer, no setCanvasTarget |
+| `CanvasTarget` | Partial | private CanvasTarget (src/renderer/mod.rs:270) | tests/renderer_viewport.rs, tests/renderer_host_canvas.rs | private; one canvas per renderer, no setCanvasTarget; `domElement` is a host-supplied `wgpu::Texture` (`Renderer::set_canvas_texture`) or one the renderer makes |
 | `BlendMode` | Present | BlendMode (src/materials/blending.rs:170), MrtNode::set_blend_mode (src/nodes/mrt.rs:139) | tests/renderer_blending.rs, webgpu_oit (CustomBlending One/One and Zero/OneMinusSrcColor per MRT attachment) | copy()/clone() are Rust's Copy |
 | `GLSLNodeBuilder` | N.A. | — | — | WebGL-only |
 | `BasicNodeLibrary` | N.A. | — | — | static dispatch |
