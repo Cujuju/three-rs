@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Fixed
+
+- **A node that replaces a dropped one** is no longer drawn as the old one. A
+  new fog, background, environment, MRT or light colour node could be given the
+  old one's memory, and with it the old one's cached program. A new skeleton
+  could miss its first update the same way.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

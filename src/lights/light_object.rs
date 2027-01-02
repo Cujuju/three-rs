@@ -113,8 +113,8 @@ impl std::hash::Hash for LightColorNode {
         std::mem::discriminant(self).hash(state);
         match self {
             Self::Node(node) => node.key().hash(state),
-            Self::Function(function) => (Rc::as_ptr(function) as *const () as usize).hash(state),
-            Self::Build(build) => (Rc::as_ptr(build) as *const () as usize).hash(state),
+            Self::Function(function) => crate::nodes::identity::identity(function).hash(state),
+            Self::Build(build) => crate::nodes::identity::identity(build).hash(state),
         }
     }
 }

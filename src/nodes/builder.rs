@@ -1454,7 +1454,7 @@ impl NodeBuilder {
     fn custom_output(&mut self, node: &NodeRef, custom: &Rc<dyn CustomNode>) -> NodeRef {
         let custom = custom.clone();
         self.add_update_node(UpdateNode::with_reference(
-            Rc::as_ptr(&custom) as *const u8 as usize,
+            crate::nodes::identity::identity(&custom),
             Rc::new(crate::nodes::node::CustomUpdate(custom.clone())),
         ));
         self.output_of(node, |builder| custom.setup(builder))

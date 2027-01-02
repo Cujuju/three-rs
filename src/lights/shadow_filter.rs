@@ -147,7 +147,7 @@ impl std::fmt::Debug for ShadowFilterFn {
 
 impl std::hash::Hash for ShadowFilterFn {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        (Rc::as_ptr(&self.0) as *const () as usize).hash(state);
+        crate::nodes::identity::identity(&self.0).hash(state);
     }
 }
 

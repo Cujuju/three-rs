@@ -857,11 +857,8 @@ struct ComputePipelineEntry {
 ///
 /// three.js keys its compute pipelines on the `ComputeNode` through a
 /// `WeakMap`, so an entry dies with its kernel. The key here is the
-/// statements' addresses ([`compute_flow_key`]); the `Weak`s are what make
-/// that safe without keeping the kernel alive. A `Weak` keeps its node's
-/// allocation (not the node) reserved, so no new node can be given a cached
-/// address while the entry exists, and a lookup checks the entry's nodes are
-/// the flow's own besides.
+/// statements' identities ([`compute_flow_key`]); the `Weak`s say when the
+/// kernel is gone, and a lookup checks the entry's nodes are the flow's own.
 struct ComputeEntry {
     statements: Vec<Weak<crate::nodes::node::Node>>,
     program: Rc<crate::nodes::ComputeProgram>,
@@ -10805,14 +10802,14 @@ fn gather_light_state(
 /// `SkinningNode.update( frame )`: `if ( _frameId.get( skeleton ) ===
 /// frame.frameId ) return;` then `skeleton.update()` — once per frame per
 /// skeleton, whether a draw or a `computeSkinning()` kernel reads it first.
-/// The guard is the node frame's, under the skeleton's address. A free
+/// The guard is the node frame's, under the skeleton's identity. A free
 /// function so it borrows the node frame and nothing else of the renderer.
 fn update_skeleton(
     node_frame: &mut crate::nodes::NodeFrameState,
     skeleton: &Rc<std::cell::RefCell<crate::objects::Skeleton>>,
 ) {
     use crate::nodes::frame::UpdatePhase;
-    let key = Rc::as_ptr(skeleton) as *const u8 as usize;
+    let key = crate::nodes::identity::identity(skeleton);
     if let Some(claim) = node_frame.claim(
         UpdatePhase::Update,
         key,

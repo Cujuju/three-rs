@@ -23,6 +23,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
+use crate::nodes::identity::identity;
 use crate::renderer::Renderer;
 
 /// `NodeUpdateType`: how often a phase runs for one node.
@@ -106,10 +107,10 @@ pub(crate) struct UpdateNode {
 }
 
 impl UpdateNode {
-    /// An entry for `node`, guarded under its own address.
+    /// An entry for `node`, guarded under its own identity.
     pub fn new<T: NodeUpdate + 'static>(node: Rc<T>) -> Self {
         Self {
-            reference: Rc::as_ptr(&node) as *const u8 as usize,
+            reference: identity(&node),
             node,
         }
     }
@@ -124,9 +125,7 @@ impl UpdateNode {
 
 impl std::fmt::Debug for UpdateNode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("UpdateNode")
-            .field(&(self.reference as *const u8))
-            .finish()
+        f.debug_tuple("UpdateNode").field(&self.reference).finish()
     }
 }
 
@@ -360,7 +359,7 @@ thread_local! {
 /// Mark `texture_id` as filled by `node`'s `updateBefore()`: any material
 /// that binds the texture has `node` among its update-before nodes.
 pub(crate) fn register_texture_update<T: NodeUpdate + 'static>(texture_id: usize, node: &Rc<T>) {
-    let reference = Rc::as_ptr(node) as *const u8 as usize;
+    let reference = identity(node);
     let node: Rc<dyn NodeUpdate> = node.clone();
     let weak = Rc::downgrade(&node);
     TEXTURE_UPDATES.with(|map| {
