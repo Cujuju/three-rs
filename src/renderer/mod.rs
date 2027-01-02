@@ -3575,7 +3575,7 @@ impl Renderer {
             .collect();
 
         let camera_uniforms = UniformContext {
-            env_rotation: scene_env_rotation(scene),
+            scene_env_rotation: scene_env_rotation(scene),
             camera_id: camera.id(),
             camera_projection: camera.projection_matrix(),
             camera_projection_inverse: camera.projection_matrix_inverse(),
@@ -5516,27 +5516,20 @@ impl Renderer {
                 material_attenuation_distance: item.material.attenuation_distance,
                 material_attenuation_color: item.material.attenuation_color,
                 material_ao_map_intensity: item.material.ao_map_intensity,
-                // `materialEnvRotation`: the scene's rotation reaches only the
-                // materials that read the scene environment; an own `envMap`
-                // uses `material.envMapRotation`, which is always zero here.
-                env_rotation: if item.material.env_map.is_some() {
-                    Matrix4::identity()
-                } else {
-                    camera_uniforms.env_rotation
-                },
+                // `materialEnvRotation`. A draw without an object never takes
+                // the scene's: a `QuadMesh` has no scene environment, and
+                // `Background.material` has no `envMap` property to be `null`.
+                env_rotation: camera_uniforms
+                    .scene_env_rotation
+                    .filter(|_| item.object.is_some() && !has_own_env_map(&item.material))
+                    .unwrap_or_else(|| env_rotation_matrix(&item.material.env_map_rotation)),
                 material_light_map_intensity: item.material.light_map_intensity,
                 material_point_size: item.material.size,
-                // `materialEnvIntensity`: `material.envMap ?
-                // material.envMapIntensity : scene.environmentIntensity`. The
-                // port's envMap is `pmrem_env`, whose intensity stays 1; the
-                // scene's environment is the draw's `setup.environment`, and
-                // a material's `envNode` takes the scene's intensity too.
-                material_env_intensity: if item.setup.environment.is_some()
-                    || (item.material.env_node.is_some() && item.material.pmrem_env.is_none())
-                {
-                    camera_uniforms.scene_environment_intensity
+                // `materialEnvIntensity`.
+                material_env_intensity: if has_own_env_map(&item.material) {
+                    item.material.env_map_intensity
                 } else {
-                    1.0
+                    camera_uniforms.scene_environment_intensity
                 },
                 tone_mapping_exposure: self.tone_mapping_exposure,
                 material_line_width: item.material.linewidth,
@@ -10836,17 +10829,30 @@ fn update_skeleton(
     }
 }
 
-/// The scene half of three's `materialEnvRotation`:
-/// `makeRotationFromEuler( scene.environmentRotation ).transpose()` while the
-/// scene has an environment (a PMREM or an `environmentNode`), identity
-/// otherwise.
-fn scene_env_rotation(scene: &Scene) -> Matrix4 {
+/// `makeRotationFromEuler( rotation ).transpose()`, as `materialEnvRotation`
+/// holds it.
+fn env_rotation_matrix(rotation: &crate::math::Euler) -> Matrix4 {
     let mut m = Matrix4::identity();
-    if scene.environment.is_some() || scene.environment_node.is_some() {
-        m.make_rotation_from_euler(&scene.environment_rotation)
-            .transpose();
-    }
+    m.make_rotation_from_euler(rotation).transpose();
     m
+}
+
+/// The scene half of three's `materialEnvRotation`, while the scene has an
+/// environment (a PMREM or an `environmentNode`).
+fn scene_env_rotation(scene: &Scene) -> Option<Matrix4> {
+    (scene.environment.is_some() || scene.environment_node.is_some())
+        .then(|| env_rotation_matrix(&scene.environment_rotation))
+}
+
+/// Three's `material.envMap` test: the PMREM on a PBR material, the cube on
+/// any other.
+fn has_own_env_map(material: &MeshBasicNodeMaterial) -> bool {
+    match material.kind {
+        crate::MaterialKind::Standard | crate::MaterialKind::Physical => {
+            material.pmrem_env.is_some()
+        }
+        _ => material.env_map.is_some(),
+    }
 }
 
 #[cfg(test)]

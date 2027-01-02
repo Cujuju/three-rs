@@ -11,6 +11,8 @@ have their own sections after the release they ship with. The format follows [Ke
 - `BatchedMesh::bounding_sphere` and `compute_bounding_sphere`.
 - `polygon_offset`, `polygon_offset_factor` and `polygon_offset_units` on a
   material, as three.js's `polygonOffset*`. `ObjectLoader` reads them.
+- `env_map_intensity` and `env_map_rotation` on a material, as three.js's
+  `envMapIntensity` and `envMapRotation`.
 
 ### Fixed
 
@@ -47,6 +49,9 @@ have their own sections after the release they ship with. The format follows [Ke
   far.
 - `SkinnedMesh::compute_bounding_box` and `compute_bounding_sphere` apply morph
   targets.
+- `Scene::environment_rotation` turns only the materials that read the scene's
+  environment, as in three.js. It also turned a `Background::Pmrem` and a
+  material's own `pmrem_env`.
 
 ## [0.5.0] - 2026-12-30
 

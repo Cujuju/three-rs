@@ -302,7 +302,8 @@ impl std::fmt::Debug for SubclassProperties {
 ///   `material.needsUpdate = true`. Without it the old program keeps drawing.
 /// - a field the program reads as a **uniform** — `color`, `opacity`,
 ///   `specular`, `shininess`, `emissive`, `emissive_intensity`, `metalness`,
-///   `roughness`, `bump_scale`, `displacement_scale`, `displacement_bias`, `rotation`, `reflectivity`, `refraction_ratio` — is uploaded every
+///   `roughness`, `bump_scale`, `displacement_scale`, `displacement_bias`, `rotation`, `reflectivity`, `refraction_ratio`,
+///   `env_map_intensity`, `env_map_rotation` — is uploaded every
 ///   frame and needs nothing, as in three.js.
 /// - `side`, `depth_test`, `depth_write`, `color_write`, the `stencil_*`
 ///   fields and the blend factors are pipeline state, keyed per draw, and need
@@ -351,6 +352,17 @@ pub struct MeshBasicNodeMaterial {
     /// owns the generated atlas; `scene.environment` reaches the same place by
     /// being copied onto every material that has none of its own.
     pub pmrem_env: Option<environment::PmremHandle>,
+    /// `MeshStandardMaterial.envMapIntensity` — scales the light of the
+    /// material's own [`pmrem_env`](Self::pmrem_env). A material without one
+    /// takes [`Scene::environment_intensity`](crate::Scene::environment_intensity)
+    /// instead, as in three.js.
+    pub env_map_intensity: f64,
+    /// `envMapRotation` — turns the material's own
+    /// [`pmrem_env`](Self::pmrem_env) or [`env_map`](Self::env_map). A material
+    /// without one takes
+    /// [`Scene::environment_rotation`](crate::Scene::environment_rotation)
+    /// while the scene has an environment, as in three.js.
+    pub env_map_rotation: crate::math::Euler,
     /// `NodeMaterial.envNode` on a PBR material: a graph over
     /// `pmremTexture()`s, read ahead of the material's `envMap`
     /// ([`pmrem_env`](Self::pmrem_env)) and of the scene's environment.
@@ -1031,6 +1043,8 @@ impl Default for MeshBasicNodeMaterial {
             refraction_ratio: 0.98,
             env_map: None,
             pmrem_env: None,
+            env_map_intensity: 1.0,
+            env_map_rotation: crate::math::Euler::default(),
             env_node: None,
             color_node: None,
             opacity_node: None,
