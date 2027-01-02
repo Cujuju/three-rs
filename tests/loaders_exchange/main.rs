@@ -9,6 +9,7 @@
 
 mod bvh;
 mod describe;
+mod md2;
 mod mdd;
 
 use serde_json::Value;

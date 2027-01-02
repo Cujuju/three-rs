@@ -27,6 +27,11 @@ impl<'a> ByteView<'a> {
         Self { bytes, loader }
     }
 
+    /// `view.byteLength`.
+    pub(super) fn len(&self) -> usize {
+        self.bytes.len()
+    }
+
     /// `new Uint8Array( buffer, offset, length )`.
     pub(super) fn slice(&self, offset: usize, length: usize) -> Result<&'a [u8], Error> {
         offset
@@ -47,6 +52,10 @@ impl<'a> ByteView<'a> {
     }
 
     readers! {
+        u16_le: u16 = from_le_bytes;
+        i16_le: i16 = from_le_bytes;
+        i32_le: i32 = from_le_bytes;
+        f32_le: f32 = from_le_bytes;
         u32_be: u32 = from_be_bytes;
     }
 }
