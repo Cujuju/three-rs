@@ -8454,7 +8454,7 @@ parameter from three's side only for the probes that use neither.
 Natively, `wgsl_source` (`src/renderer/programs.rs`) drops the
 `enable subgroups;` line before naga sees it. naga 30 parses the directive
 but refuses it as unimplemented, and gates the subgroup operations on
-`Capabilities::SUBGROUP` instead.
+`Capabilities::SUBGROUP` instead. It also respells four calls (§84.4).
 
 The fragment stage has three's header:
 `// global` / `diagnostic( off, derivative_uniformity );`, followed by the
@@ -8502,29 +8502,34 @@ invocations in workgroups of 128, each storing `subgroupAdd( 1u )` and
 
 On an adapter without the feature, the test prints why and returns.
 
-### 84.4 What naga 30 cannot run
+### 84.4 What naga 30 cannot take as three writes it
 
-The port's WGSL for these calls matches three's dump. naga 30 cannot run
-three of them natively:
+The port's WGSL for these calls matches three's dump. On a native device
+`wgsl_source` respells four of them for naga 30
+(`src/renderer/subgroups.rs`):
 
 - **`subgroupElect()`.** naga's WGSL front end lists it as a keyword
   (`naga-30.0.1/src/keywords/wgsl.rs:430`), but `lower/mod.rs` has no arm
-  for it. The `subgroupBallot` arm is at `:3675`. So a kernel that calls it
-  fails to parse. The `subgroup_bits` gate checks the text against three's,
-  then validates the same kernel without `subgroupElect` through naga.
+  for it. It becomes `( subgroupExclusiveAdd( 1u ) == 0u )`: WGSL elects the
+  active invocation with the lowest id, which is the one with no active
+  invocation before it.
 - **`subgroupBroadcast`, `subgroupShuffle` and `quadBroadcast` ids.** WGSL
   takes an `i32` or a `u32` id. naga's `validate_subgroup_gather`
-  (`src/valid/function.rs:718`) accepts only `u32`. Three's rules build a
-  JS-number id as an `int`, so a native kernel has to pass a `uint` one; the
-  value, scalar or vector, keeps its type. `subgroup_shuffle_matches_three`
-  and `quad_broadcast_matches_three` check three's `int` ids as text, then
-  validate a `u32` variant; `subgroup_vector_id_matches_three` runs a `vec4`
-  with a `uint` id through both.
-  `subgroupBroadcast` and `quadBroadcast` also need a constant id. Three's
-  `int`-from-number rule gives them one.
+  (`src/valid/function.rs:718`) accepts only `u32`, and three's rules build a
+  JS-number id as an `int`. The id becomes `u32( id )`, which keeps a
+  constant one constant, as `subgroupBroadcast` and `quadBroadcast` need.
 
-These three rows are Partial. The other subgroup functions pass naga with
-`Capabilities::SUBGROUP`.
+The respelling reads calls, not text: it skips comments, matches brackets and
+does not take a template's commas for an argument's. It runs only on a module
+with the `enable subgroups;` line.
+
+`tests/nodes_tsl_batch.rs` gates the builder's text against three's, and
+validates the kernels through naga without `subgroupElect` and with `u32` ids.
+`elections_and_gathers_run_on_the_device` in
+`tests/renderer_compute_subgroups.rs` runs all four, with `int` and `uint`
+ids and `vec2` values, against each invocation's own `subgroupIndex` and
+`invocationSubgroupIndex`. It skips the value checks where a subgroup is
+smaller than a quad.
 
 ### 84.5 `quadBroadcast`'s arity
 

@@ -330,6 +330,9 @@ have their own sections after the release they ship with. The format follows [Ke
   a copy for each, so the outer draw no longer reads the nested frame.
 - A transmissive material can be drawn into a render target whose size or
   format is not the canvas's. The copy it refracts was always the canvas's.
+- `subgroup_elect`, and `subgroup_broadcast`, `subgroup_shuffle` and
+  `quad_broadcast` with an `int` id, run on a native device. naga refused the
+  module before.
 
 ## [0.5.0] - 2026-12-30
 

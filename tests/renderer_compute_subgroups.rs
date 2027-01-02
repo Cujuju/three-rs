@@ -11,8 +11,9 @@
 //! no bounds check, so its tail invocations run (`docs/nodes.md` §84.6).
 
 use three_rs::nodes::tsl::{
-    atomic_add, if_then, instance_index, instanced_array, subgroup_add, subgroup_size, uint,
-    workgroup_barrier,
+    atomic_add, if_then, instance_index, instanced_array, invocation_subgroup_index,
+    quad_broadcast, subgroup_add, subgroup_broadcast, subgroup_elect, subgroup_index,
+    subgroup_shuffle, subgroup_size, uint, vec2_join, workgroup_barrier,
 };
 use three_rs::nodes::{ComputeFlow, Type};
 use three_rs::{Renderer, RendererParameters};
@@ -55,6 +56,107 @@ fn subgroup_add_of_ones_is_the_subgroup_size() {
     );
     assert!(sizes.iter().all(|&s| s == size), "{sizes:?}");
     assert_eq!(sums, sizes, "subgroupAdd( 1u ) per invocation");
+}
+
+/// The calls naga 30 cannot take as three writes them: `subgroupElect()`, and
+/// the gathers with an `int` id, of scalars and of vectors.
+#[test]
+fn elections_and_gathers_run_on_the_device() {
+    const COUNT: usize = 256;
+    const GROUP: usize = 128;
+    /// A quad's invocations are consecutive in the subgroup.
+    const QUAD: u32 = 4;
+    const LANE: u32 = 1;
+    const QUAD_LANE: u32 = 2;
+
+    let mut renderer =
+        Renderer::new(RendererParameters::default()).expect("a wgpu adapter and device");
+    if !renderer.features().contains(wgpu::Features::SUBGROUP) {
+        eprintln!(
+            "renderer_compute_subgroups: skipped, the device has no wgpu::Features::SUBGROUP"
+        );
+        return;
+    }
+
+    let words = || instanced_array(COUNT, Type::U32);
+    let pairs = || instanced_array(COUNT, Type::Vec2);
+    let (subgroup, lane, size, elected) = (words(), words(), words(), words());
+    let (broadcast, shuffled, quad) = (pairs(), pairs(), pairs());
+    let index = instance_index();
+    let value = || {
+        let i = instance_index().to(Type::F32);
+        vec2_join(vec![i.clone(), i.mul(-1.0)])
+    };
+    // A `float` id is built as an `int`.
+    let neighbour = invocation_subgroup_index()
+        .bit_xor(uint(LANE))
+        .to(Type::F32);
+    let mut flow = ComputeFlow::new(
+        vec![
+            workgroup_barrier(),
+            subgroup.element(index.clone()).assign(subgroup_index()),
+            lane.element(index.clone())
+                .assign(invocation_subgroup_index()),
+            size.element(index.clone()).assign(subgroup_size()),
+            elected
+                .element(index.clone())
+                .assign(subgroup_elect().to(Type::U32)),
+            broadcast
+                .element(index.clone())
+                .assign(subgroup_broadcast(value(), uint(LANE))),
+            shuffled
+                .element(index.clone())
+                .assign(subgroup_shuffle(value(), neighbour)),
+            quad.element(index)
+                .assign(quad_broadcast(value(), QUAD_LANE as f64)),
+        ],
+        COUNT,
+    );
+    flow.workgroup_size = [GROUP as u32, 1, 1];
+    renderer.compute(&flow).unwrap();
+
+    let [subgroup, lane, size, elected] =
+        [subgroup, lane, size, elected].map(|a| renderer.read_storage_buffer_u32(&a).unwrap());
+    let [broadcast, shuffled, quad] =
+        [broadcast, shuffled, quad].map(|a| renderer.read_storage_buffer(&a).unwrap());
+    eprintln!(
+        "adapter {:?}, SUBGROUP enabled, subgroup size {}, quad size {QUAD}",
+        renderer.adapter_info(),
+        size[0]
+    );
+    if size[0] < QUAD {
+        eprintln!(
+            "renderer_compute_subgroups: skipped, subgroups of {}",
+            size[0]
+        );
+        return;
+    }
+    // Who holds `lane` in invocation `i`'s subgroup.
+    let holder = |i: usize, wanted: u32| {
+        (0..COUNT)
+            .find(|&j| j / GROUP == i / GROUP && subgroup[j] == subgroup[i] && lane[j] == wanted)
+            .expect("every subgroup is full")
+    };
+    for i in 0..COUNT {
+        let pair = |array: &[f32]| [array[i * 2], array[i * 2 + 1]];
+        let of = |j: usize| [j as f32, -(j as f32)];
+        assert_eq!(elected[i], (lane[i] == 0) as u32, "subgroupElect, {i}");
+        assert_eq!(
+            pair(&broadcast),
+            of(holder(i, LANE)),
+            "subgroupBroadcast, {i}"
+        );
+        assert_eq!(
+            pair(&shuffled),
+            of(holder(i, lane[i] ^ LANE)),
+            "subgroupShuffle, {i}"
+        );
+        assert_eq!(
+            pair(&quad),
+            of(holder(i, lane[i] / QUAD * QUAD + QUAD_LANE)),
+            "quadBroadcast, {i}"
+        );
+    }
 }
 
 /// `BarrierNode.setup()` drops the bounds check, and the dispatch is still

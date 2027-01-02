@@ -162,10 +162,14 @@ struct VertexLayout {
 /// directive but refuses it as not yet implemented
 /// (`front/wgsl/parse/directive/enable_extension.rs`), and gates the
 /// subgroup builtins on the device's `SUBGROUP` capability instead — so a
-/// native build drops the line, and only that line, before naga sees it.
+/// native build drops the line before naga sees it, and respells the calls
+/// naga cannot take (`subgroups::lower`).
 fn wgsl_source(wgsl: &str) -> wgpu::ShaderSource<'static> {
     #[cfg(not(target_arch = "wasm32"))]
-    let wgsl = wgsl.replacen("enable subgroups;\n", "", 1);
+    let wgsl = match wgsl.split_once("enable subgroups;\n") {
+        Some((before, after)) => super::subgroups::lower(&format!("{before}{after}")),
+        None => wgsl.to_string(),
+    };
     #[cfg(target_arch = "wasm32")]
     let wgsl = wgsl.to_string();
     wgpu::ShaderSource::Wgsl(wgsl.into())

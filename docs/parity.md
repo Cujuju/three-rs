@@ -21,13 +21,13 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 13 | 2 | 1 | 2 | 81% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
-| nodes | 142 | 115 | 18 | 3 | 6 | 85% |
-| tsl | 702 | 619 | 50 | 8 | 25 | 91% |
+| nodes | 142 | 116 | 17 | 3 | 6 | 85% |
+| tsl | 702 | 623 | 46 | 8 | 25 | 92% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
-| **total** | **1340** | **1048** | **110** | **68** | **114** | **85%** |
+| **total** | **1340** | **1053** | **105** | **68** | **114** | **86%** |
 
 TSL by family:
 
@@ -40,7 +40,7 @@ TSL by family:
 | lighting/material | 122 | 111 | 9 | 2 | 0 |
 | accessors | 99 | 86 | 9 | 3 | 1 |
 | display/postprocessing | 81 | 76 | 4 | 1 | 0 |
-| compute/storage | 54 | 46 | 8 | 0 | 0 |
+| compute/storage | 54 | 50 | 4 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
 | utils | 87 | 58 | 17 | 0 | 12 |
 
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 115 Present, 18 Partial, 3 Absent, 6 N.A..
+142 rows: 116 Present, 17 Partial, 3 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -595,7 +595,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BarrierNode` | Present | Node::Barrier (src/nodes/node.rs), workgroup_barrier, texture_barrier (src/nodes/tsl.rs:6860,6871) | tests/nodes_compute_indirect_wgsl.rs, tests/nodes_tsl_batch.rs | `setup()`'s `allowEarlyReturns`/`allowGlobalVariables = false` ported: no bounds check, vars local to `main` (docs/nodes.md §84.6) |
 | `ComputeBuiltinNode` | Present | Builtin::WorkgroupId/LocalId/GlobalId/NumWorkgroups/SubgroupSize (src/nodes/node.rs) | tests/nodes_compute_wgsl.rs, tests/nodes_tsl_batch.rs |  |
 | `ComputeNode` | Present | compute_node (src/nodes/tsl.rs:6432) | webgpu_compute_points |  |
-| `SubgroupFunctionNode` | Partial | Node::Subgroup (src/nodes/node.rs), src/nodes/tsl/gpgpu.rs | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | every method ported and its WGSL gated; naga 30 cannot run `subgroupElect` or a non-`u32` broadcast/shuffle id (docs/nodes.md §84.4) |
+| `SubgroupFunctionNode` | Present | Node::Subgroup (src/nodes/node.rs), src/nodes/tsl/gpgpu.rs | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | every method ported and its WGSL gated; four calls are respelled for naga 30 on a native device (docs/nodes.md §84.4) |
 | `WorkgroupInfoNode` | Present | Node::Workgroup (src/nodes/node.rs), workgroup_array (src/nodes/tsl.rs:6830) | tests/nodes_compute_indirect_wgsl.rs |  |
 | `AmbientLightNode` | Present | ambient_lights (src/materials/phong.rs:1052) | webgpu_materials_toon |  |
 | `AnalyticLightNode` | Present | setup_light (src/materials/phong.rs:581) | webgpu_lights_phong |  |
@@ -1565,9 +1565,9 @@ Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `passTexture`, `projec
 
 ### compute/storage
 
-46 of 54 applicable present (8 Partial, 0 Absent, 0 N.A.).
+50 of 54 applicable present (4 Partial, 0 Absent, 0 N.A.).
 
-Partial: `globalId`, `localId`, `storageBarrier`, `subgroupElect`, `subgroupBroadcast`, `subgroupShuffle`, `quadBroadcast`, `storageStruct`.
+Partial: `globalId`, `localId`, `storageBarrier`, `storageStruct`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1598,7 +1598,7 @@ Partial: `globalId`, `localId`, `storageBarrier`, `subgroupElect`, `subgroupBroa
 | `atomicAnd` | Present | atomic_and (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
 | `atomicOr` | Present | atomic_or (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
 | `atomicXor` | Present | atomic_xor (src/nodes/tsl.rs) | indirect: used by src/nodes/tsl.rs |  |
-| `subgroupElect` | Partial | subgroup_elect (src/nodes/tsl/gpgpu.rs:36) | tests/nodes_tsl_batch.rs | WGSL matches three's, but naga 30 has no lowering for it (only a keyword, naga-30.0.1/src/keywords/wgsl.rs), so it cannot run natively |
+| `subgroupElect` | Present | subgroup_elect (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | as `subgroupAdd`; a native device is given its definition, which naga 30 can take (docs/nodes.md §84.4) |
 | `subgroupBallot` | Present | subgroup_ballot (src/nodes/tsl/gpgpu.rs:42) | tests/nodes_tsl_batch.rs | needs wgpu `SUBGROUP` (requested when the adapter has it; without it the kernel is skipped with three's message, and the web build never has it); docs/nodes.md §84 |
 | `subgroupAdd` | Present | subgroup_add (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | needs wgpu `SUBGROUP` (requested when the adapter has it; without it the kernel is skipped with three's message, and the web build never has it); docs/nodes.md §84 |
 | `subgroupInclusiveAdd` | Present | subgroup_inclusive_add (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
@@ -1617,12 +1617,12 @@ Partial: `globalId`, `localId`, `storageBarrier`, `subgroupElect`, `subgroupBroa
 | `quadSwapX` | Present | quad_swap_x (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
 | `quadSwapY` | Present | quad_swap_y (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
 | `quadSwapDiagonal` | Present | quad_swap_diagonal (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
-| `subgroupBroadcast` | Partial | subgroup_broadcast (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | WGSL matches three's; naga 30 takes only a `u32` id (naga-30.0.1/src/valid/function.rs), so natively any scalar value with a `u32` id runs, at the cost of converting the value to `u32` (the id's type wins `getInputType()`'s tie); a vector value fails, and three's `int` ids do not run |
-| `subgroupShuffle` | Partial | subgroup_shuffle (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupBroadcast`: three's `int` ids fail naga 30's `u32`-only gather index |
+| `subgroupBroadcast` | Present | subgroup_broadcast (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | as `subgroupAdd`; a native device is given the id as a `u32`, the only type naga 30 takes (docs/nodes.md §84.4) |
+| `subgroupShuffle` | Present | subgroup_shuffle (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | as `subgroupBroadcast` |
 | `subgroupShuffleXor` | Present | subgroup_shuffle_xor (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
 | `subgroupShuffleUp` | Present | subgroup_shuffle_up (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
 | `subgroupShuffleDown` | Present | subgroup_shuffle_down (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs | as `subgroupAdd` |
-| `quadBroadcast` | Partial | quad_broadcast (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs (naga only) | three cannot build it (`setParameterLength( 1 )`, SubgroupFunctionNode.js:591, then `generate()` throws on the missing id), so no fixture; the port takes the id WGSL needs, with `subgroupBroadcast`'s `u32`-only gap |
+| `quadBroadcast` | Present | quad_broadcast (src/nodes/tsl/gpgpu.rs) | tests/nodes_tsl_batch.rs, tests/renderer_compute_subgroups.rs | as `subgroupBroadcast`; takes the two parameters r188 declares (docs/nodes.md §84.5) |
 | `atomicExchange` | Present | atomic_exchange (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs | new at r188 |
 | `storageStruct` | Partial | storage_struct (src/nodes/tsl.rs:6625) | webgpu_struct_drawindirect (graded) | new at r188; one struct per binding |
 
