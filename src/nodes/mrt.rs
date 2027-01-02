@@ -277,7 +277,7 @@ impl Hash for MrtNode {
                 // `set_deferred` calls therefore key distinct programs even if
                 // the closures would agree — and the *material* state the
                 // closure reads is already in the key by other fields.
-                MrtValue::Deferred(build) => Rc::as_ptr(build).cast::<()>().hash(state),
+                MrtValue::Deferred(build) => crate::nodes::identity::identity(build).hash(state),
             }
         }
     }

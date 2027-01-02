@@ -29,8 +29,10 @@ returns a replacement node, `TempNode` caches its generated snippet on itself,
 `nodeData[ node.uuid ][ shaderStage ]`. Three trade-offs, decided as follows.
 
 *Identity without an arena.* All of that per-node state is keyed on node
-identity. `Rc::as_ptr` is a stable `usize` key, so the builder keeps
-`HashMap<(usize, Stage), NodeData>` and nodes need no mutable fields at all. An
+identity. `NodeRef::key()` is a number no other node is ever given, so the
+builder keeps `HashMap<(usize, Stage), NodeData>` and nodes need no mutable
+fields at all. (It was the node's address, which a later node can have: the
+program caches outlive the nodes.) An
 arena with `NodeId`s would give the same keys but forces every TSL function to
 take the arena (or a thread-local), which destroys the reading order of ported
 example code. `Rc<RefCell<dyn Node>>` would model Three literally but re-enters
@@ -72,7 +74,7 @@ is how Three gets `nodeVar0 = textureSample(...)` ahead of three uses of it in
 *`getCacheKey()`.* A recursive hash over the variant discriminant plus child
 keys plus the *identity* of uniform/texture/attribute slots (not their values) —
 so two materials with the same graph shape share a program, and changing a
-uniform's value never rebuilds. Memoised per `Rc::as_ptr` in the program cache.
+uniform's value never rebuilds. Memoised per node in the program cache.
 
 *Stacks and `Fn()`.* `builder.addStack()` / `removeStack()` become a
 `Vec<Vec<NodeRef>>` of statement lists on the builder; `Node::Stack` holds the
@@ -2191,7 +2193,7 @@ stores a closure instead of a node, and `MRTNode.setup()`'s port
 scene_mrt.set_deferred("normal", || pack_normal_to_rgb(normal_view()));
 ```
 
-`MrtNode`'s `Hash` takes the closure's `Rc` address, not its result: resolving
+`MrtNode`'s `Hash` takes the closure's identity, not its result: resolving
 it to hash it would build nodes outside any material's setup, the very thing it
 exists to avoid.
 
@@ -10021,7 +10023,7 @@ it builds a material, so the trait has a method for each half:
 
 The returned lights are three's `LwLight`s. Their uniforms are keyed on the
 index after the light list, so they need no slot in the scene. The material sees
-`ShadowMap::Base`, whose hash is the node's address, its `cache_key()` and the
+`ShadowMap::Base`, whose hash is the node's identity, its `cache_key()` and the
 inner maps.
 
 ### 102.2 `CSMShadowNode`

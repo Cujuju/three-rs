@@ -417,11 +417,11 @@ impl MeshBasicNodeMaterial {
         }
         lighting_model
             .as_ref()
-            .map(|model| Rc::as_ptr(model).cast::<u8>())
+            .map(crate::nodes::identity::identity)
             .hash(&mut state);
         subclass
             .as_ref()
-            .map(|subclass| Rc::as_ptr(&subclass.0).cast::<u8>())
+            .map(|subclass| crate::nodes::identity::identity(&subclass.0))
             .hash(&mut state);
         kind.hash(&mut state);
         pmrem_env.hash(&mut state);

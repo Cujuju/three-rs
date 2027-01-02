@@ -1,8 +1,8 @@
 //! Port of `three.js/src/nodes/core/` — the node graph itself.
 //!
 //! Three's nodes are mutable JS objects that grow builder state as they are
-//! visited. Here a node is an immutable `Rc<Node>`; `Rc::as_ptr` gives it a
-//! stable identity, and every piece of per-build state the builder would have
+//! visited. Here a node is an immutable `Rc<Node>` with a number of its own
+//! for an identity, and every piece of per-build state the builder would have
 //! hung off the node (usage count, property name, varying slot, uniform slot)
 //! lives in the builder keyed by that identity. See `docs/nodes.md` §1.
 
@@ -2636,28 +2636,41 @@ pub enum Node {
 }
 
 /// A handle on a node. Fluent TSL methods hang off this; see `tsl.rs`.
-#[derive(Clone, Debug)]
-pub struct NodeRef(Rc<Node>);
+#[derive(Clone)]
+pub struct NodeRef {
+    node: Rc<Node>,
+    id: usize,
+}
+
+impl std::fmt::Debug for NodeRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("NodeRef").field(&self.node).finish()
+    }
+}
 
 impl NodeRef {
     /// Wraps a node in a new handle.
     pub fn new(node: Node) -> Self {
-        NodeRef(Rc::new(node))
+        NodeRef {
+            node: Rc::new(node),
+            id: crate::nodes::identity::next_identity(),
+        }
     }
 
     /// The `Rc<Node>` this handle wraps.
     pub fn as_rc(&self) -> &Rc<Node> {
-        &self.0
+        &self.node
     }
 
     /// The `Node` this handle wraps.
     pub fn node(&self) -> &Node {
-        &self.0
+        &self.node
     }
 
-    /// The identity the builder keys its per-node state on.
+    /// The identity the builder keys its per-node state on, and the renderer
+    /// its programs: no other node ever has it, in use or dropped.
     pub fn key(&self) -> usize {
-        Rc::as_ptr(&self.0) as *const u8 as usize
+        self.id
     }
 
     /// `ConstNode.isWeak`: the value of a bare number, which has no type of its
@@ -2673,7 +2686,7 @@ impl NodeRef {
 
     /// `Node.getNodeType( builder )`.
     pub fn ty(&self) -> Type {
-        match &*self.0 {
+        match &*self.node {
             Node::Const { ty, .. } => *ty,
             Node::ConstArray { element_ty, .. } | Node::Array { element_ty, .. } => *element_ty,
             Node::ArrayVar { element_ty, .. } => *element_ty,

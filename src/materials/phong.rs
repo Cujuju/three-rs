@@ -315,22 +315,22 @@ pub struct RectAreaLightData {
 pub struct ShadowBaseNodeRef(pub std::rc::Rc<dyn ShadowBaseNode>);
 
 impl ShadowBaseNodeRef {
-    fn address(&self) -> usize {
-        std::rc::Rc::as_ptr(&self.0).cast::<u8>() as usize
+    fn identity(&self) -> usize {
+        crate::nodes::identity::identity(&self.0)
     }
 }
 
 impl std::fmt::Debug for ShadowBaseNodeRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("ShadowBaseNodeRef")
-            .field(&self.address())
+            .field(&self.identity())
             .finish()
     }
 }
 
 impl std::hash::Hash for ShadowBaseNodeRef {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        self.address().hash(state);
+        self.identity().hash(state);
         self.0.cache_key().hash(state);
     }
 }
