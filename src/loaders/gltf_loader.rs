@@ -44,9 +44,8 @@
 //! that merely uses it loads without it, as in three.
 //!
 //! Not ported (explicit TODOs): every other extension (among them
-//! `KHR_lights_punctual`, `EXT_texture_avif` and
-//! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
-//! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
+//! `KHR_lights_punctual` and `EXT_texture_avif`), `CUBICSPLINE` interpolation
+//! (needs `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
 //! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
 //! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
 //! which load as if they were `TRIANGLES`.
@@ -68,8 +67,10 @@ use crate::loaders::meshopt::{self, Filter as MeshoptFilter, Mode as MeshoptMode
 use crate::loaders::{Ktx2Loader, TextureLoader};
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::ColorSpace;
-use crate::math::{Color, Matrix4, Vector2};
-use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
+use crate::math::{Color, Matrix4, Quaternion, Vector2, Vector3};
+use crate::objects::{
+    Bone, InstancedBufferAttribute, InstancedMesh, Line, Mesh, Skeleton, SkinnedMesh,
+};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
 
 /// `WEBGL_CONSTANTS` component types and `WEBGL_COMPONENT_TYPES`.
@@ -454,6 +455,19 @@ pub struct GltfPrimitive {
     pub morph_target_dictionary: Vec<(String, usize)>,
     /// `primitive.mode`.
     mode: usize,
+    /// `EXT_mesh_gpu_instancing`: per-instance TRS, `_COLOR_0`, and custom
+    /// attributes for this primitive's node, if any.
+    instancing: Option<Rc<GpuInstancing>>,
+}
+
+/// Decoded `EXT_mesh_gpu_instancing` attributes for a glTF node.
+struct GpuInstancing {
+    count: usize,
+    translation: Option<Vec<f64>>,
+    rotation: Option<Vec<f64>>,
+    scale: Option<Vec<f64>>,
+    color: Option<(Vec<f32>, usize)>,
+    custom: Vec<(String, BufferAttribute)>,
 }
 
 /// `WEBGL_CONSTANTS.LINES`.
@@ -1118,7 +1132,12 @@ impl GltfLoader {
                 continue;
             };
             let skin = json_usize(node_def, "skin");
-            primitives.extend(self.load_mesh(mesh, &nodes[index], skin)?);
+            let instancing = if skin.is_none() {
+                self.load_gpu_instancing(node_def, mesh)?
+            } else {
+                None
+            };
+            primitives.extend(self.load_mesh(mesh, &nodes[index], skin, instancing)?);
         }
 
         // `SkinnedMesh.bind`: the skeletons' bind matrices come from the node's
@@ -1165,6 +1184,47 @@ impl GltfLoader {
             }
 
             let Some(skin) = primitive.skin else {
+                if let Some(instancing) = &primitive.instancing {
+                    let mut geometry = primitive.geometry.clone();
+                    if !instancing.custom.is_empty() {
+                        let mut cloned = (*geometry).clone();
+                        for (name, attr) in &instancing.custom {
+                            cloned.set_attribute(name, attr.clone());
+                        }
+                        geometry = Rc::new(cloned);
+                    }
+                    let mut instanced = InstancedMesh::of(geometry, material, instancing.count);
+                    instanced.mesh.morph_target_influences =
+                        primitive.morph_target_influences.borrow().clone();
+                    let mut matrix = Matrix4::identity();
+                    for i in 0..instancing.count {
+                        let p = match &instancing.translation {
+                            Some(v) => Vector3::new(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]),
+                            None => Vector3::ZERO,
+                        };
+                        let q = match &instancing.rotation {
+                            Some(v) => {
+                                Quaternion::new(v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3])
+                            }
+                            None => Quaternion::default(),
+                        };
+                        let s = match &instancing.scale {
+                            Some(v) => Vector3::new(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]),
+                            None => Vector3::new(1.0, 1.0, 1.0),
+                        };
+                        matrix.compose(&p, &q, &s);
+                        instanced.set_matrix_at(i, &matrix);
+                    }
+                    if let Some((values, item_size)) = &instancing.color {
+                        instanced.instance_color =
+                            Some(InstancedBufferAttribute::new(values.clone(), *item_size));
+                    }
+                    let mut object = node.borrow_mut();
+                    object.object_type = "InstancedMesh";
+                    object.payload = crate::objects::Payload::InstancedMesh(instanced);
+                    continue;
+                }
+
                 // `createNodeMesh` → `loadMesh`'s `new Mesh( geometry, material
                 // )`. three.js builds the mesh and `_loadNodeShallow` then
                 // *becomes* it (`objects.length === 1` → `node = objects[ 0 ]`,
@@ -1278,12 +1338,87 @@ impl GltfLoader {
         scenes
     }
 
+    /// `GLTFMeshGpuInstancing.createNodeMesh`: decode per-instance attributes
+    /// when every primitive of `mesh_index` is a triangle mode.
+    fn load_gpu_instancing(
+        &self,
+        node_def: &Value,
+        mesh_index: usize,
+    ) -> Result<Option<Rc<GpuInstancing>>, Error> {
+        let Some(attrs_def) = node_def
+            .pointer("/extensions/EXT_mesh_gpu_instancing/attributes")
+            .and_then(Value::as_object)
+        else {
+            return Ok(None);
+        };
+        if attrs_def.is_empty() {
+            return Ok(None);
+        }
+
+        // Three.js skips instancing when any primitive is not a triangle mode.
+        let primitives = self
+            .json
+            .pointer(&format!("/meshes/{mesh_index}/primitives"))
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for prim in primitives {
+            let mode = json_usize(prim, "mode").unwrap_or(TRIANGLES);
+            if !matches!(mode, 4..=6) {
+                return Ok(None);
+            }
+        }
+
+        let mut count = None;
+        let mut translation = None;
+        let mut rotation = None;
+        let mut scale = None;
+        let mut color = None;
+        let mut custom = Vec::new();
+
+        for (name, accessor_val) in attrs_def {
+            let Some(accessor_idx) = accessor_val.as_u64().map(|v| v as usize) else {
+                continue;
+            };
+            let (values, item_size) = self.accessor(accessor_idx)?;
+            let attr_count = values.len().checked_div(item_size).unwrap_or(0);
+            if count.is_none() {
+                count = Some(attr_count);
+            }
+            match name.as_str() {
+                "TRANSLATION" => translation = Some(values),
+                "ROTATION" => rotation = Some(values),
+                "SCALE" => scale = Some(values),
+                "_COLOR_0" => {
+                    color = Some((values.iter().map(|&v| v as f32).collect(), item_size));
+                }
+                _ => {
+                    let floats: Vec<f32> = values.iter().map(|&v| v as f32).collect();
+                    custom.push((
+                        name.clone(),
+                        BufferAttribute::new_instanced(floats, item_size),
+                    ));
+                }
+            }
+        }
+
+        Ok(Some(Rc::new(GpuInstancing {
+            count: count.unwrap_or(0),
+            translation,
+            rotation,
+            scale,
+            color,
+            custom,
+        })))
+    }
+
     /// `GLTFParser.loadMesh` + `loadGeometries` + `addPrimitiveAttributes`.
     fn load_mesh(
         &mut self,
         index: usize,
         node: &ObjectRef,
         skin: Option<usize>,
+        instancing: Option<Rc<GpuInstancing>>,
     ) -> Result<Vec<GltfPrimitive>, Error> {
         let mesh_def = self
             .json
@@ -1448,6 +1583,7 @@ impl GltfLoader {
                     .map(|(i, name)| (name, i))
                     .collect(),
                 mode: json_usize(primitive, "mode").unwrap_or(TRIANGLES),
+                instancing: instancing.clone(),
             });
         }
 
@@ -2702,6 +2838,7 @@ fn json_usize(value: &Value, key: &str) -> Option<usize> {
 /// cover. The geometry-rewriting extensions `KHR_draco_mesh_compression`,
 /// `EXT_meshopt_compression` and `KHR_mesh_quantization` are all here.
 const SUPPORTED_EXTENSIONS: &[&str] = &[
+    "EXT_mesh_gpu_instancing",
     "EXT_meshopt_compression",
     "EXT_texture_webp",
     "KHR_draco_mesh_compression",

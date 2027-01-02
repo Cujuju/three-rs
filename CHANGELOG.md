@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `GltfLoader`: support `EXT_mesh_gpu_instancing` (composing per-instance TRS matrices onto `InstancedMesh`, `_COLOR_0` → `instance_color`, and custom instanced attributes on geometry).
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

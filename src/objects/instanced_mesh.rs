@@ -233,10 +233,20 @@ impl InstancedMesh {
             object_type: "InstancedMesh",
             ..Default::default()
         };
+        object.payload = Payload::InstancedMesh(Self::of(geometry, Some(material), count));
+        object.into_node()
+    }
+
+    /// Build an `InstancedMesh` payload value with identity instance matrices.
+    pub(crate) fn of(
+        geometry: Rc<BufferGeometry>,
+        material: Option<MeshBasicNodeMaterial>,
+        count: usize,
+    ) -> Self {
         let mut instanced = Self {
             mesh: Mesh {
                 geometry,
-                material: Some(material),
+                material,
                 materials: Vec::new(),
                 morph_target_influences: Vec::new(),
                 line_segments: None,
@@ -256,8 +266,7 @@ impl InstancedMesh {
         for i in 0..count {
             instanced.set_matrix_at(i, &identity);
         }
-        object.payload = Payload::InstancedMesh(instanced);
-        object.into_node()
+        instanced
     }
 
     /// `InstancedMesh.getMatrixAt( index, matrix )` —
