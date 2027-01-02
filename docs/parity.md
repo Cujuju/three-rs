@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 21 | 7 | 45 | 0 | 29% |
+| addons/loaders | 73 | 22 | 7 | 44 | 0 | 30% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **928** | **140** | **157** | **115** | **76%** |
+| addons/other | 107 | 28 | 7 | 50 | 22 | 33% |
+| **total** | **1340** | **930** | **140** | **155** | **115** | **76%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 21 Present, 7 Partial, 45 Absent, 0 N.A..
+73 rows: 22 Present, 7 Partial, 44 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -714,7 +714,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `PLYLoader` | Present | PlyLoader (src/loaders/ply_loader.rs:51) | tests/loaders_ply.rs; webgpu_lights_spotlight (graded) | lenient, as three's |
 | `PVRLoader` | Absent | — | — |  |
 | `RGBELoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:76) | tests/hdr_loader.rs | deprecated alias of HDRLoader (r180); no RgbeLoader alias, use HdrLoader |
-| `SPLATLoader` | Absent | — | — |  |
+| `SPLATLoader` | Present | SplatLoader (src/loaders/splat_loader.rs:19) | tests/loaders_exchange (bit oracle against three's parse under node) | GaussianSplat, which draws the geometry, is not ported |
 | `SPZLoader` | Absent | — | — |  |
 | `STLLoader` | Present | StlLoader, Stl (src/loaders/stl_loader.rs:39) | tests/loaders_text.rs (bit oracle against three's parse under node) | ASCII and binary, colours included |
 | `SVGLoader` | Absent | — | — |  |
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 27 Present, 7 Partial, 51 Absent, 22 N.A..
+107 rows: 28 Present, 7 Partial, 50 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -822,7 +822,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `BufferGeometryUtils` | Partial | remap_attribute, merge_vertices (src/addons/utils/buffer_geometry_utils.rs:22,96) | tests/addons_unwrap_uvs.rs (through `unwrap_uvs`); webgpu_compute_particles_fluid (ungraded) | `remapAttribute()` and `mergeVertices()` only |
 | `CameraUtils` | Present | frame_corners (src/addons/camera_utils.rs:23) | tests/cameras_stereo_camera.rs (vs three r187dev, tools/stereo_camera_reference.mjs) |  |
 | `ColorUtils` | Absent | — | — |  |
-| `GaussianSplatUtils` | Absent | — | — |  |
+| `GaussianSplatUtils` | Present | addons::utils::gaussian_splat_utils (src/addons/utils/gaussian_splat_utils.rs:92) | tests/loaders_exchange |  |
 | `GeometryCompressionUtils` | Absent | — | — |  |
 | `GeometryUtils` | Partial | hilbert_3d (src/addons/geometry_utils.rs:20) | tests/extras_spline_oracle.rs; webgpu_lines_fat | no hilbert2D, gosper |
 | `LDrawUtils` | Absent | — | — |  |

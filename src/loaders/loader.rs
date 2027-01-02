@@ -220,6 +220,7 @@ mod implementations {
         PcdLoader => ObjectRef,
         PdbLoader => Pdb,
         PlyLoader => BufferGeometry,
+        SplatLoader => BufferGeometry,
         StlLoader => Stl,
         TdsLoader => ObjectRef,
         TextureLoader => Texture,
