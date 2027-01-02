@@ -217,6 +217,7 @@ mod implementations {
         Md2Loader => Md2,
         MddLoader => Mdd,
         MtlLoader => MaterialCreator,
+        NrrdLoader => Nrrd,
         ObjLoader => Obj,
         PcdLoader => ObjectRef,
         PdbLoader => Pdb,
