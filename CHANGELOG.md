@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- **`GpuTimer`.** three's `GPUTimer`: the GPU time of the render and compute
+  passes between `begin()` and `end()`, as a future or from
+  `Renderer::read_gpu_timing()`. Renderers ask for `TIMESTAMP_QUERY`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
@@ -158,9 +164,6 @@ existing ports follow r188, and 91 more pages are ported.
   `Renderer::compute_workgroups`, `pixel_ratio` and `read_struct_buffer`,
   `ReflectorNode::virtual_camera`, and `zoom()` and `reversed_depth()` on
   `RenderCamera`.
-- **`GpuTimer`.** three's `GPUTimer`: the GPU time of the render and compute
-  passes between `begin()` and `end()`, as a future or from
-  `Renderer::read_gpu_timing()`. Renderers ask for `TIMESTAMP_QUERY`.
 
 ### Changed
 
