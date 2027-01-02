@@ -43,6 +43,10 @@ have their own sections after the release they ship with. The format follows [Ke
   `examples/jsm/controls/PointerLockControls.js`.
 - `addons::controls::DragControls`, a port of
   `examples/jsm/controls/DragControls.js`.
+- `addons::controls::ArcballControls`, a port of
+  `examples/jsm/controls/ArcballControls.js`. For it, a `WheelEvent` carries
+  `delta_x`, `meta_key` and `shift_key`, so a literal without
+  `..Default::default()` needs them.
 
 ### Fixed
 

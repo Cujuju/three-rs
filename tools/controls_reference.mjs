@@ -29,7 +29,8 @@ const CONTROLS = {
 	map: 'MapControls',
 	trackball: 'TrackballControls',
 	pointer_lock: 'PointerLockControls',
-	drag: 'DragControls'
+	drag: 'DragControls',
+	arcball: 'ArcballControls'
 };
 
 const [ threeDir, control ] = process.argv.slice( 2 );

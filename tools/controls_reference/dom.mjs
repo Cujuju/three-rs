@@ -62,7 +62,18 @@ export function createDom( width, height ) {
 	} );
 
 	const dom = {
-		window, document, element, requests: [],
+		window, document, element, requests: [], clipboard: null,
+
+		// The clock and the animation frames, both moved on by the script.
+		now: 0,
+		frames: new Map(),
+		runFrames() {
+
+			const frames = [ ...dom.frames.values() ];
+			dom.frames.clear();
+			for ( const callback of frames ) callback( dom.now );
+
+		},
 
 		resize( width, height ) {
 
@@ -83,6 +94,15 @@ export function createDom( width, height ) {
 		}
 	};
 	dom.resize( width, height );
+
+	let frameId = 0;
+	window.requestAnimationFrame = ( callback ) => ( dom.frames.set( ++ frameId, callback ), frameId );
+	window.cancelAnimationFrame = ( id ) => dom.frames.delete( id );
+	globalThis.cancelAnimationFrame = window.cancelAnimationFrame;
+	// Node defines these two as getters.
+	const define = ( name, value ) => Object.defineProperty( globalThis, name, { value, configurable: true, writable: true } );
+	define( 'performance', { now: () => dom.now } );
+	define( 'navigator', { clipboard: { writeText: ( text ) => dom.clipboard = JSON.parse( text ) } } );
 
 	globalThis.window = window;
 	globalThis.document = document;

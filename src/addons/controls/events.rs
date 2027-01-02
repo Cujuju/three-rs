@@ -2,8 +2,9 @@
 
 /// An event of three's `EventDispatcher`, which the controls that move a
 /// camera dispatch. Read them in order with
-/// [`OrbitControls::take_events`](super::OrbitControls::take_events) or
-/// [`TrackballControls::take_events`](super::TrackballControls::take_events).
+/// [`OrbitControls::take_events`](super::OrbitControls::take_events),
+/// [`TrackballControls::take_events`](super::TrackballControls::take_events) or
+/// [`ArcballControls::take_events`](super::ArcballControls::take_events).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlsEvent {
     /// `'start'`: an interaction began.

@@ -24,7 +24,7 @@ struct Drag {
 
 /// `createObjects()` in `tools/controls_reference/run.mjs`: the scene, and
 /// its objects by name.
-fn create_objects() -> (ObjectRef, Vec<(&'static str, ObjectRef)>) {
+pub fn create_objects() -> (ObjectRef, Vec<(&'static str, ObjectRef)>) {
     let cube = |x, y, z| {
         let node = Mesh::new(
             Rc::new(box_geometry_default()),

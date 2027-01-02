@@ -147,6 +147,7 @@ fn wheel(x: f64, y: f64, delta_y: f64, delta_mode: WheelDelta, ctrl_key: bool) -
         delta_y,
         delta_mode,
         ctrl_key,
+        ..Default::default()
     }
 }
 
