@@ -831,3 +831,27 @@ fn sheen_specular_and_diffuse_roughness_textures_are_maps() {
         assert_eq!(space(map), Some(ColorSpace::NoColorSpace));
     }
 }
+
+/// `GLTFExporter`'s container for an object with a pivot.
+#[test]
+fn a_pivot_container_becomes_a_pivot() {
+    let json = br#"{
+        "asset": { "version": "2.0" },
+        "scene": 0,
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "nodes": [
+            {
+                "translation": [ 11, 22, 33 ], "scale": [ 2, 2, 2 ], "children": [ 1 ],
+                "extras": { "pivot": [ 1, 2, 3 ] }
+            },
+            { "translation": [ -1, -2, -3 ] }
+        ]
+    }"#;
+    let gltf = GltfLoader::parse(json, std::path::PathBuf::from(".")).unwrap();
+    let node = gltf.nodes[0].borrow();
+    let vector = three_rs::Vector3::new;
+    assert_eq!(node.pivot, Some(vector(1.0, 2.0, 3.0)));
+    assert_eq!(node.position, vector(10.0, 20.0, 30.0));
+    assert!(!node.user_data.contains_key("pivot"));
+    assert_eq!(gltf.nodes[1].borrow().position, vector(0.0, 0.0, 0.0));
+}

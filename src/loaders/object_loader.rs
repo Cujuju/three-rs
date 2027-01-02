@@ -430,7 +430,7 @@ fn parse_object(
         Some(_) => return Err(unsupported("ObjectLoader object type", &data["type"])),
     };
 
-    for key in ["pivot", "map", "animations", "morphTargetInfluences"] {
+    for key in ["map", "animations", "morphTargetInfluences"] {
         if let Some(value) = get(data, key).filter(|v| v.as_array().is_none_or(|a| !a.is_empty())) {
             return Err(unsupported(key, value));
         }
@@ -444,17 +444,14 @@ fn parse_object(
             object.name = name.to_string();
         }
 
+        object.pivot = vector3(data, "pivot")?;
         if let Some(matrix) = array::<16>(data, "matrix")? {
             object.matrix.from_array(&matrix, 0);
             if let Some(auto_update) = boolean(data, "matrixAutoUpdate")? {
                 object.matrix_auto_update = auto_update;
             }
             if object.matrix_auto_update {
-                let mut quaternion = Quaternion::default();
-                object
-                    .matrix
-                    .decompose(&mut object.position, &mut quaternion, &mut object.scale);
-                object.set_rotation_from_quaternion(&quaternion);
+                object.decompose_matrix();
             }
         } else {
             if let Some(position) = vector3(data, "position")? {

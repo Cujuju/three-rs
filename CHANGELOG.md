@@ -208,6 +208,9 @@ have their own sections after the release they ship with. The format follows [Ke
   Drawing with one of those factors was a validation error.
 - `allow_override`: off, a material is drawn as it is under
   `scene.override_material` and in a shadow map.
+- `Object3D::pivot`, the point an object is turned and scaled around.
+  `ObjectLoader` reads it, and `GltfLoader` restores it from the nodes
+  `GLTFExporter` writes for it.
 
 ### Changed
 

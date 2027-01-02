@@ -146,6 +146,9 @@ fn a_tree_keeps_its_transforms_and_flags() {
                 { "type": "Mesh", "geometry": "g", "material": "m", "quaternion": [0, 1, 0, 0] },
                 { "matrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 7, 8, 9, 1],
                   "matrixAutoUpdate": false },
+                // Twice the size around ( 1, 0, 0 ), which goes to ( 9, 8, 9 ).
+                { "matrix": [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 7, 8, 9, 1],
+                  "pivot": [1, 0, 0] },
             ],
         })))
         .expect("the tree parses");
@@ -170,6 +173,10 @@ fn a_tree_keeps_its_transforms_and_flags() {
         panic!("two meshes");
     };
     assert!(Rc::ptr_eq(&a.geometry, &b.geometry));
+
+    let d = root.children[3].borrow();
+    assert_eq!(d.pivot, Some(Vector3::new(1.0, 0.0, 0.0)));
+    assert_eq!(d.position, Vector3::new(8.0, 8.0, 9.0));
 
     // With `matrixAutoUpdate` off the matrix is what counts, and stays as is.
     let c = root.children[2].borrow();
@@ -378,7 +385,6 @@ fn what_is_not_ported_is_an_error() {
             json!({ "type": "Mesh", "geometry": "g", "material": ["m", "none"] }),
             "ObjectLoader material uuid",
         ),
-        (json!({ "type": "Group", "pivot": [1, 0, 0] }), "pivot"),
         (
             json!({ "type": "Group", "children": [{ "type": "LOD" }] }),
             "ObjectLoader object type",

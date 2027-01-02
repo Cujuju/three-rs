@@ -1300,6 +1300,10 @@ impl GltfLoader {
             attachments.push(node_attachments);
         }
 
+        for (node, node_def) in nodes.iter().zip(&node_defs) {
+            restore_pivot(node, node_def);
+        }
+
         // skins
         let mut skins = Vec::new();
         for skin_def in self
@@ -3234,6 +3238,24 @@ impl GltfLoader {
 
         Ok(clips)
     }
+}
+
+/// The container `GLTFExporter` writes for an object with a pivot: the node is
+/// at `position + pivot`, and its first child at `-pivot`.
+fn restore_pivot(node: &ObjectRef, node_def: &Value) {
+    let Some(pivot) = node_def.pointer("/extras/pivot").and_then(Value::as_array) else {
+        return;
+    };
+    let pivot: Vec<f64> = pivot.iter().filter_map(Value::as_f64).collect();
+    let (&[x, y, z], Some(child)) = (&pivot[..], node.children().into_iter().next()) else {
+        return;
+    };
+    let pivot = Vector3::new(x, y, z);
+    let mut object = node.borrow_mut();
+    object.pivot = Some(pivot);
+    object.position.sub(&pivot);
+    object.user_data.remove("pivot");
+    child.borrow_mut().position = Vector3::ZERO;
 }
 
 /// `nodes[ i ].matrix` or its TRS triple.

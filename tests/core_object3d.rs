@@ -1417,3 +1417,36 @@ fn events_clone_copies_no_listeners_and_no_hooks() {
         "the copy's add reached no listener of a's"
     );
 }
+
+/// Expected values from r188.
+#[test]
+fn a_pivot_is_what_it_turns_and_scales_around() {
+    let mut a = Object3D::default();
+    a.position.set(1.0, 2.0, 3.0);
+    a.set_rotation_from_euler(&Euler::new(0.3, -0.7, 1.1));
+    a.scale.set(2.0, 0.5, 1.5);
+    a.pivot = Some(Vector3::new(4.0, -5.0, 6.0));
+    a.update_matrix();
+    for (i, expected) in [6.3184411214164715, -5.578632738856744, -2.952504599767125]
+        .into_iter()
+        .enumerate()
+    {
+        num_equal(a.matrix.elements[12 + i], expected, "translation");
+    }
+
+    let mut m = Matrix4::identity();
+    m.make_rotation_y(0.4);
+    m.set_position(7.0, 8.0, 9.0);
+    a.apply_matrix4(&m);
+    num_equal(a.position.x, 11.11007005079228, "x");
+    num_equal(a.position.y, 10.0, "y");
+    num_equal(a.position.z, 9.342457234482712, "z");
+
+    // `updateMatrix()` gives the same matrix back.
+    let applied = a.matrix;
+    a.update_matrix();
+    for (i, expected) in applied.elements.into_iter().enumerate() {
+        num_equal(a.matrix.elements[i], expected, "matrix");
+    }
+    assert_eq!(a.clone().pivot, a.pivot);
+}
