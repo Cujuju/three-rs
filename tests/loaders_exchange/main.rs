@@ -19,6 +19,7 @@ mod mdd;
 mod nrrd;
 mod pcd;
 mod pdb;
+mod pvr;
 mod splat;
 mod spz;
 mod tds;

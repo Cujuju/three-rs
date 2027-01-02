@@ -37,6 +37,8 @@ have their own sections after the release they ship with. The format follows [Ke
   the other compressed texture containers parse to.
 - `EngineFormat` has DXT3, signed BC6H, 2-bit PVRTC and every ASTC block size.
 - `KtxLoader`, for KTX 1.0 textures.
+- `PvrLoader`, which reads PowerVR textures. WebGPU has no PVRTC format, so
+  they parse but do not load.
 
 ### Changed
 
