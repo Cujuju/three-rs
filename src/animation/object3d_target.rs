@@ -18,17 +18,6 @@ use crate::animation::property_target::{Owner, PropertyTarget, RotationSync, Sha
 use crate::core::ObjectRef;
 use crate::objects::Skeleton;
 
-/// Prefix used for synthetic track-binding keys on unnamed nodes, standing in
-/// for three.js' `node.uuid` fallback (`GLTFLoader._createAnimationTracks`).
-const UNNAMED_NODE_KEY_PREFIX: &str = "__three_rs_node_id_";
-
-/// Unique track-binding key for an unnamed [`ObjectRef`], without assigning a
-/// visible `Object3D::name`.
-#[allow(dead_code)]
-pub(crate) fn unnamed_node_key(id: u32) -> String {
-    format!("{UNNAMED_NODE_KEY_PREFIX}{id}")
-}
-
 /// `PropertyBinding`'s tree side: an `Object3D` root plus the values this
 /// crate keeps beside the node rather than on it.
 ///
@@ -44,9 +33,6 @@ pub struct SceneResolver {
     morph_target_influences: HashMap<u32, SharedValues>,
     /// `node.id` and property name to a value the caller owns.
     properties: HashMap<(u32, String), SharedValues>,
-    /// `node.id` to the ids of that node's clones in other scenes, which the
-    /// node's id key also names.
-    clones: HashMap<u32, Vec<u32>>,
 }
 
 impl SceneResolver {
@@ -56,7 +42,6 @@ impl SceneResolver {
             root,
             skeleton: None,
             morph_target_influences: HashMap::new(),
-            clones: HashMap::new(),
             properties: HashMap::new(),
         }
     }
@@ -78,12 +63,6 @@ impl SceneResolver {
         self.morph_target_influences
             .insert(node.borrow().id, influences);
         self
-    }
-
-    /// Let the id key of `source` find `clone` under a root without `source`.
-    #[allow(dead_code)]
-    pub(crate) fn add_clone(&mut self, source: u32, clone: u32) {
-        self.clones.entry(source).or_default().push(clone);
     }
 
     /// Bind `<node>.<name>` tracks to `values`, for a property that does not
@@ -112,6 +91,7 @@ impl SceneResolver {
                 .filter(|_| ObjectRef::ptr_eq(node, &self.root))
         })
     }
+
     /// `PropertyBinding.findNode( root, nodeName )`.
     pub fn find_node(&self, node_name: Option<&str>) -> Option<ObjectRef> {
         let name = match node_name {
@@ -220,8 +200,8 @@ impl SceneResolver {
                 let child = node.children().get(index.parse::<usize>().ok()?).cloned()?;
                 self.node_owner(child, name)
             }
-            // `materials` needs `material.materials`, which r187 has no
-            // class for, so three.js never binds it either.
+            // `materials` needs `material.materials`, which three.js has no
+            // class for, so it never binds.
             _ => None,
         }
     }

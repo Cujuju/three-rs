@@ -99,7 +99,6 @@ pub(crate) enum PropertyValue<'a> {
     /// A `SphericalHarmonics3`.
     Harmonics(&'a mut SphericalHarmonics3),
     /// An array of numbers.
-    #[allow(dead_code)]
     Array(&'a mut [f64]),
     /// A two-element numeric pair (such as `iridescenceThicknessRange`).
     Pair(&'a mut f64, &'a mut f64),

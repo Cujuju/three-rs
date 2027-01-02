@@ -27,7 +27,7 @@ use three_rs::lights::{
 };
 use three_rs::materials::{MeshBasicNodeMaterial, Side};
 use three_rs::math::{Color, Matrix4, Quaternion, SphericalHarmonics3, Vector3};
-use three_rs::objects::{Bone, Mesh, Skeleton, SkinnedMesh, Sprite};
+use three_rs::objects::{Bone, InstancedMesh, Mesh, Payload, Skeleton, SkinnedMesh, Sprite};
 use three_rs::textures::Texture;
 use three_rs::Error;
 
@@ -807,4 +807,22 @@ fn morph_meshes_at_the_edges() {
     empty.update(0.1);
     assert_eq!(empty.get_animation_duration("__default"), -1.0);
     assert_eq!(empty.get_animation_time("__default"), 0.0);
+}
+
+/// `InstancedMesh.updateMorphTargets()` does nothing.
+#[test]
+fn an_instanced_mesh_has_no_influences() {
+    let geometry = morph_geometry(&["smile"]);
+
+    let plain = Mesh::new(geometry.clone(), MeshBasicNodeMaterial::new());
+    assert_eq!(
+        plain.borrow().mesh().unwrap().morph_target_influences,
+        [0.0]
+    );
+    let instanced = InstancedMesh::new(geometry, MeshBasicNodeMaterial::new(), 1);
+    let instanced = instanced.borrow();
+    let Payload::InstancedMesh(instanced) = &instanced.payload else {
+        unreachable!()
+    };
+    assert!(instanced.mesh.morph_target_influences.is_empty());
 }
