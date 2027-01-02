@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 23 | 7 | 43 | 0 | 32% |
+| addons/loaders | 73 | 23 | 8 | 42 | 0 | 32% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 28 | 7 | 50 | 22 | 33% |
-| **total** | **1340** | **931** | **140** | **154** | **115** | **76%** |
+| **total** | **1340** | **931** | **141** | **153** | **115** | **76%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 23 Present, 7 Partial, 43 Absent, 0 N.A..
+73 rows: 23 Present, 8 Partial, 42 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -715,7 +715,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `PVRLoader` | Absent | — | — |  |
 | `RGBELoader` | Present | HdrLoader (src/loaders/hdr_loader.rs:76) | tests/hdr_loader.rs | deprecated alias of HDRLoader (r180); no RgbeLoader alias, use HdrLoader |
 | `SPLATLoader` | Present | SplatLoader (src/loaders/splat_loader.rs:19) | tests/loaders_exchange (bit oracle against three's parse under node) | GaussianSplat, which draws the geometry, is not ported |
-| `SPZLoader` | Absent | — | — |  |
+| `SPZLoader` | Partial | SpzLoader (src/loaders/spz_loader.rs:40) | tests/loaders_exchange (bit oracle against three's parse under node) | the antialiased flag is not kept (a geometry has no userData) |
 | `STLLoader` | Present | StlLoader, Stl (src/loaders/stl_loader.rs:39) | tests/loaders_text.rs (bit oracle against three's parse under node) | ASCII and binary, colours included |
 | `SVGLoader` | Absent | — | — |  |
 | `TDSLoader` | Partial | TdsLoader (src/loaders/tds_loader.rs:194) | tests/loaders_exchange (bit oracle against three's parse under node) | material names are not kept (Material.name is a &'static str); a texture that cannot be read is an error |

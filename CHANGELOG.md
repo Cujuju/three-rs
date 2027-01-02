@@ -30,6 +30,7 @@ have their own sections after the release they ship with. The format follows [Ke
   `addons::utils::gaussian_splat_utils`, the geometry layout the splat
   formats share.
 - `KsplatLoader`, for `.ksplat` Gaussian splats.
+- `SpzLoader`, for `.spz` Gaussian splats, and `fflate::gunzip_sync`.
 
 ### Changed
 
