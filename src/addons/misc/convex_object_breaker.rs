@@ -424,6 +424,7 @@ impl ConvexObjectBreaker {
             let mut piece = piece.borrow_mut();
             piece.position = center;
             piece.quaternion = object.quaternion;
+            piece.sync_rotation_from_quaternion();
         }
         self.prepare_breakable_object(
             &piece,
