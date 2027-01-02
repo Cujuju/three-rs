@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `GltfLoader`: support all glTF 2.0 primitive modes (`POINTS`, `LINES`, `LINE_LOOP`, `LINE_STRIP`, `TRIANGLES`, `TRIANGLE_STRIP`, `TRIANGLE_FAN`) and reject unknown modes with `GltfError::UnsupportedPrimitiveMode`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

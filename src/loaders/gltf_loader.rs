@@ -47,9 +47,7 @@
 //! `KHR_lights_punctual`, `EXT_texture_avif` and
 //! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
 //! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
-//! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
-//! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
-//! which load as if they were `TRIANGLES`.
+//! deduplication and the `groups` it implies, and `GLTFMeshStandardSGMaterial`.
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -69,7 +67,7 @@ use crate::loaders::{Ktx2Loader, TextureLoader};
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::ColorSpace;
 use crate::math::{Color, Matrix4, Vector2};
-use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
+use crate::objects::{Bone, Line, Mesh, Points, Skeleton, SkinnedMesh};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
 
 /// `WEBGL_CONSTANTS` component types and `WEBGL_COMPONENT_TYPES`.
@@ -401,8 +399,8 @@ struct MaterialVariant {
     use_derivative_tangents: bool,
     use_vertex_colors: bool,
     use_flat_shading: bool,
-    /// `mesh.isLine`, the `'LineBasicMaterial:<uuid>'` entry.
-    is_line: bool,
+    /// `mesh.isLine` / `mesh.isPoints` kind.
+    kind: PrimitiveKind,
 }
 
 /// One glTF image. Decoding is the [`crate::loaders::TextureLoader`]'s job; this
@@ -453,20 +451,60 @@ pub struct GltfPrimitive {
     /// `mesh.morphTargetDictionary`, from `meshDef.extras.targetNames`.
     pub morph_target_dictionary: Vec<(String, usize)>,
     /// `primitive.mode`.
-    mode: usize,
+    mode: PrimitiveMode,
 }
 
-/// `WEBGL_CONSTANTS.LINES`.
-const LINES: usize = 1;
-/// `WEBGL_CONSTANTS.LINE_STRIP`.
-const LINE_STRIP: usize = 3;
-/// `WEBGL_CONSTANTS.TRIANGLES`, the default.
-const TRIANGLES: usize = 4;
+/// `primitive.mode`, by the `WEBGL_CONSTANTS` it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PrimitiveMode {
+    Points,
+    Lines,
+    LineLoop,
+    LineStrip,
+    Triangles,
+    TriangleStrip,
+    TriangleFan,
+}
+
+impl PrimitiveMode {
+    fn parse(primitive: &Value) -> Result<Self, Error> {
+        let Some(mode) = primitive.get("mode") else {
+            return Ok(Self::Triangles);
+        };
+        Ok(match mode.as_u64() {
+            Some(0) => Self::Points,
+            Some(1) => Self::Lines,
+            Some(2) => Self::LineLoop,
+            Some(3) => Self::LineStrip,
+            Some(4) => Self::Triangles,
+            Some(5) => Self::TriangleStrip,
+            Some(6) => Self::TriangleFan,
+            _ => return Err(GltfError::UnsupportedPrimitiveMode(mode.to_string()).into()),
+        })
+    }
+
+    fn kind(self) -> PrimitiveKind {
+        match self {
+            Self::Points => PrimitiveKind::Points,
+            Self::Lines => PrimitiveKind::LineSegments,
+            Self::LineLoop | Self::LineStrip => PrimitiveKind::Line,
+            Self::Triangles | Self::TriangleStrip | Self::TriangleFan => PrimitiveKind::Mesh,
+        }
+    }
+}
+
+/// The object class `GLTFParser.loadMesh` builds for a primitive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum PrimitiveKind {
+    Mesh,
+    LineSegments,
+    Line,
+    Points,
+}
 
 impl GltfPrimitive {
-    /// `mesh.isLine` for what `loadMesh` makes of the primitive.
-    fn is_line(&self) -> bool {
-        matches!(self.mode, LINES | LINE_STRIP)
+    fn kind(&self) -> PrimitiveKind {
+        self.mode.kind()
     }
 }
 
@@ -1147,21 +1185,34 @@ impl GltfLoader {
 
             let node = primitive.node.clone();
 
-            // `new LineSegments( geometry, material )` / `new Line( … )`.
-            if primitive.is_line() {
-                let is_line_segments = primitive.mode == LINES;
-                let mut object = node.borrow_mut();
-                object.object_type = if is_line_segments {
-                    "LineSegments"
-                } else {
-                    "Line"
-                };
-                object.payload = crate::objects::Payload::Line(Line {
-                    geometry: primitive.geometry.clone(),
-                    material,
-                    is_line_segments,
-                });
-                continue;
+            // `new Points( … )` / `new LineSegments( … )` / `new Line( … )`.
+            match primitive.kind() {
+                PrimitiveKind::Points => {
+                    let mut object = node.borrow_mut();
+                    object.object_type = "Points";
+                    object.payload = crate::objects::Payload::Points(Points {
+                        geometry: primitive.geometry.clone(),
+                        material,
+                        count: None,
+                    });
+                    continue;
+                }
+                PrimitiveKind::LineSegments | PrimitiveKind::Line => {
+                    let is_line_segments = primitive.kind() == PrimitiveKind::LineSegments;
+                    let mut object = node.borrow_mut();
+                    object.object_type = if is_line_segments {
+                        "LineSegments"
+                    } else {
+                        "Line"
+                    };
+                    object.payload = crate::objects::Payload::Line(Line {
+                        geometry: primitive.geometry.clone(),
+                        material,
+                        is_line_segments,
+                    });
+                    continue;
+                }
+                PrimitiveKind::Mesh => {}
             }
 
             let Some(skin) = primitive.skin else {
@@ -1435,6 +1486,14 @@ impl GltfLoader {
                 weights.clone()
             };
 
+            let mode = PrimitiveMode::parse(primitive)?;
+            match mode {
+                PrimitiveMode::TriangleStrip => to_triangles_draw_mode(&mut geometry, false),
+                PrimitiveMode::TriangleFan => to_triangles_draw_mode(&mut geometry, true),
+                PrimitiveMode::LineLoop => close_line_loop(&mut geometry),
+                _ => {}
+            }
+
             out.push(GltfPrimitive {
                 node: primitive_node,
                 geometry: Rc::new(geometry),
@@ -1447,7 +1506,7 @@ impl GltfLoader {
                     .enumerate()
                     .map(|(i, name)| (name, i))
                     .collect(),
-                mode: json_usize(primitive, "mode").unwrap_or(TRIANGLES),
+                mode,
             });
         }
 
@@ -2103,28 +2162,37 @@ impl GltfLoader {
             use_derivative_tangents: !primitive.geometry.has_attribute("tangent"),
             use_vertex_colors: primitive.geometry.has_attribute("color"),
             use_flat_shading: !primitive.geometry.has_attribute("normal"),
-            is_line: primitive.is_line(),
+            kind: primitive.kind(),
         };
 
         if let Some(cached) = material_cache.get(&variant) {
             return Ok(Some(cached.clone()));
         }
 
+        let is_line = matches!(
+            variant.kind,
+            PrimitiveKind::Line | PrimitiveKind::LineSegments
+        );
+        let is_points = variant.kind == PrimitiveKind::Points;
         let unlit = def
             .extensions
             .iter()
             .any(|name| name == "KHR_materials_unlit");
-        // `assignFinalMaterial`'s `mesh.isLine` branch copies the material
-        // into a `LineBasicMaterial`: the base `Material`'s fields, `color`
-        // and `map`. That is what an unlit material reads, and `alphaTest`.
-        let unlit = unlit || variant.is_line;
+        // `assignFinalMaterial`'s `mesh.isLine` / `mesh.isPoints` branches copy
+        // the material's base fields, `color` and `map` into `LineBasicMaterial`
+        // or `PointsMaterial`.
+        let unlit = unlit || is_line || is_points;
         let mut material = if unlit {
             self.build_unlit_material(texture_cache, def, textures, images)?
         } else {
             self.build_material(texture_cache, def, textures, images)?
         };
 
-        if variant.is_line && def.alpha_mode == "MASK" {
+        if is_points {
+            material.kind = crate::materials::MaterialKind::Points;
+            material.size_attenuation = false;
+        }
+        if (is_line || is_points) && def.alpha_mode == "MASK" {
             material.alpha_test = def.alpha_cutoff;
         }
         if variant.use_vertex_colors {
@@ -2690,6 +2758,52 @@ fn draco_buffer_attribute(attribute: &DracoAttribute) -> BufferAttribute {
     } else {
         BufferAttribute::new(values, attribute.item_size)
     }
+}
+
+/// Converts `TRIANGLE_STRIP` (`is_fan = false`) or `TRIANGLE_FAN` (`is_fan = true`)
+/// indices into a `TRIANGLES` index list, matching `BufferGeometryUtils.toTrianglesDrawMode`.
+fn to_triangles_draw_mode(geometry: &mut BufferGeometry, is_fan: bool) {
+    let indices: Vec<u32> = match (&geometry.index, geometry.get_attribute("position")) {
+        (Some(Index::U16(v)), _) => v.iter().map(|&x| x as u32).collect(),
+        (Some(Index::U32(v)), _) => v.clone(),
+        (None, Some(pos)) => (0..pos.count() as u32).collect(),
+        (None, None) => return,
+    };
+    let mut new_indices = Vec::new();
+    if is_fan {
+        for i in 1..indices.len().saturating_sub(1) {
+            new_indices.push(indices[0]);
+            new_indices.push(indices[i]);
+            new_indices.push(indices[i + 1]);
+        }
+    } else {
+        for i in 0..indices.len().saturating_sub(2) {
+            if i % 2 == 0 {
+                new_indices.push(indices[i]);
+                new_indices.push(indices[i + 1]);
+                new_indices.push(indices[i + 2]);
+            } else {
+                new_indices.push(indices[i + 1]);
+                new_indices.push(indices[i]);
+                new_indices.push(indices[i + 2]);
+            }
+        }
+    }
+    geometry.set_index(&new_indices);
+}
+
+/// Closes a `LINE_LOOP` as a `LINE_STRIP` returning to its first vertex.
+fn close_line_loop(geometry: &mut BufferGeometry) {
+    let mut indices: Vec<u32> = match (&geometry.index, geometry.get_attribute("position")) {
+        (Some(Index::U16(v)), _) => v.iter().map(|&x| x as u32).collect(),
+        (Some(Index::U32(v)), _) => v.clone(),
+        (None, Some(pos)) => (0..pos.count() as u32).collect(),
+        (None, None) => return,
+    };
+    if let Some(&first) = indices.first() {
+        indices.push(first);
+    }
+    geometry.set_index(&indices);
 }
 
 /// `json[ key ]` as a `usize`, for the many optional indices in a glTF.

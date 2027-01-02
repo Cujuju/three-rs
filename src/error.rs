@@ -219,6 +219,8 @@ pub enum GltfError {
     UnsupportedComponentType(i64),
     /// An accessor `type` the port does not read.
     UnsupportedAccessorType(String),
+    /// A primitive `mode` outside glTF 2.0's `0..=6`.
+    UnsupportedPrimitiveMode(String),
     /// A `data:` URI that is not `data:<mime>;base64,<payload>`.
     BadDataUri(String),
     /// A character that is not in the base64 alphabet.
@@ -345,6 +347,9 @@ impl fmt::Display for GltfError {
                 write!(f, "unsupported componentType {value}")
             }
             Self::UnsupportedAccessorType(name) => write!(f, "unsupported accessor type {name}"),
+            Self::UnsupportedPrimitiveMode(mode) => {
+                write!(f, "unsupported primitive mode {mode}")
+            }
             Self::BadDataUri(uri) => write!(f, "bad data URI {uri}"),
             Self::BadBase64(c) => write!(f, "bad base64 character {c:?}"),
             Self::UnsupportedRequiredExtension(name) => {
