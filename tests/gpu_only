@@ -84,6 +84,7 @@ three-rs/renderer_vfx_tornado
 three-rs/renderer_viewport
 three-rs/renderer_viewport_depth
 three-rs/renderer_viewport_shared
+three-rs/renderer_viewport_targets
 three-rs/retro_frames
 three-rs/stereo_frames
 three-rs/storage_mips_frames

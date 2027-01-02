@@ -26,11 +26,9 @@
 //!   own guard. In a multisampled pass the copy is multisampled too, bound
 //!   `texture_depth_multisampled_2d`, and the read takes sample 0.
 //!
-//! **Divergence**: three keeps one texture per render target the node is
-//! drawn into (`getTextureForReference`); the port keeps one per node and
-//! resizes it to whichever pass copies into it. A node read in two passes of
-//! different sizes or sample counts in one frame reallocates its texture twice
-//! a frame rather than holding two.
+//! The renderer keeps one copy of each texture per render target, as three's
+//! `getTextureForReference()` does, so a render nested in another one that
+//! reads the same node leaves the outer copy alone.
 
 use std::cell::RefCell;
 
@@ -51,7 +49,9 @@ thread_local! {
 
 /// What a viewport node reads.
 enum Framebuffer {
-    /// The shared colour texture, or a node's own.
+    /// The colour texture every shared node copies into.
+    Shared(Texture),
+    /// A node's own colour texture.
     Color(Texture),
     /// A node's own depth texture.
     Depth(DepthTexture),
@@ -72,7 +72,7 @@ impl CustomNode for ViewportTextureNode {
 
     fn node_type(&self) -> Type {
         match self.framebuffer {
-            Framebuffer::Color(_) => Type::Vec4,
+            Framebuffer::Shared(_) | Framebuffer::Color(_) => Type::Vec4,
             Framebuffer::Depth(_) => Type::F32,
         }
     }
@@ -81,7 +81,7 @@ impl CustomNode for ViewportTextureNode {
     /// `uv()`, so `updateMatrix` is off and no uv-matrix uniform appears.
     fn setup(&self, _builder: &NodeBuilder) -> NodeRef {
         match &self.framebuffer {
-            Framebuffer::Color(texture) => {
+            Framebuffer::Shared(texture) | Framebuffer::Color(texture) => {
                 let mode = if texture.is_unfilterable() {
                     SampleMode::Load
                 } else {
@@ -112,7 +112,14 @@ impl CustomNode for ViewportTextureNode {
     /// and `renderer.copyFramebufferToTexture( framebufferTexture )`.
     fn update_before(&self, renderer: &mut Renderer) -> bool {
         match &self.framebuffer {
-            Framebuffer::Color(texture) => renderer.request_framebuffer_copy(texture),
+            // `updateReference()` returns the node, so each node copies.
+            Framebuffer::Shared(texture) => renderer.request_framebuffer_copy(texture),
+            // `updateReference()` returns this render target's texture.
+            Framebuffer::Color(texture) => {
+                if !renderer.has_framebuffer_copy(texture.id()) {
+                    renderer.request_framebuffer_copy(texture);
+                }
+            }
             Framebuffer::Depth(depth) => renderer.request_framebuffer_depth(depth),
         }
         true
@@ -135,7 +142,7 @@ pub fn viewport_shared_texture_at(uv: impl Into<NodeRef>) -> NodeRef {
     });
     custom(ViewportTextureNode {
         name: "ViewportSharedTextureNode",
-        framebuffer: Framebuffer::Color(texture),
+        framebuffer: Framebuffer::Shared(texture),
         uv: uv.into(),
     })
 }

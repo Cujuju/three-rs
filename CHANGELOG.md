@@ -12,6 +12,11 @@ have their own sections after the release they ship with. The format follows [Ke
   `copy_framebuffer_to_depth_texture`, for what the last render left in the
   canvas or the render target, and `Texture::framebuffer` to copy it into.
 
+### Fixed
+
+- A viewport texture node read by a pass and by a render nested inside it has
+  a copy for each, so the outer draw no longer reads the nested frame.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
