@@ -20,7 +20,7 @@ pub use buffer_geometry::{
 };
 pub use events::{
     ListenerHandle, ObjectRenderHook, SceneEvent, SceneEventListener, SceneEventListeners,
-    SceneEventType, SceneRenderHook,
+    SceneEventType, SceneRenderHook, UpdateMatrixWorldOverride,
 };
 pub use indirect_storage_buffer_attribute::IndirectStorageBufferAttribute;
 pub use layers::Layers;

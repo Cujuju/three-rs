@@ -242,7 +242,7 @@ fn skeleton_helper_bone_reparented_after_construction() {
     // Now b2's parent is a bone: two pairs, room for one.
     b1.add(&b2);
     b0.update_matrix_world(false);
-    helper.update_matrix_world(false);
+    helper.node.update_matrix_world(false);
 
     assert_eq!(
         positions(),

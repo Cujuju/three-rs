@@ -305,8 +305,21 @@ impl ObjectRef {
         }
     }
 
-    /// `Object3D.updateMatrixWorld( force )`.
+    /// `object.updateMatrixWorld( force )` — the object's
+    /// [`update_matrix_world_override`](Object3D::update_matrix_world_override)
+    /// if it has one, else
+    /// [`update_matrix_world_base`](Self::update_matrix_world_base).
     pub fn update_matrix_world(&self, force: bool) {
+        let update_override = self.borrow().update_matrix_world_override.clone();
+        match update_override {
+            Some(update_override) => update_override(self, force),
+            None => self.update_matrix_world_base(force),
+        }
+    }
+
+    /// `Object3D.prototype.updateMatrixWorld( force )`, whatever the object
+    /// overrides: what an override calls as `super.updateMatrixWorld( force )`.
+    pub fn update_matrix_world_base(&self, force: bool) {
         let force = update_own_matrix_world(self, force);
 
         // make sure descendants are updated if required

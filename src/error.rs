@@ -171,6 +171,14 @@ pub enum Error {
         /// What wgpu said.
         reason: String,
     },
+    /// An addon rejected its input. `name` is the three.js class or function
+    /// name and `reason` what was wrong.
+    Addon {
+        /// The three.js addon class or function name.
+        name: &'static str,
+        /// Why it rejected the input.
+        reason: String,
+    },
     /// A material field that is set but that no part of the port reads for
     /// this kind of material — see
     /// [`MeshBasicNodeMaterial::check_supported`](crate::materials::MeshBasicNodeMaterial::check_supported)
@@ -317,6 +325,7 @@ impl fmt::Display for Error {
                  use Renderer::compute_workgroups(), Renderer::compute_indirect() \
                  or ComputeFlow::new()"
             ),
+            Self::Addon { name, reason } => write!(f, "THREE.{name}: {reason}"),
             Self::Unsupported { field, kind } => {
                 write!(
                     f,

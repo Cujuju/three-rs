@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `VertexNormalsHelper` and `VertexTangentsHelper` in `addons::helpers`.
+- `Object3D::update_matrix_world_override` and `ObjectRef::update_matrix_world_base`,
+  making `Box3Helper`, `PlaneHelper` and `SkeletonHelper` self-updating during
+  scene world-matrix traversal.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

@@ -390,7 +390,7 @@ fn box_helper_no_object() -> Value {
 
 fn box3_helper() -> Value {
     let root = transformed_root();
-    let mut helper = Box3Helper::new(
+    let helper = Box3Helper::new(
         Box3::new(Vector3::new(-1.0, 0.0, 2.0), Vector3::new(3.0, 4.0, 5.0)),
         hex(0x00ffff),
     );
@@ -398,17 +398,21 @@ fn box3_helper() -> Value {
     let built = dump(&helper.node);
 
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let updated = dump(&helper.node);
 
-    helper.box3.min.set(0.0, -2.0, -1.0);
-    helper.box3.max.set(0.5, 2.0, 1.0);
+    {
+        let mut box3 = helper.box3.borrow_mut();
+        box3.min.set(0.0, -2.0, -1.0);
+        box3.max.set(0.5, 2.0, 1.0);
+    }
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let resized = dump(&helper.node);
 
-    helper.box3.min.set(-3.0, -1.0, 0.0);
-    helper.box3.max.set(-1.0, 1.0, 4.0);
+    {
+        let mut box3 = helper.box3.borrow_mut();
+        box3.min.set(-3.0, -1.0, 0.0);
+        box3.max.set(-1.0, 1.0, 4.0);
+    }
     helper.update_matrix_world(true);
 
     stages(vec![
@@ -421,25 +425,29 @@ fn box3_helper() -> Value {
 
 fn plane_helper() -> Value {
     let root = transformed_root();
-    let mut helper = PlaneHelper::new(
+    let helper = PlaneHelper::new(
         Plane::new(normalized(1.0, 1.0, 0.0), -2.0),
         3.0,
         hex(0xff00ff),
     );
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let updated = dump(&helper.node);
 
-    helper.plane.normal.set(0.0, 0.0, 1.0);
-    helper.plane.constant = 1.5;
-    helper.size = 2.0;
+    {
+        let mut plane = helper.plane.borrow_mut();
+        plane.normal.set(0.0, 0.0, 1.0);
+        plane.constant = 1.5;
+    }
+    helper.size.set(2.0);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let changed = dump(&helper.node);
 
-    helper.plane.normal = normalized(0.0, -1.0, 1.0);
-    helper.plane.constant = 0.5;
+    {
+        let mut plane = helper.plane.borrow_mut();
+        plane.normal = normalized(0.0, -1.0, 1.0);
+        plane.constant = 0.5;
+    }
     helper.update_matrix_world(true);
 
     stages(vec![
@@ -656,12 +664,10 @@ fn skeleton_scenario() -> Value {
     let helper = SkeletonHelper::new(&character);
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let built = dump(&helper.node);
 
     b1.borrow_mut().set_rotation(0.5, 0.0, -0.2);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let posed = dump(&helper.node);
 
     character.borrow_mut().position.set(0.5, 1.0, -0.5);
@@ -684,7 +690,6 @@ fn skeleton_bone_root() -> Value {
     let helper = SkeletonHelper::new(&b0);
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
 
     stages(vec![("built", dump(&helper.node))])
 }
@@ -721,7 +726,6 @@ fn skeleton_skinned() -> Value {
     let helper = SkeletonHelper::new(&mesh);
     root.add(&helper.node);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
     let built = dump(&helper.node);
 
     helper.set_colors(hex(0xff8800), hex(0x8800ff));
@@ -729,7 +733,6 @@ fn skeleton_skinned() -> Value {
 
     b1.borrow_mut().set_rotation(-0.3, 0.1, 0.2);
     root.update_matrix_world(false);
-    helper.update_matrix_world(false);
 
     stages(vec![
         ("built", built),
