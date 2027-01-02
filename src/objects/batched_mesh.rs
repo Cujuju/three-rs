@@ -673,6 +673,9 @@ impl BatchedMesh {
 
     /// `optimize()` — compacts active geometry ranges to reclaim space freed
     /// by [`delete_geometry`](Self::delete_geometry).
+    ///
+    /// Unlike three.js, a geometry whose vertices move while its index stays
+    /// in place has its indices shifted too.
     pub fn optimize(&mut self) -> &mut Self {
         let mut next_vertex_start = 0;
         let mut next_index_start = 0;
