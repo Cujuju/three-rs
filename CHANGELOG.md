@@ -158,6 +158,9 @@ existing ports follow r188, and 91 more pages are ported.
   `Renderer::compute_workgroups`, `pixel_ratio` and `read_struct_buffer`,
   `ReflectorNode::virtual_camera`, and `zoom()` and `reversed_depth()` on
   `RenderCamera`.
+- **A choice of GPU.** `RendererParameters::backend` names the graphics API to
+  draw with in place of the target's own, with `Error::NoBackendAdapter` where
+  there is none, and `power_preference` is three's `powerPreference`.
 
 ### Changed
 

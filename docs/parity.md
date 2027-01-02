@@ -473,7 +473,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `UniformsUtils` | N.A. | — | — | WebGL-only |
 | `ShaderChunk` | N.A. | — | — | WebGL-only |
 | `WebGLUtils` | N.A. | — | — | WebGL-only |
-| `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs (all graded examples) | native backend fixed to Vulkan, no backend/powerPreference choice (#48) |
+| `WebGPURenderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs (all graded examples), tests/renderer_adapter.rs | `backend` in place of `forceWebGL`; no `requiredLimits` |
 | `WebGPUBackend` | Present | folded into Renderer over wgpu (src/renderer/mod.rs:1231) | tests/e2e/main.rs | no separate backend object; wgpu is the backend |
 | `WebGLBackend` | N.A. | — | — | WebGL-only; comment only: src/renderer/mod.rs |
 | `Renderer` | Partial | Renderer (src/renderer/mod.rs:1231) | tests/e2e/main.rs, tests/renderer_*.rs | no copyFramebufferToTexture, compileAsync; caches never evict (#237) |
