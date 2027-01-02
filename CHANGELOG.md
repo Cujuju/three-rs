@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `GltfLoader`: deduplicate primitive `BufferGeometry` instances via `createPrimitiveKey`, sharing one `Rc<BufferGeometry>` across nodes and primitives with identical accessors.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

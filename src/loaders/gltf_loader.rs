@@ -46,8 +46,7 @@
 //! Not ported (explicit TODOs): every other extension (among them
 //! `KHR_lights_punctual`, `EXT_texture_avif` and
 //! `EXT_mesh_gpu_instancing`), `CUBICSPLINE` interpolation (needs
-//! `GLTFCubicSplineInterpolant`), cameras, primitive-key geometry
-//! deduplication and the `groups` it implies, `GLTFMeshStandardSGMaterial`,
+//! `GLTFCubicSplineInterpolant`), cameras, `GLTFMeshStandardSGMaterial`,
 //! and the primitive modes other than `TRIANGLES`, `LINES` and `LINE_STRIP`,
 //! which load as if they were `TRIANGLES`.
 
@@ -547,6 +546,10 @@ pub struct GltfLoader {
     base: PathBuf,
     /// `GLTFParser.nodeNamesUsed`.
     node_names_used: HashMap<String, usize>,
+    /// `GLTFParser.cache` for primitive geometries, keyed by
+    /// `createPrimitiveKey( primitive )` so identical primitives and shared
+    /// meshes reuse one `Rc<BufferGeometry>`.
+    primitive_cache: HashMap<String, Rc<BufferGeometry>>,
     /// `loader.setKTX2Loader( ktx2Loader )`.
     ktx2_loader: Ktx2Loader,
 }
@@ -641,6 +644,7 @@ impl GltfLoader {
             meshopt_views: (0..view_count).map(|_| OnceCell::new()).collect(),
             base,
             node_names_used: HashMap::new(),
+            primitive_cache: HashMap::new(),
             ktx2_loader: Ktx2Loader::new(),
         };
 
@@ -1334,88 +1338,98 @@ impl GltfLoader {
         let mesh_name = node.borrow().name.clone();
 
         for (i, primitive) in primitive_defs.iter().enumerate() {
-            let mut geometry = BufferGeometry::new();
-
-            // `GLTFDracoMeshCompressionExtension.decodePrimitive`, then
-            // `addPrimitiveAttributes` fills in whatever it did not set.
-            if let Some(draco) = self.draco_primitive(index, i, primitive)? {
-                for attribute in &draco.attributes {
-                    geometry.set_attribute(&attribute.name, draco_buffer_attribute(attribute));
-                }
-                geometry.index = draco.index.map(Index::U32);
-            }
-
-            for (semantic, accessor) in primitive
-                .get("attributes")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default()
-            {
-                let Some(accessor) = accessor.as_u64() else {
-                    continue;
-                };
-                let name = attribute_name(&semantic);
-                // `if ( threeAttributeName in geometry.attributes ) continue;`
-                if geometry.get_attribute(&name).is_some() {
-                    continue;
-                }
-                let mut attribute = self.attribute(accessor as usize)?;
-                // `JOINTS_0` is an unnormalized `Uint8`/`Uint16` accessor and
-                // stays one in three.js all the way to
-                // `WebGPUAttributeUtils.createAttribute()`; `skinning()` reads
-                // it as a `uvec4`.
-                if name == "skinIndex" {
-                    let values = attribute.array().iter().map(|v| *v as u32).collect();
-                    attribute = BufferAttribute::uint32(values, attribute.item_size, false);
-                }
-                geometry.set_attribute(&name, attribute);
-            }
-
-            // `if ( primitiveDef.indices !== undefined && ! geometry.index )`
-            if let (Some(accessor), None) = (json_usize(primitive, "indices"), &geometry.index) {
-                geometry.index = Some(self.index_attribute(accessor)?);
-            }
-
-            // `// Relative morph targets`
             let targets = primitive
                 .get("targets")
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
 
-            if !targets.is_empty() {
-                geometry.morph_targets_relative = true;
+            let key = create_primitive_key(primitive);
+            let geometry = if let Some(cached) = self.primitive_cache.get(&key) {
+                cached.clone()
+            } else {
+                let mut geometry = BufferGeometry::new();
 
-                for semantic in ["POSITION", "NORMAL", "TANGENT"] {
-                    if !targets.iter().any(|target| target.get(semantic).is_some()) {
+                // `GLTFDracoMeshCompressionExtension.decodePrimitive`, then
+                // `addPrimitiveAttributes` fills in whatever it did not set.
+                if let Some(draco) = self.draco_primitive(index, i, primitive)? {
+                    for attribute in &draco.attributes {
+                        geometry.set_attribute(&attribute.name, draco_buffer_attribute(attribute));
+                    }
+                    geometry.index = draco.index.map(Index::U32);
+                }
+
+                for (semantic, accessor) in primitive
+                    .get("attributes")
+                    .and_then(Value::as_object)
+                    .cloned()
+                    .unwrap_or_default()
+                {
+                    let Some(accessor) = accessor.as_u64() else {
+                        continue;
+                    };
+                    let name = attribute_name(&semantic);
+                    // `if ( threeAttributeName in geometry.attributes ) continue;`
+                    if geometry.get_attribute(&name).is_some() {
                         continue;
                     }
+                    let mut attribute = self.attribute(accessor as usize)?;
+                    // `JOINTS_0` is an unnormalized `Uint8`/`Uint16` accessor and
+                    // stays one in three.js all the way to
+                    // `WebGPUAttributeUtils.createAttribute()`; `skinning()` reads
+                    // it as a `uvec4`.
+                    if name == "skinIndex" {
+                        let values = attribute.array().iter().map(|v| *v as u32).collect();
+                        attribute = BufferAttribute::uint32(values, attribute.item_size, false);
+                    }
+                    geometry.set_attribute(&name, attribute);
+                }
 
-                    let mut attributes = Vec::new();
-                    for target in &targets {
-                        match json_usize(target, semantic) {
-                            Some(accessor) => attributes.push(self.attribute(accessor)?),
-                            // a target missing this semantic contributes zeroes
-                            None => {
-                                let item_size = match semantic {
-                                    "TANGENT" => 4,
-                                    _ => 3,
-                                };
-                                let count = geometry
-                                    .get_attribute(&attribute_name(semantic))
-                                    .map(BufferAttribute::count)
-                                    .unwrap_or(0);
-                                attributes.push(BufferAttribute::new(
-                                    vec![0.0; count * item_size],
-                                    item_size,
-                                ));
+                // `if ( primitiveDef.indices !== undefined && ! geometry.index )`
+                if let (Some(accessor), None) = (json_usize(primitive, "indices"), &geometry.index)
+                {
+                    geometry.index = Some(self.index_attribute(accessor)?);
+                }
+
+                // `// Relative morph targets`
+                if !targets.is_empty() {
+                    geometry.morph_targets_relative = true;
+
+                    for semantic in ["POSITION", "NORMAL", "TANGENT"] {
+                        if !targets.iter().any(|target| target.get(semantic).is_some()) {
+                            continue;
+                        }
+
+                        let mut attributes = Vec::new();
+                        for target in &targets {
+                            match json_usize(target, semantic) {
+                                Some(accessor) => attributes.push(self.attribute(accessor)?),
+                                // a target missing this semantic contributes zeroes
+                                None => {
+                                    let item_size = match semantic {
+                                        "TANGENT" => 4,
+                                        _ => 3,
+                                    };
+                                    let count = geometry
+                                        .get_attribute(&attribute_name(semantic))
+                                        .map(BufferAttribute::count)
+                                        .unwrap_or(0);
+                                    attributes.push(BufferAttribute::new(
+                                        vec![0.0; count * item_size],
+                                        item_size,
+                                    ));
+                                }
                             }
                         }
-                    }
 
-                    geometry.set_morph_attribute(&attribute_name(semantic), attributes);
+                        geometry.set_morph_attribute(&attribute_name(semantic), attributes);
+                    }
                 }
-            }
+
+                let geometry = Rc::new(geometry);
+                self.primitive_cache.insert(key, geometry.clone());
+                geometry
+            };
 
             // the node itself for a single primitive, a named child otherwise
             let primitive_node = if primitive_defs.len() == 1 {
@@ -1437,7 +1451,7 @@ impl GltfLoader {
 
             out.push(GltfPrimitive {
                 node: primitive_node,
-                geometry: Rc::new(geometry),
+                geometry,
                 material: json_usize(primitive, "material"),
                 skin,
                 morph_target_influences: Rc::new(RefCell::new(morph_target_influences)),
@@ -2690,6 +2704,66 @@ fn draco_buffer_attribute(attribute: &DracoAttribute) -> BufferAttribute {
     } else {
         BufferAttribute::new(values, attribute.item_size)
     }
+}
+
+/// `createPrimitiveKey( primitiveDef )` from `GLTFLoader.js`.
+fn create_primitive_key(primitive: &Value) -> String {
+    let mut key = if let Some(draco) = primitive.pointer("/extensions/KHR_draco_mesh_compression") {
+        let buffer_view = draco
+            .get("bufferView")
+            .map(Value::to_string)
+            .unwrap_or_else(|| "undefined".to_string());
+        let indices = draco
+            .get("indices")
+            .map(Value::to_string)
+            .unwrap_or_else(|| "undefined".to_string());
+        let attrs = draco
+            .get("attributes")
+            .and_then(Value::as_object)
+            .map(create_attributes_key)
+            .unwrap_or_default();
+        format!("draco:{buffer_view}:{indices}:{attrs}")
+    } else {
+        let indices = primitive
+            .get("indices")
+            .map(Value::to_string)
+            .unwrap_or_else(|| "undefined".to_string());
+        let attrs = primitive
+            .get("attributes")
+            .and_then(Value::as_object)
+            .map(create_attributes_key)
+            .unwrap_or_default();
+        let mode = primitive
+            .get("mode")
+            .map(Value::to_string)
+            .unwrap_or_else(|| "undefined".to_string());
+        format!("{indices}:{attrs}:{mode}")
+    };
+
+    if let Some(targets) = primitive.get("targets").and_then(Value::as_array) {
+        for target in targets {
+            if let Some(obj) = target.as_object() {
+                key.push(':');
+                key.push_str(&create_attributes_key(obj));
+            }
+        }
+    }
+
+    key
+}
+
+/// `createAttributesKey( attributes )` from `GLTFLoader.js`.
+fn create_attributes_key(attributes: &serde_json::Map<String, Value>) -> String {
+    let mut keys: Vec<&String> = attributes.keys().collect();
+    keys.sort();
+    let mut out = String::new();
+    for k in keys {
+        out.push_str(k);
+        out.push(':');
+        out.push_str(&attributes[k].to_string());
+        out.push(';');
+    }
+    out
 }
 
 /// `json[ key ]` as a `usize`, for the many optional indices in a glTF.
