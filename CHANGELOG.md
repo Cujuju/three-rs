@@ -62,6 +62,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `Md2Loader`, for Quake II models: a morphed mesh and its clips.
 - `VoxLoader`, for MagicaVoxel models, with `build_mesh` and
   `build_data_3d_texture`.
+- `TdsLoader`, for Autodesk 3DS files.
 
 ### Changed
 

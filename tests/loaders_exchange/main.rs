@@ -11,6 +11,7 @@ mod bvh;
 mod describe;
 mod md2;
 mod mdd;
+mod tds;
 mod vox;
 
 use serde_json::Value;
