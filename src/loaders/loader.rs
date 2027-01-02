@@ -213,6 +213,7 @@ mod implementations {
         Lut3dlLoader => Lut3dl,
         LutCubeLoader => LutCube,
         LutImageLoader => LutImage,
+        Md2Loader => Md2,
         MddLoader => Mdd,
         MtlLoader => MaterialCreator,
         ObjLoader => Obj,
