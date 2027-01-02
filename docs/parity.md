@@ -22,12 +22,12 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
 | nodes | 142 | 109 | 23 | 4 | 6 | 80% |
-| tsl | 702 | 604 | 52 | 21 | 25 | 89% |
+| tsl | 702 | 607 | 51 | 19 | 25 | 90% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
-| **total** | **1340** | **1027** | **117** | **82** | **114** | **84%** |
+| **total** | **1340** | **1030** | **116** | **80** | **114** | **84%** |
 
 TSL by family:
 
@@ -39,7 +39,7 @@ TSL by family:
 | textures | 23 | 22 | 1 | 0 | 0 |
 | lighting/material | 122 | 111 | 9 | 2 | 0 |
 | accessors | 99 | 81 | 9 | 8 | 1 |
-| display/postprocessing | 81 | 73 | 5 | 3 | 0 |
+| display/postprocessing | 81 | 76 | 4 | 1 | 0 |
 | compute/storage | 54 | 46 | 8 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
 | utils | 87 | 55 | 17 | 3 | 12 |
@@ -589,7 +589,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ViewportDepthNode` | Present | perspective_depth_to_view_z (src/nodes/tsl.rs:1155) | webgpu_depth_texture, webgpu_backdrop_area, webgpu_backdrop_water (graded) |  |
 | `ViewportDepthTextureNode` | Present | viewport_depth_texture (src/nodes/display/viewport_texture.rs:174) | webgpu_backdrop_water (graded); tests/renderer_viewport_depth.rs |  |
 | `ViewportSharedTextureNode` | Present | ViewportTextureNode, Framebuffer::Shared (src/nodes/display/viewport_texture.rs:71) | webgpu_backdrop (graded); tests/nodes_display_wgsl.rs refraction_backdrop_matches_three; tests/nodes_water_wgsl.rs (Water2Mesh) | issue 169 closed |
-| `ViewportTextureNode` | Present | ViewportTextureNode (src/nodes/display/viewport_texture.rs:71) | webgpu_backdrop (graded) | one node type behind viewportTexture, viewportSharedTexture and viewportDepthTexture; transmission's viewportOpaqueMipTexture stays separate |
+| `ViewportTextureNode` | Present | ViewportTextureNode (src/nodes/display/viewport_texture.rs:71) | webgpu_backdrop (graded) | one node type behind viewportTexture, viewportMipTexture, viewportOpaqueMipTexture, viewportSharedTexture and viewportDepthTexture |
 | `RangeNode` | Present | range (src/nodes/tsl.rs:7380) | tests/nodes_range.rs; webgpu_instance_mesh, webgpu_particles |  |
 | `AtomicFunctionNode` | Present | Node::Atomic (src/nodes/node.rs), atomic_add (src/nodes/tsl.rs) | webgpu_struct_drawindirect, tests/nodes_compute_wgsl.rs |  |
 | `BarrierNode` | Present | Node::Barrier (src/nodes/node.rs), workgroup_barrier, texture_barrier (src/nodes/tsl.rs:6860,6871) | tests/nodes_compute_indirect_wgsl.rs, tests/nodes_tsl_batch.rs | `setup()`'s `allowEarlyReturns`/`allowGlobalVariables = false` ported: no bounds check, vars local to `main` (docs/nodes.md §84.6) |
@@ -1477,11 +1477,11 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 
 ### display/postprocessing
 
-73 of 81 applicable present (5 Partial, 3 Absent, 0 N.A.).
+76 of 81 applicable present (4 Partial, 1 Absent, 0 N.A.).
 
-Missing (Absent): `viewportMipTexture`, `viewportOpaqueMipTexture`, `workingLuminanceCoefficients`.
+Missing (Absent): `workingLuminanceCoefficients`.
 
-Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `viewportTexture`, `passTexture`, `projectionDepth`.
+Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `passTexture`, `projectionDepth`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1531,9 +1531,9 @@ Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `viewportTexture`, `pa
 | `viewportSize` | Present | viewport_size (src/nodes/tsl.rs) | webgpu_tsl_halftone (graded) |  |
 | `viewportCoordinate` | Present | viewport_coordinate (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (viewport_coords_match) |  |
 | `viewportUV` | Present | viewport_uv (src/nodes/tsl.rs) | tests/nodes_tsl_batch.rs (viewport_coords_match) |  |
-| `viewportTexture` | Partial | viewport_texture (src/nodes/display/viewport_texture.rs:154) | — | defined; no gate or graded example reads the per-draw copy yet |
-| `viewportMipTexture` | Absent | — | — | issue 169 |
-| `viewportOpaqueMipTexture` | Absent | — | — | issue 169; transmission uses two internal renderer textures, the opaque frame and a back-side copy, each copied at its first read (docs/nodes.md §96.3); comment only: src/materials/node_material.rs |
+| `viewportTexture` | Present | viewport_texture (src/nodes/display/viewport_texture.rs:177) | tests/renderer_viewport_targets.rs |  |
+| `viewportMipTexture` | Present | viewport_mip_texture (src/nodes/display/viewport_texture.rs:188) | tests/renderer_viewport_mips.rs | issue 169 |
+| `viewportOpaqueMipTexture` | Present | viewport_opaque_mip_texture (src/nodes/display/viewport_texture.rs:218) | tests/renderer_viewport_mips.rs | issue 169; transmissive materials read the same texture (docs/nodes.md §96.3) |
 | `viewportSharedTexture` | Present | viewport_shared_texture (src/nodes/display/viewport_texture.rs:133) | webgpu_backdrop (graded); tests/nodes_display_wgsl.rs refraction_backdrop_matches_three; tests/nodes_water_wgsl.rs (Water2Mesh) | issue 169 closed |
 | `viewportDepthTexture` | Present | viewport_depth_texture (src/nodes/display/viewport_texture.rs:174) | webgpu_backdrop_water (graded); tests/renderer_viewport_depth.rs |  |
 | `viewZToOrthographicDepth` | Present | view_z_to_orthographic_depth (src/nodes/tsl.rs:1464) | tests/nodes_tsl_batch.rs (depth_pass_matches) | through PassNode::linear_depth_node |

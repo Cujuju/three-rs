@@ -1466,17 +1466,6 @@ pub struct Renderer {
     /// mapping, keyed in three.js by the canvas target — the port has exactly
     /// one canvas, so one entry.
     frame_buffer_target: Option<RenderTarget>,
-    /// `viewportOpaqueMipTexture()` — the mipped copy of the colour attachment
-    /// as it stood after the last opaque draw. One per renderer, resized with
-    /// the drawing buffer, and only ever created when something transmits.
-    opaque_frame: Option<Texture>,
-    /// `PhysicalLightingModel`'s `viewportBackSideTexture` — a second
-    /// `viewportMipTexture()`, read by transmissive materials drawn with
-    /// `side === BackSide`. Same shape as [`Self::opaque_frame`], but it is a
-    /// separate node with its own `updateBefore()`, so it is copied before the
-    /// first back-side draw while the front-side copy waits for the first
-    /// front-side one. Only created when a transmissive item draws a back side.
-    back_side_frame: Option<Texture>,
     /// The pass [`Self::draw`] is building, while it builds it: where the
     /// viewport nodes' `copyFramebufferToTexture()` requests go. Saved and
     /// restored around each `draw`, so a nested render's copies stay its own.
@@ -2155,8 +2144,6 @@ impl Renderer {
             active_cube_face: 0,
             mrt: None,
             frame_buffer_target: None,
-            opaque_frame: None,
-            back_side_frame: None,
             screen_reads: None,
             draw_nesting: 0,
             screen_read_textures: screen_reads::Destinations::default(),
@@ -3136,38 +3123,6 @@ impl Renderer {
             }
         }
 
-        // `viewportOpaqueMipTexture()` is one texture per renderer, made when
-        // the scene first holds something transmissive. Creating it here —
-        // ahead of the item walk, which borrows `self` for the default
-        // material — is what `ViewportTextureNode`'s constructor does; the
-        // *copy* into it happens mid-pass, in `draw()`.
-        //
-        // `viewportBackSideTexture` is the same again for the materials drawn
-        // with `side === BackSide`: those set so, and the back halves of the
-        // transparent `DoubleSide` split below.
-        let (mut transmits, mut transmits_back) = (false, false);
-        for item in render_list.items() {
-            let object = item.node.borrow();
-            let own = item.material(&object).unwrap_or(&self.default_material);
-            let material = override_for(scene, own).unwrap_or(own);
-            let transparent =
-                drawn_transparent(scene, self.outline_selection.as_ref(), own, material);
-            if material.transmits() {
-                transmits = true;
-                transmits_back |= material.side == Side::Back
-                    || (transparent
-                        && material.side == Side::Double
-                        && !material.force_single_pass);
-            }
-        }
-        let (width, height) = self.drawing_buffer_size();
-        let opaque_frame = transmits.then(|| materials::transmission::OpaqueFrame {
-            texture: self.opaque_frame_texture(false, width, height),
-        });
-        let back_side_frame = transmits_back.then(|| materials::transmission::OpaqueFrame {
-            texture: self.opaque_frame_texture(true, width, height),
-        });
-
         // `Renderer._renderScene()`'s two gated calls, plus
         // `_renderObjectDirect()`'s split of a transparent `DoubleSide`
         // material into a `BackSide` draw (pass id `'backSide'`) and a
@@ -3454,12 +3409,13 @@ impl Renderer {
             // texture per side for the whole pass, handed to whichever
             // materials transmit. `draw()` copies each before the first draw
             // that reads it.
-            let item_opaque_frame = (material.transmits())
-                .then(|| match material.side {
-                    Side::Back => back_side_frame.clone(),
-                    _ => opaque_frame.clone(),
-                })
-                .flatten();
+            let item_opaque_frame =
+                material.transmits().then(|| materials::transmission::OpaqueFrame {
+                    texture: match material.side {
+                        Side::Back => crate::nodes::display::back_side_framebuffer(),
+                        _ => crate::nodes::display::opaque_framebuffer(),
+                    },
+                });
 
             // `this._currentRenderObjectFunction( object, scene, camera,
             // geometry, material, … )`: a pass's function draws the item with
@@ -5503,38 +5459,6 @@ impl Renderer {
             .and_then(|key| self.occlusion.occluded(key))
             .cloned();
 
-        // `RenderList.push()` routes `material.transmission > 0` into the
-        // transparent list, and the first draw to read a viewport texture is
-        // where its `ViewportTextureNode.updateBefore()` fires: the pass ends,
-        // the resolved colour attachment is copied into the mipped texture,
-        // and a second pass loads the same attachments and draws the rest.
-        // `updateBeforeType` is `RENDER` and `NodeFrame` keys it on the
-        // texture `updateReference()` returns, so each texture is copied once
-        // per pass. With a back-side and a front-side texture that is two
-        // copies: the front one after the back faces are drawn, which is how
-        // three's front face of a glass sphere sees the sphere's own back.
-        // Empty — every pass with nothing transmissive — is one pass, byte
-        // for byte what it was.
-        let mut transmission_copies: Vec<(usize, Texture)> = Vec::new();
-        if target.color_texture.is_some() {
-            for (index, item) in items.iter().enumerate() {
-                let Some(frame) = item
-                    .setup
-                    .viewport_opaque_mip
-                    .as_ref()
-                    .filter(|_| item.material.transmits())
-                else {
-                    continue;
-                };
-                if !transmission_copies
-                    .iter()
-                    .any(|(_, texture)| texture.id() == frame.texture.id())
-                {
-                    transmission_copies.push((index, frame.texture.clone()));
-                }
-            }
-        }
-
         // The copy requests this pass's draws make; see `screen_reads.rs`.
         let outer_screen_reads = self.screen_reads.replace(screen_reads::ScreenReads::new(
             target,
@@ -5607,6 +5531,24 @@ impl Renderer {
                 if let Some(entry) = crate::nodes::frame::texture_update(texture.id()) {
                     entry.node.set_up();
                     self.update_before_node(&entry);
+                }
+            }
+            // `getTransmissionSample()`'s `ViewportTextureNode`: the pass so
+            // far is copied before the first draw that refracts it, once for
+            // the back sides and once for the front ones. The front copy is
+            // made after the back faces are drawn, so the front face of a
+            // glass sphere sees the sphere's own back. An unlit material
+            // refracts nothing, and its program does not read the texture.
+            if let Some(frame) = &item.setup.viewport_opaque_mip {
+                let reads = node.groups.iter().flatten().any(|binding| {
+                    matches!(
+                        binding,
+                        BindingDesc::Texture { source: TextureSource::Texture2D(texture), .. }
+                            if texture.id() == frame.texture.id()
+                    )
+                });
+                if reads {
+                    self.request_framebuffer_copy_once(&frame.texture);
                 }
             }
             for entry in &node.update {
@@ -5922,20 +5864,13 @@ impl Renderer {
         }
         let bundles = self.record_bundles(&draws, target);
 
-        // Every framebuffer copy, by the index of the draw it goes before:
-        // the transmission textures' first, then the viewport nodes' in the
-        // order they asked. A stable sort keeps that order within an index.
+        // Every framebuffer copy, in the order of the draws they go before.
         let screen_reads = std::mem::replace(&mut self.screen_reads, outer_screen_reads)
             .expect("three-rs: draw() installed its screen reads above");
         if let Some(outer) = &self.screen_reads {
             outer.rebind();
         }
-        let mut copies: Vec<(usize, screen_reads::FramebufferCopy)> = transmission_copies
-            .into_iter()
-            .map(|(index, texture)| (index, screen_reads::FramebufferCopy::OpaqueFrame(texture)))
-            .chain(screen_reads.copies)
-            .collect();
-        copies.sort_by_key(|(index, _)| *index);
+        let copies = screen_reads.copies;
         let first_copy = copies.first().map_or(draws.len(), |(index, _)| *index);
         // Each segment after a copy loads what the one before it stored. Three
         // documents the flags as `true` for these passes and does not check.
@@ -10101,102 +10036,6 @@ impl Renderer {
                     self.samples
                 }
             }
-        }
-    }
-
-    /// `viewportOpaqueMipTexture()`'s texture — a full mip chain over a
-    /// single-sampled copy of the colour attachment, in the framebuffer
-    /// target's own format so that the copy is a straight
-    /// `copyTextureToTexture`. With `back_side`, the same for
-    /// `PhysicalLightingModel`'s `viewportBackSideTexture`, a
-    /// `viewportMipTexture()` of its own.
-    ///
-    /// `own_gpu` is false: the renderer allocates it, fills it from the
-    /// framebuffer and generates its mips, and `ensure_texture_2d()` passes it
-    /// straight through.
-    fn opaque_frame_texture(&mut self, back_side: bool, width: u32, height: u32) -> Texture {
-        let format = self.output_buffer_type.color_gpu_format();
-        let slot = if back_side {
-            &self.back_side_frame
-        } else {
-            &self.opaque_frame
-        };
-        let existing = slot
-            .as_ref()
-            .filter(|texture| texture.size() == (width, height) && texture.format() == format);
-        if let Some(texture) = existing {
-            return texture.clone();
-        }
-
-        // `Math.log2( Math.max( width, height ) ) + 1` — the same chain
-        // `GPUTexture` gets from three's `_getMipLevelCount()`.
-        let mip_level_count = (width.max(height) as f32).log2().floor() as u32 + 1;
-        let gpu = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(if back_side {
-                "three-rs viewportBackSideTexture"
-            } else {
-                "three-rs viewportOpaqueMipTexture"
-            }),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-
-        // `new FramebufferTexture()`, whose `magFilter` is `NearestFilter`,
-        // then `defaultFramebuffer.minFilter = LinearMipmapLinearFilter` plus
-        // the `generateMipmaps: true` the mip variant of the node proxy sets.
-        // The nearest mag filter is not cosmetic: `textureBicubicLevel` reads
-        // the `floor( lod )` level with `textureSampleLevel( …, 0 )` wherever
-        // the LOD is below 1, and at an explicit level of 0 the sampler
-        // magnifies, so three's eight taps there are point samples.
-        let texture = Texture::render_target(width, height, format);
-        texture.set_generate_mipmaps(true);
-        texture.set_min_filter(crate::textures::MinFilter::LinearMipmapLinear);
-        texture.set_mag_filter(crate::textures::TextureFilter::Nearest);
-        texture.set_gpu(gpu);
-        if back_side {
-            self.back_side_frame = Some(texture.clone());
-        } else {
-            self.opaque_frame = Some(texture.clone());
-        }
-        texture
-    }
-
-    /// `ViewportTextureNode.updateBefore()` —
-    /// `renderer.copyFramebufferToTexture( framebufferTexture )` plus the
-    /// `generateMipmaps` the mip variant asks for. The source is the resolved
-    /// attachment, because an MSAA texture cannot be copied from.
-    fn copy_framebuffer_to_opaque_frame(&mut self, source: &wgpu::Texture, texture: &Texture) {
-        let gpu = texture.with_gpu(|gpu| gpu.clone());
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("three-rs copyFramebufferToTexture"),
-            });
-        encoder.copy_texture_to_texture(
-            source.as_image_copy(),
-            gpu.as_image_copy(),
-            wgpu::Extent3d {
-                width: gpu.width().min(source.width()),
-                height: gpu.height().min(source.height()),
-                depth_or_array_layers: 1,
-            },
-        );
-        self.queue.submit(Some(encoder.finish()));
-        let format = gpu.format();
-        let mips = gpu.mip_level_count();
-        if mips > 1 {
-            self.generate_mipmaps(&gpu, format, mips, 1);
         }
     }
 

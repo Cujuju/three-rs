@@ -225,6 +225,8 @@ have their own sections after the release they ship with. The format follows [Ke
   `get_byte_length`.
 - `addons`: `webgpu_texture_utils::decompress` (`WebGPUTextureUtils`), an RGBA8
   copy of a compressed texture.
+- `viewport_mip_texture` and `viewport_opaque_mip_texture`, the frame so far
+  with a mip chain, each with a level to read.
 
 ### Changed
 
@@ -306,11 +308,10 @@ have their own sections after the release they ship with. The format follows [Ke
   the normal's z, as three.js' `NormalRGPacking` does.
 - `renderer`: tone mapping and dithering apply to a canvas whose output colour
   space is `LinearSrgb`.
-
-### Fixed
-
 - A viewport texture node read by a pass and by a render nested inside it has
   a copy for each, so the outer draw no longer reads the nested frame.
+- A transmissive material can be drawn into a render target whose size or
+  format is not the canvas's. The copy it refracts was always the canvas's.
 
 ## [0.5.0] - 2026-12-30
 

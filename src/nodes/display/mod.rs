@@ -129,7 +129,10 @@ pub use toon_outline_pass::{toon_outline_pass, ToonOutlinePassNode};
 pub use traa::{traa, TraaNode};
 pub use trace_linear::{trace_linear, TraceLinear, TraceLinearOptions, TraceSample};
 pub use transition::transition;
+pub(crate) use viewport_texture::{back_side_framebuffer, opaque_framebuffer};
 pub use viewport_texture::{
-    viewport_depth_texture, viewport_depth_texture_at, viewport_linear_depth, viewport_safe_uv,
+    viewport_depth_texture, viewport_depth_texture_at, viewport_linear_depth, viewport_mip_texture,
+    viewport_mip_texture_at, viewport_mip_texture_level, viewport_opaque_mip_texture,
+    viewport_opaque_mip_texture_at, viewport_opaque_mip_texture_level, viewport_safe_uv,
     viewport_shared_texture, viewport_shared_texture_at, viewport_texture, viewport_texture_at,
 };

@@ -116,6 +116,7 @@ three-rs/renderer_sun_light
 three-rs/renderer_textures
 three-rs/renderer_transmission_node
 three-rs/renderer_tsl_noise_smoothing
+three-rs/renderer_transmission_target
 three-rs/renderer_tsl_wood
 three-rs/renderer_typed_attributes
 three-rs/renderer_uniform_texture
@@ -124,6 +125,7 @@ three-rs/renderer_vertex_colors
 three-rs/renderer_vfx_tornado
 three-rs/renderer_viewport
 three-rs/renderer_viewport_depth
+three-rs/renderer_viewport_mips
 three-rs/renderer_viewport_shared
 three-rs/renderer_viewport_targets
 three-rs/retro_frames
