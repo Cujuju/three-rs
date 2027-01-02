@@ -19,7 +19,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | audio | 5 | 0 | 0 | 0 | 5 | — |
 | materials | 36 | 15 | 16 | 3 | 2 | 44% |
 | textures | 18 | 11 | 3 | 1 | 3 | 73% |
-| loaders | 20 | 8 | 4 | 5 | 3 | 47% |
+| loaders | 20 | 9 | 4 | 4 | 3 | 53% |
 | renderers | 41 | 12 | 7 | 4 | 18 | 52% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
@@ -27,7 +27,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/loaders | 73 | 26 | 11 | 36 | 0 | 36% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 43 | 5 | 37 | 22 | 51% |
-| **total** | **1340** | **964** | **140** | **121** | **115** | **79%** |
+| **total** | **1340** | **965** | **140** | **120** | **115** | **79%** |
 
 TSL by family:
 
@@ -431,11 +431,11 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## loaders
 
-20 rows: 8 Present, 4 Partial, 5 Absent, 3 N.A..
+20 rows: 9 Present, 4 Partial, 4 Absent, 3 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
-| `AnimationLoader` | Absent | — | — | not ported |
+| `AnimationLoader` | Present | AnimationLoader (src/loaders/animation_loader.rs:14) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `CompressedTextureLoader` | Partial | CompressedTexData (src/loaders/compressed_texture_loader.rs:14) | tests/loaders_exchange | no cube maps, from one file or six |
 | `CubeTextureLoader` | Present | CubeTextureLoader (src/loaders/cube_texture_loader.rs:19) | webgpu_cubemap_mix, webgpu_materials_envmaps | synchronous, path-based |
 | `DataTextureLoader` | Partial | folded into HdrLoader::load (src/loaders/hdr_loader.rs:122) | tests/hdr_loader.rs; webgpu_pmrem_equirectangular | no generic base loader |
