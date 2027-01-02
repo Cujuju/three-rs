@@ -198,35 +198,22 @@ fn binding_cases() -> Vec<(&'static str, &'static str, Vec<f64>)> {
 }
 
 /// The reference script's output, run once for the tests that share it.
-fn reference() -> Option<&'static Value> {
-    static REFERENCE: OnceLock<Option<Value>> = OnceLock::new();
-    REFERENCE.get_or_init(run_reference).as_ref()
+fn reference() -> &'static Value {
+    static REFERENCE: OnceLock<Value> = OnceLock::new();
+    REFERENCE.get_or_init(run_reference)
 }
 
-/// Runs the reference script, or says why it cannot. Under `CI` a missing
-/// checkout or node is a failure; locally it is a skip.
-fn run_reference() -> Option<Value> {
-    let skip = |reason: String| {
-        assert!(std::env::var_os("CI").is_none(), "cannot run: {reason}");
-        eprintln!("not comparing with three.js: {reason}");
-        None
-    };
+fn run_reference() -> Value {
     let three = three_rs::testing::three_js_dir();
-    if !three.join("build/three.module.js").exists() {
-        return skip(format!("no checkout at {}", three.display()));
-    }
     let script =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/animation_targets_reference.mjs");
-    let mut child = match Command::new("node")
+    let mut child = Command::new("node")
         .arg(script)
         .arg(&three)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
-    {
-        Ok(child) => child,
-        Err(error) => return skip(format!("node: {error}")),
-    };
+        .expect("cannot run node");
     let bindings: Vec<Value> = binding_cases()
         .into_iter()
         .map(|(object, path, values)| json!({ "object": object, "path": path, "values": values }))
@@ -240,7 +227,7 @@ fn run_reference() -> Option<Value> {
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "the reference script failed");
-    Some(serde_json::from_slice(&output.stdout).unwrap())
+    serde_json::from_slice(&output.stdout).unwrap()
 }
 
 fn floats(value: &Value) -> Vec<f64> {
@@ -594,31 +581,31 @@ fn check_morph_blend_mesh(reference: &Value, ranges: &Value) {
 
 #[test]
 fn bindings_match_three_js() {
-    let Some(reference) = reference() else { return };
+    let reference = reference();
     check_bindings(&reference["bindings"]);
 }
 
 #[test]
 fn retarget_match_three_js() {
-    let Some(reference) = reference() else { return };
+    let reference = reference();
     check_retarget(&reference["retarget"]);
 }
 
 #[test]
 fn retarget_clip_match_three_js() {
-    let Some(reference) = reference() else { return };
+    let reference = reference();
     check_retarget_clip(&reference["clips"]);
 }
 
 #[test]
 fn morph_anim_mesh_match_three_js() {
-    let Some(reference) = reference() else { return };
+    let reference = reference();
     check_morph_anim_mesh(&reference["morphAnim"]);
 }
 
 #[test]
 fn morph_blend_mesh_match_three_js() {
-    let Some(reference) = reference() else { return };
+    let reference = reference();
     check_morph_blend_mesh(&reference["morphBlend"], &reference["morphBlendRanges"]);
 }
 
