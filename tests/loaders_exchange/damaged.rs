@@ -57,6 +57,7 @@ damaged! {
     mdd: |bytes| MddLoader::new().parse(bytes);
     nrrd: |bytes| NrrdLoader::new().parse(bytes);
     pcd: |bytes| PcdLoader::new().parse(bytes);
+    pvr: |bytes| PvrLoader::new().parse(bytes, true);
     splat: |bytes| SplatLoader::new().parse(bytes);
     spz: |bytes| SpzLoader::new().parse(bytes);
     tds: |bytes| TdsLoader::new().parse(bytes, "");
