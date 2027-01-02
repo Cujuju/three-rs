@@ -38,6 +38,7 @@ pub mod loft_geometry;
 pub mod materials;
 pub mod math;
 pub mod misc;
+pub mod modifiers;
 pub mod objects;
 pub mod raymarching;
 pub mod shadows;
