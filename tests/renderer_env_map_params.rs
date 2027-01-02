@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use three_rs::geometries::plane_geometry;
 use three_rs::math::{Color, Euler};
 use three_rs::nodes::pmrem_node::PmremEnvironment;
+use three_rs::nodes::tsl::vec3;
 use three_rs::textures::{CubeTexture, Image};
 use three_rs::{
     Background, Mesh, MeshBasicNodeMaterial, MeshStandardNodeMaterial, OrthographicCamera,
@@ -438,7 +439,8 @@ fn quad_mesh_material_uses_its_own_env_map_rotation() {
     mat.color = Color::new(1.0, 1.0, 1.0);
     mat.env_map = Some(directional_cube());
     mat.reflectivity = 1.0;
-    // A quad has no normals, so it reflects along (0, 1, 0): straight on to -Z.
+    // The quad's geometry has no normals, so the reflection needs one.
+    mat.normal_node = Some(vec3(0.0, 0.0, 1.0));
     let mut quad = QuadMesh::new(mat);
 
     let mut face = |rotation: Euler| {
@@ -452,7 +454,7 @@ fn quad_mesh_material_uses_its_own_env_map_rotation() {
 
     let s1 = linear_to_srgb_u8(64.0 / 255.0);
     const TOL: u8 = 4;
-    assert_rgb_near(identity, [s1, s1, 0], TOL, "quad, no rotation (yellow)");
-    assert_rgb_near(quarter_turn, [0, s1, 0], TOL, "quad, +pi/2 Y (green)");
-    assert_rgb_near(opposite_turn, [s1, 0, 0], TOL, "quad, -pi/2 Y (red)");
+    assert_rgb_near(identity, [0, 0, s1], TOL, "quad, no rotation (blue)");
+    assert_rgb_near(quarter_turn, [s1, 0, 0], TOL, "quad, +pi/2 Y (red)");
+    assert_rgb_near(opposite_turn, [0, s1, 0], TOL, "quad, -pi/2 Y (green)");
 }
