@@ -3,6 +3,7 @@
 //! bindings it declared, draw into a render target or into the "canvas"
 //! texture, read back.
 
+mod adapter;
 mod background_blur;
 #[doc(hidden)]
 pub use background_blur::dump_materials as background_blur_dump_materials;
@@ -31,6 +32,9 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::rc::{Rc, Weak};
 
+use adapter::pick_adapter;
+#[cfg(not(target_arch = "wasm32"))]
+use adapter::shared_adapter;
 use background_blur::{BackgroundBlur, BackgroundBlurGenerator, BackgroundCache};
 use bindings::{
     BindGroupKey, DrawKey, LayoutKey, Occurrences, Resource, SamplerKey, Serial, Serials, SlotKey,
@@ -1418,6 +1422,12 @@ pub struct Renderer {
     /// [`RendererParameters::output_type`], for [`Self::rebuilt_on`].
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     output_type: Option<TextureType>,
+    /// [`RendererParameters::backend`], for [`Self::rebuilt_on`].
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    backend: Option<wgpu::Backend>,
+    /// [`RendererParameters::power_preference`], for [`Self::rebuilt_on`].
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    power_preference: wgpu::PowerPreference,
     /// The canvas' colour format, which `output_type` picked.
     canvas_format: wgpu::TextureFormat,
 
@@ -1708,6 +1718,23 @@ pub struct RendererParameters {
     /// [`stencil`](Self::stencil) the device needs
     /// `Features::DEPTH32FLOAT_STENCIL8`, which [`Renderer::new`] asks for.
     pub reversed_depth_buffer: bool,
+    /// The graphics API to draw with, or `None` for the target's own
+    /// ([`BACKENDS`]). three.js has only `forceWebGL` to compare.
+    ///
+    /// It has to be compiled into `wgpu`, which for anything but the default
+    /// is for the application to do, by naming the feature (`"dx12"`, say) in
+    /// its own dependency on `wgpu`. Where there is no such adapter the
+    /// renderer is not made on another: that is [`Error::NoBackendAdapter`].
+    /// The port is only graded on the default.
+    pub backend: Option<wgpu::Backend>,
+    /// `parameters.powerPreference`: which GPU to draw on where there are
+    /// several. A hint, as in WebGPU. `HighPerformance` is the discrete one
+    /// first and the others the integrated one first; a software adapter is
+    /// the last resort of each.
+    ///
+    /// This and [`backend`](Self::backend) pick an adapter, so neither does
+    /// anything to a renderer given a device.
+    pub power_preference: wgpu::PowerPreference,
 }
 
 impl RendererParameters {
@@ -1730,7 +1757,8 @@ impl RendererParameters {
 ///
 /// three.js has no equivalent: `WebGPURenderer` gets whatever `navigator.gpu`
 /// hands it. Here the choice is the target's, and there is exactly one sensible
-/// answer per target, so it is a constant rather than a parameter:
+/// answer per target, which a caller who knows better overrides with
+/// [`RendererParameters::backend`]:
 ///
 /// * on other native targets, `VULKAN` alone. The grading ladder uses
 ///   one Mesa/Vulkan rasterizer; letting wgpu fall back to GL or to a software
@@ -1792,13 +1820,13 @@ impl Renderer {
     /// lazily: picking an adapter and creating a device, either of which the
     /// machine can refuse.
     ///
-    /// Natively every `Renderer::new` in a process shares one instance and one
-    /// adapter, picked by the first call (so `THREE_RS_ADAPTER_NAME` is read
-    /// once); each renderer still gets its own device. See `shared_adapter`
-    /// for why.
+    /// Natively every `Renderer::new` in a process picks from one list of
+    /// adapters per [`backend`](RendererParameters::backend), made by the first
+    /// call; each renderer still gets its own device. See `shared_adapter` for
+    /// why.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn new(parameters: RendererParameters) -> Result<Self, Error> {
-        let adapter = shared_adapter()?;
+        let adapter = shared_adapter(&parameters)?;
         pollster::block_on(Self::with_adapter_async(parameters, adapter))
     }
 
@@ -1850,7 +1878,7 @@ impl Renderer {
         parameters: RendererParameters,
         instance: wgpu::Instance,
     ) -> Result<Self, Error> {
-        let adapter = pick_adapter(&instance).await?;
+        let adapter = pick_adapter(&instance, &parameters).await?;
         Self::with_adapter_async(parameters, adapter).await
     }
 
@@ -2001,6 +2029,8 @@ impl Renderer {
             logarithmic_depth_buffer: logarithmic_depth_buffer && !reversed_depth_buffer,
             reversed_depth_buffer,
             output_type: parameters.output_type,
+            backend: parameters.backend,
+            power_preference: parameters.power_preference,
             canvas_format,
             clip_distances,
             pixel_ratio: 1.0,
@@ -2241,6 +2271,8 @@ impl Renderer {
                 output_type: self.output_type,
                 logarithmic_depth_buffer: self.logarithmic_depth_buffer,
                 reversed_depth_buffer: self.reversed_depth_buffer,
+                backend: self.backend,
+                power_preference: self.power_preference,
             },
             instance,
         )?;
@@ -10587,103 +10619,6 @@ fn write_face(
             depth_or_array_layers: 1,
         },
     );
-}
-
-/// The one instance and adapter every native [`Renderer::new`] in the process
-/// uses, created and enumerated on first use.
-///
-/// One per renderer would be the natural reading of three.js, and it is what
-/// this did until it segfaulted ~1 run in 7 under a multi-threaded
-/// `cargo test` (#258). The fault is in the Vulkan loader, not here: before
-/// Vulkan-Loader 1.4.350 (KhronosGroup/Vulkan-Loader#1863, fixed by #1866),
-/// `vkEnumeratePhysicalDevices` ends in `unload_drivers_without_physical_devices`,
-/// which frees and unlinks driver entries from its instance while holding only
-/// `loader_lock`; meanwhile `vkSetDebugUtilsObjectNameEXT` — which wgpu calls
-/// for every labelled object whenever `InstanceFlags::DEBUG` is on, i.e. in
-/// every debug build — walks *every* instance's driver list in
-/// `loader_get_icd_and_device` under a different lock. So renderer A naming a
-/// buffer while renderer B, on its own fresh instance, enumerates adapters reads
-/// freed memory. Fedora 43 ships 1.4.341.
-///
-/// Enumerating once per process means the drivers without devices are dropped
-/// once, before any device exists, and nothing ever frees a driver entry
-/// another thread can be walking. It is also cheaper: a fresh instance loads
-/// every ICD and layer again. What remains on the old loader is
-/// `vkDestroyDevice` racing the same walk, whose window is a few
-/// instructions; a loader at or past 1.4.350 closes both.
-///
-/// A failure is cached too: an adapter that was not there at the first
-/// `Renderer::new` is not expected to appear later in the same process.
-#[cfg(not(target_arch = "wasm32"))]
-fn shared_adapter() -> Result<wgpu::Adapter, Error> {
-    static ADAPTER: std::sync::OnceLock<Result<wgpu::Adapter, Option<String>>> =
-        std::sync::OnceLock::new();
-
-    ADAPTER
-        .get_or_init(|| {
-            let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                backends: BACKENDS,
-                ..wgpu::InstanceDescriptor::new_without_display_handle()
-            });
-            pollster::block_on(pick_adapter(&instance)).map_err(|error| match error {
-                Error::NoAdapter { wanted } => wanted,
-                other => unreachable!("pick_adapter fails only with NoAdapter, not {other}"),
-            })
-        })
-        .clone()
-        .map_err(|wanted| Error::NoAdapter { wanted })
-}
-
-/// The browser has no adapter enumeration: `wgpu::Instance::enumerate_adapters`
-/// returns nothing on `BROWSER_WEBGPU`, because `navigator.gpu` only exposes
-/// `requestAdapter()`. So the preference order below — and the
-/// `THREE_RS_ADAPTER_NAME` override that goes with it, which names a Vulkan
-/// physical device — has no meaning here; the browser picks.
-#[cfg(target_arch = "wasm32")]
-async fn pick_adapter(instance: &wgpu::Instance) -> Result<wgpu::Adapter, Error> {
-    instance
-        .request_adapter(&wgpu::RequestAdapterOptions::default())
-        .await
-        .map_err(|_| Error::NoAdapter { wanted: None })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn pick_adapter(instance: &wgpu::Instance) -> Result<wgpu::Adapter, Error> {
-    let wanted = std::env::var("THREE_RS_ADAPTER_NAME").ok();
-    let adapters = instance.enumerate_adapters(BACKENDS).await;
-
-    if let Some(wanted) = &wanted {
-        if let Some(adapter) = adapters
-            .iter()
-            .find(|a| a.get_info().name.contains(wanted.as_str()))
-        {
-            return Ok(adapter.clone());
-        }
-        return Err(Error::NoAdapter {
-            wanted: Some(wanted.clone()),
-        });
-    }
-
-    // Prefer the real Intel GPU: the grader was calibrated on it, and a
-    // software adapter (lavapipe) would rasterize differently.
-    if let Some(adapter) = adapters
-        .iter()
-        .find(|a| a.get_info().device_type == wgpu::DeviceType::IntegratedGpu)
-    {
-        return Ok(adapter.clone());
-    }
-
-    if let Some(adapter) = adapters
-        .iter()
-        .find(|a| a.get_info().device_type == wgpu::DeviceType::DiscreteGpu)
-    {
-        return Ok(adapter.clone());
-    }
-
-    adapters
-        .into_iter()
-        .next()
-        .ok_or(Error::NoAdapter { wanted: None })
 }
 
 /// `hash( … )` from `NodeUtils.js`, for the pieces of a cache key that are not

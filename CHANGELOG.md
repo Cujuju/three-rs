@@ -112,6 +112,9 @@ have their own sections after the release they ship with. The format follows [Ke
 - **Caller-owned vertex buffers.** `BufferAttribute::external()` and
   `InterleavedBuffer::external()` draw from a `wgpu::Buffer` the host made,
   with no upload, and `set_external()` swaps it for another.
+- **A choice of GPU.** `RendererParameters::backend` names the graphics API to
+  draw with in place of the target's own, with `Error::NoBackendAdapter` where
+  there is none, and `power_preference` is three's `powerPreference`.
 
 ### Changed
 

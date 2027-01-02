@@ -158,6 +158,13 @@ pub enum Error {
         /// The `THREE_RS_ADAPTER_NAME` filter that matched nothing, if one was set.
         wanted: Option<String>,
     },
+    /// No adapter on the graphics API that
+    /// [`RendererParameters::backend`](crate::RendererParameters::backend)
+    /// asked for: the machine has none, or `wgpu` was compiled without it.
+    NoBackendAdapter {
+        /// The API asked for.
+        backend: wgpu::Backend,
+    },
     /// `Renderer::new()` on wasm32 with nothing handed to
     /// `renderer::adopt_device()` first. Device creation is asynchronous in a
     /// browser and the examples' `init()` is not, so the host must create the
@@ -316,6 +323,9 @@ impl fmt::Display for Error {
                 write!(f, "no GPU adapter matching THREE_RS_ADAPTER_NAME={name}")
             }
             Self::NoAdapter { wanted: None } => write!(f, "no GPU adapter found"),
+            Self::NoBackendAdapter { backend } => {
+                write!(f, "no GPU adapter on the {backend} backend")
+            }
             #[cfg(target_arch = "wasm32")]
             Self::NoAdoptedDevice => write!(
                 f,
