@@ -183,6 +183,8 @@ have their own sections after the release they ship with. The format follows [Ke
   (`CanvasTexture`, and `VideoTexture` over a `<video>`), on `wasm32`: a
   texture over a canvas, video, image, `ImageBitmap`, `ImageData` or
   `VideoFrame` the page holds, copied with `copyExternalImageToTexture`.
+- `nodes`: `convert_color_space`, `working_to_color_space` and
+  `color_space_to_working` (`ColorSpaceNode`), for every `ColorSpace`.
 
 ### Changed
 

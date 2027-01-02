@@ -21,13 +21,13 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 12 | 3 | 1 | 2 | 75% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
-| nodes | 142 | 106 | 26 | 4 | 6 | 78% |
+| nodes | 142 | 107 | 25 | 4 | 6 | 79% |
 | tsl | 702 | 595 | 55 | 27 | 25 | 88% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 61 | 4 | 20 | 22 | 72% |
-| **total** | **1340** | **1004** | **132** | **90** | **114** | **82%** |
+| **total** | **1340** | **1005** | **131** | **90** | **114** | **82%** |
 
 TSL by family:
 
@@ -39,7 +39,7 @@ TSL by family:
 | textures | 23 | 17 | 2 | 4 | 0 |
 | lighting/material | 122 | 110 | 10 | 2 | 0 |
 | accessors | 99 | 81 | 9 | 8 | 1 |
-| display/postprocessing | 81 | 70 | 6 | 5 | 0 |
+| display/postprocessing | 81 | 73 | 5 | 3 | 0 |
 | compute/storage | 54 | 46 | 8 | 0 | 0 |
 | materialx | 49 | 48 | 0 | 1 | 0 |
 | utils | 87 | 55 | 17 | 3 | 12 |
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 106 Present, 26 Partial, 4 Absent, 6 N.A..
+142 rows: 107 Present, 25 Partial, 4 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -579,7 +579,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `FunctionCallNode` | Present | Node::CodeCall (src/nodes/node.rs), call_wgsl (src/nodes/tsl.rs:7644) | webgpu_tsl_interoperability |  |
 | `FunctionNode` | Present | emit_code_fn (src/nodes/builder.rs:4190) | webgpu_tsl_interoperability |  |
 | `BumpMapNode` | Present | bump_map (src/nodes/tsl.rs:5401) | webgpu_tsl_earth, webgpu_lights_physical |  |
-| `ColorSpaceNode` | Partial | srgb_to_working (src/nodes/tsl.rs:8165), render_output | tests/nodes_custom.rs | sRGB/linear only; no convertColorSpace or Display-P3 |
+| `ColorSpaceNode` | Present | convert_color_space (src/nodes/display/color_space.rs) | tests/nodes_color_space_wgsl.rs | the working space is always linear sRGB |
 | `FrontFacingNode` | Present | front_facing / Builtin::FrontFacing (src/nodes/tsl.rs) | webgpu_loader_gltf_compressed |  |
 | `NormalMapNode` | Partial | normal_map (src/nodes/tsl.rs:2473) | webgpu_lights_phong, webgpu_clearcoat | tangent space only; no object-space normal map |
 | `PassNode` | Present | pass / PassNode (src/renderer/pass.rs:157,55) | webgpu_postprocessing_bloom; webgpu_portal (a pass of a second scene with its own `backgroundNode`, read at `screenUV` inside the main render) | `.context( { getUV } )` is the narrow `sample()` (#352) |
@@ -1479,11 +1479,11 @@ Partial: `tangentViewFrame`, `bitangentViewFrame`, `builtin`, `cameraViewport`, 
 
 ### display/postprocessing
 
-70 of 81 applicable present (6 Partial, 5 Absent, 0 N.A.).
+73 of 81 applicable present (5 Partial, 3 Absent, 0 N.A.).
 
-Missing (Absent): `workingToColorSpace`, `convertColorSpace`, `viewportMipTexture`, `viewportOpaqueMipTexture`, `workingLuminanceCoefficients`.
+Missing (Absent): `viewportMipTexture`, `viewportOpaqueMipTexture`, `workingLuminanceCoefficients`.
 
-Partial: `getScreenPositionFromClip`, `colorSpaceToWorking`, `negateOnBackSide`, `viewportTexture`, `passTexture`, `projectionDepth`.
+Partial: `getScreenPositionFromClip`, `negateOnBackSide`, `viewportTexture`, `passTexture`, `projectionDepth`.
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -1499,9 +1499,9 @@ Partial: `getScreenPositionFromClip`, `colorSpaceToWorking`, `negateOnBackSide`,
 | `getNormalFromDepth` | Present | get_normal_from_depth (src/nodes/tsl.rs:1377) | tests/nodes_tsl_batch.rs (normal_from_depth_matches) | takes the DepthTexture |
 | `interleavedGradientNoise` | Present | interleaved_gradient_noise (src/nodes/tsl.rs:8558) | indirect: used by src/nodes/display/radial_blur.rs |  |
 | `vogelDiskSample` | Present | vogel_disk_sample (src/nodes/tsl.rs:8574) | indirect: used by src/lights/point_shadow.rs |  |
-| `workingToColorSpace` | Absent | — | — | CPU-side ColorManagement only; comment only: src/math/color_management.rs |
-| `colorSpaceToWorking` | Partial | srgb_to_working (src/nodes/tsl.rs:8165) | — | sRGB source only; no test calls it |
-| `convertColorSpace` | Absent | — | — | CPU-side ColorManagement only |
+| `workingToColorSpace` | Present | working_to_color_space (src/nodes/display/color_space.rs) | tests/nodes_color_space_wgsl.rs |  |
+| `colorSpaceToWorking` | Present | color_space_to_working (src/nodes/display/color_space.rs) | tests/nodes_color_space_wgsl.rs |  |
+| `convertColorSpace` | Present | convert_color_space (src/nodes/display/color_space.rs) | tests/nodes_color_space_wgsl.rs |  |
 | `toneMapping` | Present | tone_mapping_node (src/materials/node_material.rs:1457) | tests/nodes_custom.rs, webgpu_custom_fog_background (graded) |  |
 | `toneMappingExposure` | Present | tone_mapping_exposure (src/nodes/tsl.rs:2426) | webgpu_clearcoat (graded) |  |
 | `renderOutput` | Present | render_output (src/materials/node_material.rs:1370) | tests/nodes_custom.rs, webgpu_mrt (graded) |  |

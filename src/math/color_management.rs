@@ -262,6 +262,14 @@ impl ColorManagement {
         }
     }
 
+    /// `ColorManagement._getMatrix()`: the target's `fromXYZ` times the
+    /// source's `toXYZ`, which `ColorSpaceNode` puts in the shader.
+    pub(crate) fn matrix(source: ColorSpace, target: ColorSpace) -> Matrix3 {
+        let mut matrix = Self::space_from_xyz(target);
+        matrix.multiply(&Self::space_to_xyz(source));
+        matrix
+    }
+
     /// `spaces[ colorSpace ].transfer`.
     fn space_transfer(color_space: ColorSpace) -> Transfer {
         color_space.transfer()
