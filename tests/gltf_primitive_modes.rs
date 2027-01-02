@@ -1,13 +1,16 @@
-//! Tests for all glTF 2.0 primitive modes (`0..=6`) in `GltfLoader`.
+//! glTF primitive modes in `GltfLoader`, compared with three.js r188.
 
 use std::path::PathBuf;
 
 use serde_json::json;
 use three_rs::core::Index;
 use three_rs::loaders::GltfLoader;
-use three_rs::materials::MaterialKind;
 use three_rs::objects::Payload;
 use three_rs::{Error, GltfError};
+
+#[path = "support/gltf_scene.rs"]
+mod gltf_scene;
+use gltf_scene::assert_matches_three;
 
 // Four VEC3 float32 vertices: (0,0,0), (1,0,0), (0,1,0), (1,1,0) = 48 bytes.
 const FOUR_VERTS_URI: &str = "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAACAPwAAgD8AAAAA";
@@ -39,28 +42,40 @@ fn doc_with_mode(mode: u64) -> serde_json::Value {
     })
 }
 
-fn index_u32s(index: &Index) -> Vec<u32> {
-    match index {
-        Index::U16(v) => v.iter().map(|&x| x as u32).collect(),
-        Index::U32(v) => v.clone(),
+/// Every mode but the line loop, with a masked, an unlit and no material, and
+/// with one material under meshes, lines and points.
+#[test]
+fn modes_match_three() {
+    for mode in [0, 1, 3, 4, 5, 6] {
+        let mut document = doc_with_mode(mode);
+        document["extensionsUsed"] = json!(["KHR_materials_unlit"]);
+        document["materials"] = json!([
+            {
+                "name": "Masked",
+                "pbrMetallicRoughness": {
+                    "baseColorFactor": [1.0, 0.5, 0.25, 0.5],
+                    "roughnessFactor": 0.3
+                },
+                "alphaMode": "MASK",
+                "alphaCutoff": 0.3,
+                "doubleSided": true
+            },
+            { "alphaMode": "BLEND", "extensions": { "KHR_materials_unlit": {} } }
+        ]);
+        document["meshes"] = json!([{
+            "primitives": [
+                { "attributes": { "POSITION": 0 }, "mode": mode, "material": 0 },
+                { "attributes": { "POSITION": 0, "COLOR_0": 0 }, "mode": mode, "material": 1 },
+                { "attributes": { "POSITION": 0, "NORMAL": 0 }, "mode": mode },
+                { "attributes": { "POSITION": 0 }, "mode": mode, "material": 0 },
+                { "attributes": { "POSITION": 0 }, "material": 0 }
+            ]
+        }]);
+        assert_matches_three(&document);
     }
 }
 
-#[test]
-fn points_mode_builds_points_object_with_points_material() {
-    let gltf =
-        GltfLoader::parse(doc_with_mode(0).to_string().as_bytes(), PathBuf::from(".")).unwrap();
-    let node = &gltf.scene.children()[0];
-    let obj = node.borrow();
-    assert_eq!(obj.object_type, "Points");
-    let Payload::Points(points) = &obj.payload else {
-        panic!("expected Payload::Points");
-    };
-    let mat = points.material.as_ref().expect("points material");
-    assert_eq!(mat.kind, MaterialKind::Points);
-    assert!(!mat.size_attenuation);
-}
-
+/// three builds a `LineLoop`, which its `WebGPURenderer` does not draw.
 #[test]
 fn line_loop_closes_index_ring() {
     let gltf =
@@ -72,29 +87,7 @@ fn line_loop_closes_index_ring() {
         panic!("expected Payload::Line");
     };
     assert!(!line.is_line_segments);
-    assert_eq!(
-        index_u32s(line.geometry.index.as_ref().unwrap()),
-        vec![0, 1, 2, 3, 0]
-    );
-}
-
-#[test]
-fn triangle_strip_and_fan_convert_to_triangle_lists() {
-    let strip =
-        GltfLoader::parse(doc_with_mode(5).to_string().as_bytes(), PathBuf::from(".")).unwrap();
-    let strip_geom = strip.primitives[0].geometry.clone();
-    assert_eq!(
-        index_u32s(strip_geom.index.as_ref().unwrap()),
-        vec![0, 1, 2, 2, 1, 3]
-    );
-
-    let fan =
-        GltfLoader::parse(doc_with_mode(6).to_string().as_bytes(), PathBuf::from(".")).unwrap();
-    let fan_geom = fan.primitives[0].geometry.clone();
-    assert_eq!(
-        index_u32s(fan_geom.index.as_ref().unwrap()),
-        vec![0, 1, 2, 0, 2, 3]
-    );
+    assert!(matches!(&line.geometry.index, Some(Index::U16(index)) if *index == [0, 1, 2, 3, 0]));
 }
 
 #[test]
