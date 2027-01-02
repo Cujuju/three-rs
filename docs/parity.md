@@ -24,10 +24,10 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
-| addons/loaders | 73 | 24 | 8 | 41 | 0 | 33% |
+| addons/loaders | 73 | 25 | 8 | 40 | 0 | 34% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 28 | 8 | 49 | 22 | 33% |
-| **total** | **1340** | **932** | **142** | **151** | **115** | **76%** |
+| **total** | **1340** | **933** | **142** | **150** | **115** | **76%** |
 
 TSL by family:
 
@@ -673,7 +673,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/loaders
 
-73 rows: 24 Present, 8 Partial, 41 Absent, 0 N.A..
+73 rows: 25 Present, 8 Partial, 40 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -719,7 +719,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `STLLoader` | Present | StlLoader, Stl (src/loaders/stl_loader.rs:39) | tests/loaders_text.rs (bit oracle against three's parse under node) | ASCII and binary, colours included |
 | `SVGLoader` | Absent | — | — |  |
 | `TDSLoader` | Partial | TdsLoader (src/loaders/tds_loader.rs:194) | tests/loaders_exchange (bit oracle against three's parse under node) | material names are not kept (Material.name is a &'static str); a texture that cannot be read is an error |
-| `TGALoader` | Absent | — | — |  |
+| `TGALoader` | Present | TgaLoader (src/loaders/tga_loader.rs:51) | tests/loaders_exchange (bit oracle against three's parse under node) |  |
 | `TIFFLoader` | Absent | — | — |  |
 | `TTFLoader` | Absent | — | — | sdf-text reads TTF via ttf-parser but is not a TTFLoader |
 | `USDLoader` | Absent | — | — |  |
