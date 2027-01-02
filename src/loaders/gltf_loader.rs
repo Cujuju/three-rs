@@ -68,7 +68,7 @@ use crate::loaders::meshopt::{self, Filter as MeshoptFilter, Mode as MeshoptMode
 use crate::loaders::{Ktx2Loader, TextureLoader};
 use crate::materials::{MeshBasicNodeMaterial, Side};
 use crate::math::ColorSpace;
-use crate::math::{Color, Matrix4, Vector2};
+use crate::math::{Color, Matrix4, Vector2, Vector3};
 use crate::objects::{Bone, Line, Mesh, Skeleton, SkinnedMesh};
 use crate::textures::{MinFilter, Texture, TextureFilter, Wrapping};
 
@@ -1061,6 +1061,9 @@ impl GltfLoader {
                     nodes[index].add(&nodes[child as usize]);
                 }
             }
+        }
+        for (node, node_def) in nodes.iter().zip(&node_defs) {
+            restore_pivot(node, node_def, &nodes);
         }
 
         // skins
@@ -2542,6 +2545,25 @@ impl GltfLoader {
 
         Ok(clips)
     }
+}
+
+/// The container `GLTFExporter` writes for an object with a pivot: the node is
+/// at `position + pivot`, and its first child at `-pivot`.
+fn restore_pivot(node: &ObjectRef, node_def: &Value, nodes: &[ObjectRef]) {
+    let Some(pivot) = node_def.pointer("/extras/pivot").and_then(Value::as_array) else {
+        return;
+    };
+    let pivot: Vec<f64> = pivot.iter().filter_map(Value::as_f64).collect();
+    let child = node_def.pointer("/children/0").and_then(Value::as_u64);
+    let child = child.and_then(|index| nodes.get(index as usize));
+    let (&[x, y, z], Some(child)) = (&pivot[..], child) else {
+        return;
+    };
+    let pivot = Vector3::new(x, y, z);
+    let mut object = node.borrow_mut();
+    object.pivot = Some(pivot);
+    object.position.sub(&pivot);
+    child.borrow_mut().position = Vector3::ZERO;
 }
 
 /// `nodes[ i ].matrix` or its TRS triple.
