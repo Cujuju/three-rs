@@ -38,6 +38,57 @@ pub const REC709_PRIMARIES: [f64; 6] = [0.640, 0.330, 0.300, 0.600, 0.150, 0.060
 /// `REC709_LUMINANCE_COEFFICIENTS`.
 pub const REC709_LUMINANCE_COEFFICIENTS: [f64; 3] = [0.2126, 0.7152, 0.0722];
 
+/// `P3_PRIMARIES` from `addons/math/ColorSpaces.js`.
+pub const P3_PRIMARIES: [f64; 6] = [0.680, 0.320, 0.265, 0.690, 0.150, 0.060];
+
+/// `P3_LUMINANCE_COEFFICIENTS` from `addons/math/ColorSpaces.js`.
+pub const P3_LUMINANCE_COEFFICIENTS: [f64; 3] = [0.2289, 0.6917, 0.0793];
+
+/// `REC2020_PRIMARIES` from `addons/math/ColorSpaces.js`.
+pub const REC2020_PRIMARIES: [f64; 6] = [0.708, 0.292, 0.170, 0.797, 0.131, 0.046];
+
+/// `REC2020_LUMINANCE_COEFFICIENTS` from `addons/math/ColorSpaces.js`.
+pub const REC2020_LUMINANCE_COEFFICIENTS: [f64; 3] = [0.2627, 0.6780, 0.0593];
+
+/// `D65` white point from `addons/math/ColorSpaces.js`.
+pub const D65_WHITE_POINT: [f64; 2] = [0.3127, 0.3290];
+
+/// `LINEAR_DISPLAY_P3_TO_XYZ` from `addons/math/ColorSpaces.js`.
+pub fn linear_display_p3_to_xyz() -> Matrix3 {
+    *Matrix3::identity().set(
+        0.4865709, 0.2656677, 0.1982173, //
+        0.2289746, 0.6917385, 0.0792869, //
+        0.0000000, 0.0451134, 1.0439444,
+    )
+}
+
+/// `XYZ_TO_LINEAR_DISPLAY_P3` from `addons/math/ColorSpaces.js`.
+pub fn xyz_to_linear_display_p3() -> Matrix3 {
+    *Matrix3::identity().set(
+        2.4934969, -0.9313836, -0.4027108, //
+        -0.8294890, 1.7626641, 0.0236247, //
+        0.0358458, -0.0761724, 0.9568845,
+    )
+}
+
+/// `LINEAR_REC2020_TO_XYZ` from `addons/math/ColorSpaces.js`.
+pub fn linear_rec2020_to_xyz() -> Matrix3 {
+    *Matrix3::identity().set(
+        0.6369580, 0.1446169, 0.1688810, //
+        0.2627002, 0.6779981, 0.0593017, //
+        0.0000000, 0.0280727, 1.0609851,
+    )
+}
+
+/// `XYZ_TO_LINEAR_REC2020` from `addons/math/ColorSpaces.js`.
+pub fn xyz_to_linear_rec2020() -> Matrix3 {
+    *Matrix3::identity().set(
+        1.7166512, -0.3556708, -0.2533663, //
+        -0.6666844, 1.6164812, 0.0157685, //
+        0.0176399, -0.0427706, 0.9421031,
+    )
+}
+
 /// The colour spaces `constants.js` names, as far as the port needs them.
 ///
 /// three.js spells a colour space as a string constant, and one set of
@@ -71,6 +122,19 @@ pub enum ColorSpace {
     /// for output past 1. three.js needs `ColorManagement.define()` first;
     /// here it is always defined.
     ExtendedSrgb,
+    /// `DisplayP3ColorSpace` (`'display-p3'`) from `addons/math/ColorSpaces.js`:
+    /// Display P3 primaries, sRGB transfer.
+    ///
+    /// This and the two spaces below convert a [`Color`]. A texture or the
+    /// renderer's output given one of them gets its transfer function only,
+    /// and keeps Rec. 709 primaries.
+    DisplayP3,
+    /// `LinearDisplayP3ColorSpace` (`'display-p3-linear'`) from
+    /// `addons/math/ColorSpaces.js`: Display P3 primaries, linear transfer.
+    LinearDisplayP3,
+    /// `LinearRec2020ColorSpace` (`'rec2020-linear'`) from
+    /// `addons/math/ColorSpaces.js`: Rec. 2020 primaries, linear transfer.
+    LinearRec2020,
 }
 
 impl ColorSpace {
@@ -78,8 +142,11 @@ impl ColorSpace {
     /// `LinearTransfer` as `ColorManagement.getTransfer()` does.
     pub(crate) fn transfer(self) -> Transfer {
         match self {
-            ColorSpace::Srgb | ColorSpace::ExtendedSrgb => Transfer::Srgb,
-            ColorSpace::LinearSrgb | ColorSpace::NoColorSpace => Transfer::Linear,
+            ColorSpace::Srgb | ColorSpace::ExtendedSrgb | ColorSpace::DisplayP3 => Transfer::Srgb,
+            ColorSpace::LinearSrgb
+            | ColorSpace::LinearDisplayP3
+            | ColorSpace::LinearRec2020
+            | ColorSpace::NoColorSpace => Transfer::Linear,
         }
     }
 }
@@ -173,13 +240,26 @@ impl ColorManagement {
     /// `ColorManagement.getLuminanceCoefficients()`; `None` means the working
     /// colour space, as in three.js' default argument.
     pub fn get_luminance_coefficients(&self, color_space: Option<ColorSpace>) -> [f64; 3] {
-        let _ = color_space.unwrap_or(self.working_color_space);
-        REC709_LUMINANCE_COEFFICIENTS
+        match color_space.unwrap_or(self.working_color_space) {
+            ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => P3_LUMINANCE_COEFFICIENTS,
+            ColorSpace::LinearRec2020 => REC2020_LUMINANCE_COEFFICIENTS,
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => REC709_LUMINANCE_COEFFICIENTS,
+        }
     }
 
     /// `spaces[ colorSpace ].primaries`.
-    fn space_primaries(_color_space: ColorSpace) -> [f64; 6] {
-        REC709_PRIMARIES
+    fn space_primaries(color_space: ColorSpace) -> [f64; 6] {
+        match color_space {
+            ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => P3_PRIMARIES,
+            ColorSpace::LinearRec2020 => REC2020_PRIMARIES,
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => REC709_PRIMARIES,
+        }
     }
 
     /// `spaces[ colorSpace ].transfer`.
@@ -188,12 +268,26 @@ impl ColorManagement {
     }
 
     /// `spaces[ colorSpace ].toXYZ`.
-    fn space_to_xyz(_color_space: ColorSpace) -> Matrix3 {
-        linear_rec709_to_xyz()
+    fn space_to_xyz(color_space: ColorSpace) -> Matrix3 {
+        match color_space {
+            ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => linear_display_p3_to_xyz(),
+            ColorSpace::LinearRec2020 => linear_rec2020_to_xyz(),
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => linear_rec709_to_xyz(),
+        }
     }
 
     /// `spaces[ colorSpace ].fromXYZ`.
-    fn space_from_xyz(_color_space: ColorSpace) -> Matrix3 {
-        xyz_to_linear_rec709()
+    fn space_from_xyz(color_space: ColorSpace) -> Matrix3 {
+        match color_space {
+            ColorSpace::DisplayP3 | ColorSpace::LinearDisplayP3 => xyz_to_linear_display_p3(),
+            ColorSpace::LinearRec2020 => xyz_to_linear_rec2020(),
+            ColorSpace::NoColorSpace
+            | ColorSpace::Srgb
+            | ColorSpace::LinearSrgb
+            | ColorSpace::ExtendedSrgb => xyz_to_linear_rec709(),
+        }
     }
 }

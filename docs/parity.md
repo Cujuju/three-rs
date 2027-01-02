@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 57 | 4 | 24 | 22 | 67% |
-| **total** | **1340** | **995** | **135** | **95** | **115** | **81%** |
+| addons/other | 107 | 58 | 4 | 23 | 22 | 68% |
+| **total** | **1340** | **996** | **135** | **94** | **115** | **81%** |
 
 TSL by family:
 
@@ -784,7 +784,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/other
 
-107 rows: 57 Present, 4 Partial, 24 Absent, 22 N.A..
+107 rows: 58 Present, 4 Partial, 23 Absent, 22 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -843,7 +843,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `TessellateModifier` | Present | addons::modifiers::TessellateModifier (src/addons/modifiers/tessellate.rs) | tests/addons_modifiers.rs (against three.js) |  |
 | `Capsule` | Absent | — | — | raw hit is core CapsuleGeometry, not the math Capsule |
 | `ColorConverter` | Present | addons::math::ColorConverter (src/addons/math/color_converter.rs) | tests/addons_math.rs (against three.js; QUnit port) |  |
-| `ColorSpaces` | Absent | — | — | Display P3/Rec2020/extended sRGB absent; ColorSpace enum has NoColorSpace/Srgb/LinearSrgb only (src/math/color_management.rs:55) |
+| `ColorSpaces` | Present | ColorSpace::{ExtendedSrgb, DisplayP3, LinearDisplayP3, LinearRec2020} (src/math/color_management.rs) | tests/math_color_management.rs |  |
 | `ConvexHull` | Present | addons::math::ConvexHull (src/addons/math/convex_hull/mod.rs) | tests/addons_math.rs (against three.js) | faces, edges and vertices are indices, not linked objects |
 | `ImprovedNoise` | Present | addons::improved_noise::ImprovedNoise (src/addons/improved_noise.rs:55) | webgpu_volume_perlin |  |
 | `Lut` | Present | addons::math::Lut (src/addons/math/lut.rs) | tests/addons_math.rs (against three.js) | `create_canvas()` returns RGBA bytes; an added color map belongs to its `Lut`, not to the module |

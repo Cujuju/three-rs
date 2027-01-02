@@ -129,6 +129,7 @@ have their own sections after the release they ship with. The format follows [Ke
   scene world-matrix traversal.
 - `Css2DRenderer`, `Css2DObject`, `Css2DLabel` and `Css2DElement` in
   `addons::renderers` (port of `examples/jsm/renderers/CSS2DRenderer.js`).
+- `math`: port `ColorSpaces` (`DisplayP3`, `LinearDisplayP3`, `LinearRec2020`, primaries, luminance coefficients and XYZ conversion matrices) alongside `ExtendedSrgb`.
 
 ### Changed
 
