@@ -890,6 +890,14 @@ pub struct MeshBasicNodeMaterial {
     pub depth_write: bool,
     /// `Material.depthFunc` — the depth compare while `depth_test` is on.
     pub depth_func: DepthFunc,
+    /// `Material.polygonOffset` — biases the depth of this material's
+    /// triangles. Lines and points ignore it, as in three.js. Pipeline state.
+    pub polygon_offset: bool,
+    /// `Material.polygonOffsetFactor` — the bias per unit of depth slope.
+    pub polygon_offset_factor: f64,
+    /// `Material.polygonOffsetUnits` — the constant bias, in the depth
+    /// buffer's smallest steps; the fraction is dropped.
+    pub polygon_offset_units: f64,
     /// `Material.colorWrite` — `false` masks every colour channel
     /// (`GPUColorWrite.NONE`), as the stencil-writing caps in
     /// `webgpu_clipping_stencil` do. Pipeline state.
@@ -1079,6 +1087,9 @@ impl Default for MeshBasicNodeMaterial {
             depth_test: true,
             depth_write: true,
             depth_func: DepthFunc::LessEqual,
+            polygon_offset: false,
+            polygon_offset_factor: 0.0,
+            polygon_offset_units: 0.0,
             color_write: true,
             stencil_write: false,
             stencil_write_mask: 0xff,

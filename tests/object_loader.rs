@@ -253,14 +253,20 @@ fn materials_start_from_the_class_and_take_the_json() {
     let m = material(json!({
         "type": "MeshLambertMaterial",
         "side": 2, "blending": 2, "transparent": true, "opacity": 0.5,
+        "polygonOffset": true, "polygonOffsetFactor": 1, "polygonOffsetUnits": -2,
         "depthFunc": 7, "vertexColors": 2, "normalScale": 3, "blendSrcAlpha": 201,
         // three's defaults for what the port has no field for
-        "polygonOffset": false, "toneMapped": true, "dithering": true, "envMapIntensity": 2,
+        "toneMapped": true, "dithering": true, "envMapIntensity": 2,
     }))
     .unwrap();
     assert_eq!((m.side, m.blending), (Side::Double, Blending::Additive));
     assert_eq!((m.transparent, m.opacity), (true, 0.5));
     assert_eq!(m.depth_func, DepthFunc::NotEqual);
+    assert!(m.polygon_offset);
+    assert_eq!(
+        (m.polygon_offset_factor, m.polygon_offset_units),
+        (1.0, -2.0)
+    );
     assert!(m.vertex_colors);
     assert_eq!(m.normal_scale, Vector2::new(3.0, 3.0));
     assert_eq!(
@@ -343,7 +349,6 @@ fn what_is_not_ported_is_an_error() {
 
     for (key, value) in [
         ("envMap", json!("t")),
-        ("polygonOffset", json!(true)),
         ("toneMapped", json!(false)),
         ("clippingPlanes", json!([{}])),
     ] {

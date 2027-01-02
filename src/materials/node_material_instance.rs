@@ -286,6 +286,9 @@ impl MeshBasicNodeMaterial {
             depth_test,
             depth_write,
             depth_func,
+            polygon_offset,
+            polygon_offset_factor,
+            polygon_offset_units,
             color_write,
             stencil_write,
             stencil_write_mask,
@@ -335,6 +338,8 @@ impl MeshBasicNodeMaterial {
             size,
             rotation,
             linewidth,
+            polygon_offset_factor,
+            polygon_offset_units,
         ] {
             (*number != 0.0).hash(&mut state);
         }
@@ -399,6 +404,7 @@ impl MeshBasicNodeMaterial {
         depth_test.hash(&mut state);
         depth_write.hash(&mut state);
         depth_func.hash(&mut state);
+        polygon_offset.hash(&mut state);
         color_write.hash(&mut state);
         stencil_write.hash(&mut state);
         stencil_write_mask.hash(&mut state);
@@ -465,6 +471,8 @@ impl MeshBasicNodeMaterial {
             "size" => self.size.into(),
             "rotation" => self.rotation.into(),
             "linewidth" => self.linewidth.into(),
+            "polygonOffsetFactor" => self.polygon_offset_factor.into(),
+            "polygonOffsetUnits" => self.polygon_offset_units.into(),
             _ => return None,
         })
     }

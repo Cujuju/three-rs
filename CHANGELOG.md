@@ -6,6 +6,12 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `BatchedMesh::bounding_sphere` and `compute_bounding_sphere`.
+- `polygon_offset`, `polygon_offset_factor` and `polygon_offset_units` on a
+  material, as three.js's `polygonOffset*`. `ObjectLoader` reads them.
+
 ### Fixed
 
 - The browser shell's canvas sets `touch-action: none`, as three.js's controls
@@ -41,10 +47,6 @@ have their own sections after the release they ship with. The format follows [Ke
   far.
 - `SkinnedMesh::compute_bounding_box` and `compute_bounding_sphere` apply morph
   targets.
-
-### Added
-
-- `BatchedMesh::bounding_sphere` and `compute_bounding_sphere`.
 
 ## [0.5.0] - 2026-12-30
 

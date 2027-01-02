@@ -60,6 +60,7 @@ three-rs/renderer_occlusion
 three-rs/renderer_override_material
 three-rs/renderer_pipeline_hooks
 three-rs/renderer_points
+three-rs/renderer_polygon_offset
 three-rs/renderer_procedural_terrain
 three-rs/renderer_program_cache
 three-rs/renderer_render_camera

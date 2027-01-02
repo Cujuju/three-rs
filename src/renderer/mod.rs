@@ -5407,6 +5407,11 @@ impl Renderer {
                 } else {
                     item.material.depth_func
                 },
+                depth_bias: programs::DepthBias::new(
+                    &item.material,
+                    item.primitive.topology,
+                    self.reversed_depth_buffer,
+                ),
                 color_write: item.material.color_write,
                 stencil_face: stencil.then(|| item.material.stencil_face()).flatten(),
                 stencil_read_mask: if stencil {
