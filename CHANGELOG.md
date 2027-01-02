@@ -6,6 +6,16 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `allow_override`: off, a material is drawn as it is under
+  `scene.override_material` and in a shadow map.
+
+### Fixed
+
+- `scene.override_material` takes the displacement map of the material it
+  stands in for.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

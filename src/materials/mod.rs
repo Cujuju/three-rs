@@ -884,6 +884,9 @@ pub struct MeshBasicNodeMaterial {
     pub blend_dst_alpha: Option<BlendFactor>,
     /// `Material.blendEquationAlpha`.
     pub blend_equation_alpha: Option<BlendEquation>,
+    /// `Material.allowOverride` — off, the material is drawn as it is where
+    /// `scene.override_material` or a shadow pass would replace it.
+    pub allow_override: bool,
     /// `Material.depthTest`.
     pub depth_test: bool,
     /// `Material.depthWrite`.
@@ -1076,6 +1079,7 @@ impl Default for MeshBasicNodeMaterial {
             blend_src_alpha: None,
             blend_dst_alpha: None,
             blend_equation_alpha: None,
+            allow_override: true,
             depth_test: true,
             depth_write: true,
             depth_func: DepthFunc::LessEqual,

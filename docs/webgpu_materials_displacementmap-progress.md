@@ -32,6 +32,3 @@ and three point lights, through an orthographic camera under damped
 - A material's `pmrem_env` has no intensity of its own. The page's
   `envMapIntensity` is 1, which is what it is fixed at; its slider is not
   ported.
-- `scene.override_material` does not carry a source material's displacement map
-  (nor its `position_node`), as `Renderer.renderObject()` does. The shadow pass
-  does.

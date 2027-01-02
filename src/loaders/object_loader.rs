@@ -524,6 +524,7 @@ fn parse_material(json: &Value, textures: &Textures) -> Result<MeshBasicNodeMate
     set!(boolean:
         fog = "fog",
         flat_shading = "flatShading",
+        allow_override = "allowOverride",
         transparent = "transparent",
         alpha_hash = "alphaHash",
         depth_test = "depthTest",
@@ -712,11 +713,7 @@ fn check_material_fields(json: &Value) -> Result<(), Error> {
             return Err(unsupported(key, &json[key]));
         }
     }
-    for (key, default) in [
-        ("polygonOffset", false),
-        ("allowOverride", true),
-        ("toneMapped", true),
-    ] {
+    for (key, default) in [("polygonOffset", false), ("toneMapped", true)] {
         if boolean(json, key)?.is_some_and(|value| value != default) {
             return Err(unsupported(key, &json[key]));
         }

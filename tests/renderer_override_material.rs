@@ -12,8 +12,9 @@ use std::rc::Rc;
 use three_rs::nodes::tsl::{float, position_local, vec3};
 use three_rs::renderer::RenderTargetOptions;
 use three_rs::{
-    plane_geometry, Color, Mesh, MeshBasicNodeMaterial, ObjectRef, OrthographicCamera,
-    RenderTarget, Renderer, RendererParameters, Scene, TextureType, Vector3,
+    plane_geometry, Color, DirectionalLight, Mesh, MeshBasicNodeMaterial, ObjectRef,
+    OrthographicCamera, PointLight, RenderTarget, Renderer, RendererParameters, Scene, TextureType,
+    Vector3,
 };
 
 #[path = "../examples/webgpu_shadow_contact.rs"]
@@ -223,4 +224,85 @@ fn the_override_takes_what_moves_and_cuts_from_each_source() {
     mesh.borrow_mut().position.x = -1.5;
     plain.add(&mesh);
     assert_eq!(columns(&mut renderer, &plain), [0.5, 0.0, 0.0, 0.0]);
+}
+
+#[test]
+fn it_takes_the_objects_displacement() {
+    // Displaced from z = 0 to -20, behind the far plane.
+    let map = three_rs::Texture::new(1, 1, Some(vec![255; 4]));
+    let mut displaced = MeshBasicNodeMaterial::new();
+    displaced.displacement_map = Some(map);
+    displaced.displacement_scale = -20.0;
+    let meshes = [
+        at(-1.0, plane(displaced)),
+        at(1.0, plane(MeshBasicNodeMaterial::new())),
+    ];
+    let [left, right] = alphas(&meshes, half());
+    assert_eq!(left, 0);
+    assert!(right.abs_diff(128) <= 1, "{right}");
+}
+
+#[test]
+fn a_material_can_refuse_it() {
+    let mut own = MeshBasicNodeMaterial::new();
+    own.allow_override = false;
+    let meshes = [
+        at(-1.0, plane(own)),
+        at(1.0, plane(MeshBasicNodeMaterial::new())),
+    ];
+    let [left, right] = alphas(&meshes, half());
+    assert_eq!(left, 255);
+    assert!(right.abs_diff(128) <= 1, "{right}");
+}
+
+/// Whether a plane over the first column, turned towards `light`, darkens the
+/// floor in the second.
+fn casts(material: MeshBasicNodeMaterial, light: ObjectRef) -> bool {
+    let scene = Scene::new();
+    let floor = MeshBasicNodeMaterial::lambert(Color::from_hex(0xffffff));
+    let floor = Mesh::new(Rc::new(plane_geometry(4.0, 4.0, 1, 1)), floor);
+    floor.borrow_mut().receive_shadow = true;
+    scene.add(&floor);
+
+    let caster = plane(material);
+    caster.borrow_mut().position.set(-1.5, 0.0, 1.0);
+    caster.borrow_mut().cast_shadow = true;
+    scene.add(&caster);
+
+    light.borrow_mut().cast_shadow = true;
+    scene.add(&light);
+
+    let mut renderer = Renderer::new(RendererParameters::default()).unwrap();
+    renderer.shadow_map_enabled = true;
+    let [_, second, _, fourth] = columns(&mut renderer, &scene);
+    assert!(fourth > 0.1, "{fourth}");
+    second < 0.01
+}
+
+#[test]
+fn a_material_that_refuses_it_casts_its_own_faces() {
+    // `ShadowNode` overrides with the back faces, of which a plane turned to
+    // the light shows none.
+    let directional = || {
+        let light = DirectionalLight::new(Color::from_hex(0xffffff), 3.0);
+        light.borrow_mut().position.set(-4.0, 0.0, 4.0);
+        light
+    };
+    let point = || {
+        let light = PointLight::new(Color::from_hex(0xffffff), 100.0, 0.0);
+        light.borrow_mut().position.set(-4.5, 0.0, 4.0);
+        light
+    };
+    let white = Color::from_hex(0xffffff);
+    for material in [
+        MeshBasicNodeMaterial::new(),
+        MeshBasicNodeMaterial::lambert(white),
+    ] {
+        let mut own = material.clone();
+        own.allow_override = false;
+        assert!(!casts(material.clone(), directional()));
+        assert!(casts(own.clone(), directional()));
+        assert!(!casts(material, point()));
+        assert!(casts(own, point()));
+    }
 }
