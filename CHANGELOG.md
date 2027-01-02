@@ -10,6 +10,8 @@ have their own sections after the release they ship with. The format follows [Ke
 
 - `addons::math`: `Obb`, `MeshSurfaceSampler`, `Lut` and `ColorConverter`, ports
   of `examples/jsm/math`.
+- `addons::math::ConvexHull` and `addons::geometries::convex_geometry`, ports of
+  `ConvexHull` and `ConvexGeometry`.
 
 ## [0.5.0] - 2026-12-30
 

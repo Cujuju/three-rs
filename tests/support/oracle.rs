@@ -5,7 +5,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use three_rs::core::{BufferAttribute, BufferGeometry, Index};
 use three_rs::math::Vector3;
 
 /// Far below one `f32` step, so `Float32Array`s compare exactly. Leaves room
@@ -84,6 +85,51 @@ pub fn vector(v: &Vector3) -> Value {
 /// `null`, or `f` of the value.
 pub fn optional<T>(value: Option<T>, f: impl FnOnce(T) -> Value) -> Value {
     value.map_or(Value::Null, f)
+}
+
+/// An attribute's array and layout.
+pub fn attribute(attribute: &BufferAttribute) -> Value {
+    let data = attribute.data();
+    let array: Vec<f64> = (0..data.len()).map(|i| data.get(i)).collect();
+    json!({
+        "kind": format!("{:?}", attribute.kind()),
+        "itemSize": attribute.item_size,
+        "normalized": attribute.normalized,
+        "array": array,
+    })
+}
+
+/// A geometry's index, as [`attribute`] has it.
+fn index(index: &Index) -> Value {
+    let kind = match index {
+        Index::U16(_) => "U16",
+        Index::U32(_) => "U32",
+    };
+    let array: Vec<usize> = (0..index.count()).map(|i| index.get_x(i)).collect();
+    json!({ "kind": kind, "itemSize": 1, "normalized": false, "array": array })
+}
+
+/// A geometry's index, attributes, morph attributes and groups.
+pub fn geometry(geometry: &BufferGeometry) -> Value {
+    let attributes: Map<String, Value> = geometry
+        .attributes()
+        .map(|(name, a)| (name.to_string(), attribute(a)))
+        .collect();
+    let morph_attributes: Map<String, Value> = geometry
+        .morph_attributes()
+        .map(|(name, targets)| (name.to_string(), targets.iter().map(attribute).collect()))
+        .collect();
+    let groups: Vec<[usize; 3]> = geometry
+        .groups
+        .iter()
+        .map(|g| [g.start, g.count, g.material_index])
+        .collect();
+    json!({
+        "index": optional(geometry.index.as_ref(), index),
+        "attributes": attributes,
+        "morphAttributes": morph_attributes,
+        "groups": groups,
+    })
 }
 
 /// `randomSource( seed )`: Lehmer's generator.
