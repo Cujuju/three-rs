@@ -22,6 +22,7 @@ mod icc;
 mod ies_loader;
 mod ksplat_loader;
 mod ktx2_loader;
+mod ktx_loader;
 mod loader;
 pub mod loader_utils;
 mod loading_manager;
@@ -69,6 +70,7 @@ pub use ksplat_loader::KsplatLoader;
 pub use ktx2_loader::{
     EngineFormat, EngineType, Ktx2Class, Ktx2ColorSpace, Ktx2Loader, Ktx2Support, Ktx2Texture,
 };
+pub use ktx_loader::KtxLoader;
 pub use loader::{Loader, LoaderSettings, DEFAULT_MATERIAL_NAME};
 pub use loading_manager::{default_loading_manager, HandlerId, LoadingManager, TextureHandler};
 pub use lut_3dl_loader::{Lut3dl, Lut3dlLoader};

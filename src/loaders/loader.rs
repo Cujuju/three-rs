@@ -212,6 +212,7 @@ mod implementations {
         IesLoader => Texture,
         KsplatLoader => BufferGeometry,
         Ktx2Loader => Ktx2Texture,
+        KtxLoader => Texture,
         Lut3dlLoader => Lut3dl,
         LutCubeLoader => LutCube,
         LutImageLoader => LutImage,
