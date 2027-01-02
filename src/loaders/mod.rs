@@ -60,6 +60,7 @@ mod tga_loader;
 mod three_mf;
 mod tiff;
 mod ultra_hdr_loader;
+mod usd;
 mod vox_loader;
 mod xml;
 mod xyz_loader;
@@ -119,6 +120,9 @@ pub use tga_loader::{TgaLoader, TgaTexData};
 pub use three_mf::{ThreeMfExtension, ThreeMfLoader, ThreeMfMesh};
 pub use tiff::{TiffLoader, TiffTexData};
 pub use ultra_hdr_loader::{UltraHdrData, UltraHdrLoader, UltraHdrMetadata, UltraHdrTexData};
+#[allow(deprecated)]
+pub use usd::UsdzLoader;
+pub use usd::{Usd, UsdLoader};
 pub use vox_loader::{build_data_3d_texture, build_mesh, Vox, VoxChunk, VoxLoader};
 pub use xml::{XmlAttribute, XmlElement, XmlNode};
 pub use xyz_loader::XyzLoader;

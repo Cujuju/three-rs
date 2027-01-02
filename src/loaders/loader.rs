@@ -243,6 +243,7 @@ mod implementations {
         ThreeMfLoader => ObjectRef,
         TiffLoader => Texture,
         UltraHdrLoader => Texture,
+        UsdLoader => Usd,
         VoxLoader => Vox,
         XyzLoader => BufferGeometry,
     }

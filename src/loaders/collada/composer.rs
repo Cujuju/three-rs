@@ -70,7 +70,7 @@ fn unknown(what: &str, id: &str) -> Error {
 }
 
 /// `object.matrix.copy( matrix )`, and the transform it is made of.
-pub(super) fn set_matrix(object: &ObjectRef, matrix: &Matrix4) {
+pub(in crate::loaders) fn set_matrix(object: &ObjectRef, matrix: &Matrix4) {
     let object = &mut *object.borrow_mut();
     object.matrix = *matrix;
     matrix.decompose(

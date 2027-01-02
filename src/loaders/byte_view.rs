@@ -67,7 +67,9 @@ impl<'a> ByteView<'a> {
         i16_le: i16 = from_le_bytes;
         u32_le: u32 = from_le_bytes;
         i32_le: i32 = from_le_bytes;
+        u64_le: u64 = from_le_bytes;
         f32_le: f32 = from_le_bytes;
+        f64_le: f64 = from_le_bytes;
         u32_be: u32 = from_be_bytes;
     }
 }

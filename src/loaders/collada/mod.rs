@@ -48,6 +48,7 @@ mod node;
 mod skin;
 mod tracks;
 
+pub(super) use composer::set_matrix;
 pub use kinematics::{ColladaJoint, ColladaJointType, ColladaKinematics};
 
 const LOADER: &str = "ColladaLoader";

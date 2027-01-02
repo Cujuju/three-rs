@@ -35,6 +35,7 @@ mod tds;
 mod tga;
 mod three_mf;
 mod tiff;
+mod usd;
 mod vox;
 
 use serde_json::Value;
