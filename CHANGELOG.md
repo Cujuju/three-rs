@@ -247,6 +247,7 @@ have their own sections after the release they ship with. The format follows [Ke
   The dynamic ones upload every render without `set_needs_update()`.
 - `FrustumArray`, and `set_quaternion_from_proper_euler`, `normalize` and
   `denormalize` in `math_utils`.
+- `ToneMapping::Custom`, for a tone mapping operator of your own.
 
 ### Changed
 

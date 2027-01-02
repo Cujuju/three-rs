@@ -21,13 +21,13 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | textures | 18 | 13 | 2 | 1 | 2 | 81% |
 | loaders | 20 | 9 | 5 | 3 | 3 | 53% |
 | renderers | 41 | 16 | 5 | 2 | 18 | 70% |
-| nodes | 142 | 116 | 17 | 3 | 6 | 85% |
+| nodes | 142 | 117 | 16 | 3 | 6 | 86% |
 | tsl | 702 | 623 | 46 | 8 | 25 | 92% |
 | addons/controls | 11 | 7 | 4 | 0 | 0 | 64% |
 | addons/loaders | 73 | 38 | 9 | 26 | 0 | 52% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 62 | 4 | 19 | 22 | 73% |
-| **total** | **1340** | **1054** | **104** | **68** | **114** | **86%** |
+| **total** | **1340** | **1055** | **103** | **68** | **114** | **86%** |
 
 TSL by family:
 
@@ -506,7 +506,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## nodes
 
-142 rows: 116 Present, 17 Partial, 3 Absent, 6 N.A..
+142 rows: 117 Present, 16 Partial, 3 Absent, 6 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -584,7 +584,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `NormalMapNode` | Present | normal_map, normal_map_with (src/nodes/tsl.rs) | webgpu_lights_phong, webgpu_clearcoat, tests/nodes_normal_map_wgsl.rs |  |
 | `PassNode` | Present | pass / PassNode (src/renderer/pass.rs:157,55) | webgpu_postprocessing_bloom; webgpu_portal (a pass of a second scene with its own `backgroundNode`, read at `screenUV` inside the main render) | `.context( { getUV } )` is the narrow `sample()` (#352) |
 | `RenderOutputNode` | Present | render_output_to (src/materials/node_material.rs) | tests/nodes_custom.rs, tests/renderer_output_color_space.rs |  |
-| `ToneMappingNode` | Partial | tone_mapping_node (src/materials/node_material.rs:1457) | tests/nodes_custom.rs, tests/nodes_tsl_batch.rs (cineon_tone_mapping_node_matches), webgpu_custom_fog_background | no Custom tone mapping |
+| `ToneMappingNode` | Present | tone_mapping_node (src/materials/node_material.rs:1457), CustomToneMapping (src/materials/mod.rs) | tests/nodes_custom.rs, tests/nodes_tsl_batch.rs (cineon_tone_mapping_node_matches), tests/renderer_custom_tone_mapping.rs, webgpu_custom_fog_background | a custom operator is carried by the mode, not looked up in `renderer.library` |
 | `ToonOutlinePassNode` | Present | toon_outline_pass (src/nodes/display/toon_outline_pass.rs:41) | webgpu_materials_toon; tests/toon_outline_frames.rs |  |
 | `ViewportDepthNode` | Present | perspective_depth_to_view_z (src/nodes/tsl.rs:1155) | webgpu_depth_texture, webgpu_backdrop_area, webgpu_backdrop_water (graded) |  |
 | `ViewportDepthTextureNode` | Present | viewport_depth_texture (src/nodes/display/viewport_texture.rs:174) | webgpu_backdrop_water (graded); tests/renderer_viewport_depth.rs |  |
