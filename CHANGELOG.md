@@ -48,6 +48,7 @@ have their own sections after the release they ship with. The format follows [Ke
 - `DracoLoader`, for `.drc` files. `GltfLoader` already read Draco.
 - `AmfLoader`, for Additive Manufacturing Files, zipped or not.
 - `Color::set_style` and `Color::set_color_name`, for CSS colours.
+- `unzip_sync` reads Zip64 archives.
 
 ### Changed
 
