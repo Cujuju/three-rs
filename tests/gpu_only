@@ -43,6 +43,7 @@ three-rs/renderer_depth_buffers
 three-rs/renderer_compute_subgroups
 three-rs/renderer_compute_water
 three-rs/renderer_cube_camera
+three-rs/renderer_dashed_lines
 three-rs/renderer_dynamic_cubemap
 three-rs/renderer_dynamic_lighting
 three-rs/renderer_env_map_params

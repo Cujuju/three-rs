@@ -13,6 +13,10 @@ have their own sections after the release they ship with. The format follows [Ke
   material, as three.js's `polygonOffset*`. `ObjectLoader` reads them.
 - `env_map_intensity` and `env_map_rotation` on a material, as three.js's
   `envMapIntensity` and `envMapRotation`.
+- Dashed lines: `LineDashedNodeMaterial` for `Line` and `LineSegments`, and
+  `dashed` on a `Line2NodeMaterial`, with `scale`, `dash_size`, `gap_size`,
+  `dash_offset` and a node for each. Call `compute_line_distances` on the line
+  first. `ObjectLoader` reads a `LineDashedMaterial`.
 
 ### Fixed
 

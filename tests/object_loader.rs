@@ -274,6 +274,16 @@ fn materials_start_from_the_class_and_take_the_json() {
         Some(three_rs::materials::BlendFactor::One)
     );
 
+    let dashed = material(json!({
+        "type": "LineDashedMaterial", "scale": 2, "dashSize": 0.5, "gapSize": 0.25,
+    }))
+    .unwrap();
+    assert_eq!(dashed.kind, MaterialKind::LineDashed);
+    assert_eq!(
+        (dashed.scale, dashed.dash_size, dashed.gap_size),
+        (2.0, 0.5, 0.25)
+    );
+
     // A physical material's reflectivity is its ior.
     let physical = material(json!({
         "type": "MeshPhysicalMaterial", "reflectivity": 0.5, "attenuationDistance": null,

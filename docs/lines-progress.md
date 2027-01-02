@@ -97,8 +97,6 @@ module doc.
 
 * **`LineLoop`** — `_projectObject()` errors on it; the port does the same by
   not having the type.
-* **`computeLineDistances()`** — only `LineDashedMaterial` reads
-  `lineDistance`, and there is no dashed material in the port.
 * **`PointList` topology / `Points`** — no `Points` object yet; the arm is
   written down in `docs/scene-graph.md` for when there is.
 * **Mesh `wireframe`** — the other producer of `LineList` in

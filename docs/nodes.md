@@ -1356,15 +1356,12 @@ unsampled target is not a case any example makes. `dump_wgsl`'s
 `line2_alpha_to_coverage` section keeps that branch honest even though the
 graded frame does not take it.
 
-### 12.5 Not ported
+### 12.5 The other branches
 
-`_useDash` (the `instanceDistance*` attributes, `lineDistance`, `dashSize` /
-`gapSize` and the `mod`-discard) and `_useWorldUnits` (`closestLineToLine` and
-the world-space ribbon). Both are off the graded frame — the example sets
-`dashed: false` and leaves world units at their default — and both want a node
-shape the port does not have yet (a `varyingProperty` assigned in the vertex
-stage before it is read). `LineSegments2.computeLineDistances()` and `raycast()`
-are not ported either.
+`_useWorldUnits` and `_useDash` came later, with
+`LineSegments2::compute_line_distances()` and `raycast()`. The example leaves
+both branches off. `tests/nodes_line2_world_units.rs` and
+`tests/nodes_dashed_lines_wgsl.rs` hold them to three's own shaders.
 
 ### Divergences specific to this rung
 
@@ -7710,9 +7707,9 @@ The rest of the family's Absent names each wait on a feature the port does
 not have, so each stays Absent, and its parity row names what is missing. A
 standalone port of any of them would be dead:
 
-- `iridescence`, `iridescenceIOR`, `iridescenceThickness`, `dashSize`
-  and `gapSize` are `PropertyNode`s, named fragment vars that three's physical
-  or line material assigns. In the port each would be a var nothing assigns.
+- `iridescence`, `iridescenceIOR` and `iridescenceThickness` are
+  `PropertyNode`s, named fragment vars that three's physical material assigns.
+  In the port each would be a var nothing assigns.
 - The `material*` names read a material field that nothing renders.
 
 The features they wait on:
@@ -7726,11 +7723,6 @@ The features they wait on:
   material's iridescence fields, `evalIridescence` and `Schlick_to_F0` in
   `PhysicalLightingModel.start()`, and `BRDF_GGX`'s `USE_IRIDESCENCE` mix
   (issue 229).
-- **The dash names** (`dashSize`, `gapSize`, `materialLineScale`,
-  `materialLineDashSize`, `materialLineGapSize`, `materialLineDashOffset`).
-  They need `LineDashedNodeMaterial` and its `lineDistance` attribute, or
-  `Line2`'s `useDash` branch and its `instanceDistanceStart` /
-  `instanceDistanceEnd` attributes.
 
 `retroreflectivity` and `materialRetroreflectivity` came with
 `webgpu_materials_retroreflection` (§106), `dispersion` and

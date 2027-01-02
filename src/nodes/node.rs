@@ -390,6 +390,17 @@ pub enum UniformSource {
     /// `material.linewidth`. Only a fat-line material reads it; a hairline
     /// `Line` ignores it, as WebGL and WebGPU both do.
     MaterialLineWidth,
+    /// `materialLineScale` — `MaterialNode.LINE_SCALE`, i.e. `material.scale`.
+    MaterialLineScale,
+    /// `materialLineDashSize` — `MaterialNode.LINE_DASH_SIZE`, i.e.
+    /// `material.dash_size`.
+    MaterialLineDashSize,
+    /// `materialLineGapSize` — `MaterialNode.LINE_GAP_SIZE`, i.e.
+    /// `material.gap_size`.
+    MaterialLineGapSize,
+    /// `materialLineDashOffset` — `MaterialNode.LINE_DASH_OFFSET`, i.e.
+    /// `material.dash_offset`.
+    MaterialLineDashOffset,
     /// `materialMetalness` / `materialRoughness` / `materialBumpScale`.
     MaterialMetalness,
     /// `MeshStandardMaterial.roughness`.
@@ -727,6 +738,10 @@ impl UniformSource {
             | UniformSource::MaterialEmissiveIntensity
             | UniformSource::ModelWorldMatrixInverse
             | UniformSource::MaterialLineWidth
+            | UniformSource::MaterialLineScale
+            | UniformSource::MaterialLineDashSize
+            | UniformSource::MaterialLineGapSize
+            | UniformSource::MaterialLineDashOffset
             | UniformSource::MaterialMetalness
             | UniformSource::MaterialRoughness
             | UniformSource::MaterialBumpScale
