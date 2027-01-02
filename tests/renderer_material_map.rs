@@ -135,10 +135,10 @@ fn an_unlit_phong_material_samples_its_map() {
     assert_texel(&pixels, 1, 1, WHITE, "phong");
 }
 
-/// `normalLocal` is `vec3( 0, 1, 0 )` on a geometry with no normals, which
-/// every `QuadMesh` is: seen along z, it reflects the view ray straight on.
+/// `builder.isFlatShading()` on a geometry with no normals, which every
+/// `QuadMesh` is: seen along z, it reflects the view ray straight back.
 #[test]
-fn a_geometry_without_normals_has_an_upward_one() {
+fn a_geometry_without_normals_is_flat() {
     let faces = [RED, RED, RED, RED, GREEN, BLUE];
     let mut material = MeshBasicNodeMaterial::new();
     material.env_map = Some(CubeTexture::new(
@@ -152,7 +152,7 @@ fn a_geometry_without_normals_has_an_upward_one() {
     renderer.set_size(W as f64, H as f64);
     renderer.render_quad(&QuadMesh::new(material.clone()));
     let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
-    assert_eq!(rgb(&pixels, W / 2, H / 2), [0, 0, 255], "a quad");
+    assert_eq!(rgb(&pixels, W / 2, H / 2), [0, 255, 0], "a quad");
 
     let mut geometry = plane_geometry(2.0, 2.0, 1, 1);
     geometry.delete_attribute("normal");
@@ -162,5 +162,5 @@ fn a_geometry_without_normals_has_an_upward_one() {
     camera.object.position.z = 1.0;
     renderer.render(&scene, &mut camera);
     let (_, _, pixels) = renderer.read_canvas_pixels().unwrap();
-    assert_eq!(rgb(&pixels, W / 2, H / 2), [0, 0, 255], "a mesh");
+    assert_eq!(rgb(&pixels, W / 2, H / 2), [0, 255, 0], "a mesh");
 }

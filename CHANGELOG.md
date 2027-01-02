@@ -8,8 +8,11 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ### Fixed
 
-- A geometry without normals has the normal (0, 1, 0), as in three.js. On a
-  mesh it was zero, and a `QuadMesh` whose material read it panicked.
+- A geometry without normals is shaded flat, and its `normal_local` is
+  (0, 1, 0), as in three.js. On a mesh the normal was zero, and a `QuadMesh`
+  whose material read it panicked.
+- A normal map under `flat_shading` is read in the flat normal's frame. It
+  took the smooth normal's.
 
 ## [0.5.0] - 2026-12-30
 

@@ -179,6 +179,12 @@ impl SetupContext {
             || self.indirect_specular.is_some()
     }
 
+    /// `builder.isFlatShading()`: a geometry without normals is shaded flat
+    /// whatever the material says.
+    fn is_flat_shading(&self, material: &MeshBasicNodeMaterial) -> bool {
+        material.flat_shading || self.geometry_missing_normal
+    }
+
     /// `builder.hasGeometryAttribute( name )`, over
     /// [`geometry_attributes`](Self::geometry_attributes).
     pub(crate) fn has_geometry_attribute(&self, name: &str) -> bool {
@@ -752,7 +758,8 @@ fn setup_overridden(
     ctx: &SetupContext,
     fog: Option<&FogNode>,
 ) -> MaterialFlow {
-    let normal = with_material_side(material.side, || {
+    let flat_shading = ctx.is_flat_shading(material);
+    let normal = with_material_shading(material.side, flat_shading, || {
         match (
             &material.normal_node,
             &material.normal_map,
@@ -782,7 +789,7 @@ fn setup_overridden(
     // `MaterialNode.CLEARCOAT_NORMAL` is the clearcoat normal map through the
     // same `NORMAL` sub-build the base normal map uses, which is why the two
     // share one `NORMAL_TBNViewMatrix` in the dump.
-    let clearcoat_normal = with_material_side(material.side, || {
+    let clearcoat_normal = with_material_shading(material.side, flat_shading, || {
         material.clearcoat_normal_map.as_ref().map(|map| {
             normal_map_scaled(
                 material_texture("clearcoatNormalMap", map),
@@ -810,7 +817,7 @@ fn setup_overridden(
         Some(map) => reference(material_roughness().mul(material_texture("roughnessMap", map).y())),
         None => material_roughness(),
     };
-    with_material_normal(normal, material.flat_shading, material.side, || {
+    with_material_normal(normal, flat_shading, material.side, || {
         with_clearcoat_normal(clearcoat_normal, || {
             with_material_values(metalness_value, roughness_value, || {
                 with_material_position_view(position_view, || setup_inner(material, ctx, fog))
@@ -1071,7 +1078,7 @@ fn setup_inner(
         orthographic_camera: ctx.orthographic,
         has_vertex_node: material.vertex_node.is_some(),
         material_side: material.side,
-        flat_shading: material.flat_shading,
+        flat_shading: ctx.is_flat_shading(material),
         position_view: crate::nodes::builder::current_context(|cx| cx.setup_position_view.clone()),
     }
 }
