@@ -221,6 +221,8 @@ have their own sections after the release they ship with. The format follows [Ke
   gamuts, in the output pass, `RenderPipeline` and `DirectRenderPipeline`.
   `Renderer::surface_output` gives the format and colour space a surface needs
   to show the canvas, and `Renderer::output_color_space` reads the setting.
+- `extras`: `texture_utils` (`TextureUtils`), with `contain`, `cover`, `fill` and
+  `get_byte_length`.
 
 ### Changed
 
