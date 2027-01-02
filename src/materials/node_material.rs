@@ -650,8 +650,7 @@ fn setup_diffuse_color(
     // `DiffuseColor.w = 1.0` line is absent from three's dump.
     if material.kind == MaterialKind::Line2 && ctx.has_geometry_attribute("instanceStart") {
         crate::materials::line2::setup_diffuse_color(
-            material.alpha_to_coverage,
-            material.world_units,
+            material,
             material.vertex_colors && ctx.has_geometry_attribute("instanceColorStart"),
             fragment,
         );
@@ -660,7 +659,7 @@ fn setup_diffuse_color(
 
 /// `float( node )` — `NodeBuilder.format()` narrowing to one component, which
 /// is what `setupDiffuseColor()` wraps `opacityNode` and `alphaTestNode` in.
-fn to_float(node: NodeRef) -> NodeRef {
+pub(crate) fn to_float(node: NodeRef) -> NodeRef {
     match node.ty() {
         Type::F32 => node,
         Type::Vec2 | Type::Vec3 | Type::Vec4 => node.x(),
@@ -832,9 +831,7 @@ fn setup_inner(
     // first statement of the vertex flow — ahead of morphing and skinning,
     // neither of which a fat line has.
     if material.kind == MaterialKind::Line2 && ctx.has_geometry_attribute("instanceStart") {
-        pre_vertex.push(crate::materials::line2::setup_position(
-            material.world_units,
-        ));
+        pre_vertex.push(crate::materials::line2::setup_position(material));
     }
 
     // --- setupPosition: the `context.position` stack, flowed into the vertex
@@ -1540,6 +1537,9 @@ fn setup_unlit_flow(
     // `fragmentNode`; only `MeshBasicNodeMaterial` (whose `lights` is true
     // in three) then reads it, through `BasicLightingModel.indirect()`.
     let has_ao = setup_ambient_occlusion(material, ctx, fragment);
+    if material.kind == MaterialKind::LineDashed {
+        setup_line_dashed_variants(material, fragment);
+    }
     let basic_ao = has_ao && material.kind == MaterialKind::Basic && !ctx.lighting_disabled;
     // `MeshBasicNodeMaterial.setupLightMap()`: a `BasicLightMapNode`, whose
     // `irradianceLightMap` is the map over pi.
@@ -1666,6 +1666,59 @@ fn setup_unlit_flow(
 
     // `basicOutput = vec4( outgoingLight, diffuseColor.a ).max( 0 )`.
     vec4_join(vec![outgoing, diffuse_color().w()]).max(float(0.0))
+}
+
+/// `dashScaleNode ?? materialLineScale` and `offsetNode ?? materialLineDashOffset`
+/// (or literal `0.0` when `dash_offset == 0.0`), shared by
+/// `LineDashedNodeMaterial` and dashed `Line2NodeMaterial`.
+pub(crate) fn dash_scale_and_offset(material: &MeshBasicNodeMaterial) -> (NodeRef, NodeRef) {
+    let scale = match &material.dash_scale_node {
+        Some(node) => to_float(node.clone()),
+        None => material_line_scale(),
+    };
+    let offset = match &material.offset_node {
+        Some(node) => to_float(node.clone()),
+        None if material.dash_offset != 0.0 => material_line_dash_offset(),
+        None => float(0.0),
+    };
+    (scale, offset)
+}
+
+/// `dashSizeNode ?? materialLineDashSize` and `gapSizeNode ?? materialLineGapSize`,
+/// shared by `LineDashedNodeMaterial` and dashed `Line2NodeMaterial`.
+pub(crate) fn dash_size_and_gap(material: &MeshBasicNodeMaterial) -> (NodeRef, NodeRef) {
+    let dash = match &material.dash_size_node {
+        Some(node) => to_float(node.clone()),
+        None => material_line_dash_size(),
+    };
+    let gap = match &material.gap_size_node {
+        Some(node) => to_float(node.clone()),
+        None => material_line_gap_size(),
+    };
+    (dash, gap)
+}
+
+/// `LineDashedNodeMaterial.setupVariants()`
+/// (`src/materials/nodes/LineDashedNodeMaterial.js`): assign `dashSize` and
+/// `gapSize`, pass `attribute( 'lineDistance' ) * dashScaleNode` across as a
+/// varying, add `offsetNode` (`materialLineDashOffset` when `dash_offset != 0`,
+/// else `0.0`), and discard fragments whose modulo exceeds `dashSize`.
+fn setup_line_dashed_variants(material: &MeshBasicNodeMaterial, fragment: &mut Vec<NodeRef>) {
+    let (dash_scale_node, offset_node) = dash_scale_and_offset(material);
+    let (dash_size_node, gap_size_node) = dash_size_and_gap(material);
+
+    fragment.push(dash_size().assign(dash_size_node));
+    fragment.push(gap_size().assign(gap_size_node));
+
+    let v_line_distance = to_varying(
+        None,
+        attribute("lineDistance", Type::F32).mul(dash_scale_node),
+    );
+    let v_line_distance_offset = v_line_distance.add(offset_node);
+    fragment.push(if_then(
+        mod_float(v_line_distance_offset, dash_size().add(gap_size())).greater_than(dash_size()),
+        vec![discard()],
+    ));
 }
 
 /// `MeshPhongNodeMaterial`'s fragment flow: `setupDiffuseColor`,

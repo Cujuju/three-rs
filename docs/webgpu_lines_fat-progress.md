@@ -344,13 +344,11 @@ fresh buffer per view. That split is needed under (b) as well.
 ## Gaps left open
 
 * **Dashed lines.** `_useDash`: the `instanceDistanceStart` / `End` attributes,
-  `lineDistance`, `dashSize` / `gapSize`, `dashOffset` and the `mod`-discard.
-  Needs a `varyingProperty` written in the vertex stage and read in the
-  fragment stage, which the port does not have.
+  `lineDistance`, `dashSize` / `gapSize`, `dashOffset` and the `mod`-discard
+  (since ported).
 * **World units.** `_useWorldUnits`: `closestLineToLine` and the world-space
-  ribbon, plus the `worldStart` / `worldEnd` varyings it needs.
-* **`LineSegments2::computeLineDistances()` and `raycast()`.** The first is
-  only for the dashed branch; the second has no caller on the ladder.
+  ribbon, plus the `worldStart` / `worldEnd` varyings it needs (since ported).
+* **`LineSegments2::computeLineDistances()` and `raycast()`** (since ported).
 * **Interleaved instanced attributes on `BufferGeometry`** — option (b) above.
 * **`Line2NodeMaterial` is a type alias.** It is `MeshBasicNodeMaterial` with
   `MaterialKind::Line2`, like the other node materials in this port; a real

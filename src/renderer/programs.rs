@@ -578,6 +578,14 @@ pub struct UniformContext<'a> {
     pub material_rotation: f64,
     /// `material.linewidth`.
     pub material_line_width: f64,
+    /// `material.scale` (`LineDashedMaterial` / `Line2NodeMaterial`).
+    pub material_line_scale: f64,
+    /// `material.dash_size` (`LineDashedMaterial` / `Line2NodeMaterial`).
+    pub material_line_dash_size: f64,
+    /// `material.gap_size` (`LineDashedMaterial` / `Line2NodeMaterial`).
+    pub material_line_gap_size: f64,
+    /// `material.dash_offset` (`LineDashedNodeMaterial` / `Line2NodeMaterial`).
+    pub material_line_dash_offset: f64,
     pub material_reflectivity: f64,
     /// `material.refractionRatio` — `materialRefractionRatio`.
     pub material_refraction_ratio: f64,
@@ -757,6 +765,10 @@ impl Default for UniformContext<'_> {
             material_alpha_test: 0.0,
             material_rotation: 0.0,
             material_line_width: 1.0,
+            material_line_scale: 1.0,
+            material_line_dash_size: 3.0,
+            material_line_gap_size: 1.0,
+            material_line_dash_offset: 0.0,
             material_reflectivity: 1.0,
             material_refraction_ratio: 0.98,
             material_shininess: 30.0,
@@ -1015,6 +1027,12 @@ impl UniformContext<'_> {
                     vec![self.material_emissive_intensity as f32]
                 }
                 UniformSource::MaterialLineWidth => vec![self.material_line_width as f32],
+                UniformSource::MaterialLineScale => vec![self.material_line_scale as f32],
+                UniformSource::MaterialLineDashSize => vec![self.material_line_dash_size as f32],
+                UniformSource::MaterialLineGapSize => vec![self.material_line_gap_size as f32],
+                UniformSource::MaterialLineDashOffset => {
+                    vec![self.material_line_dash_offset as f32]
+                }
                 UniformSource::MaterialMetalness => vec![self.material_metalness as f32],
                 UniformSource::MaterialRoughness => vec![self.material_roughness as f32],
                 UniformSource::MaterialBumpScale => vec![self.material_bump_scale as f32],

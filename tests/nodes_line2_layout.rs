@@ -11,7 +11,7 @@
 //!
 //! No GPU: this reads the built program.
 
-use three_rs::addons::lines::LineGeometry;
+use three_rs::addons::lines::{Line2, LineGeometry};
 use three_rs::materials::{setup, MeshBasicNodeMaterial, SetupContext};
 use three_rs::math::Color;
 use three_rs::nodes::builder::VertexBufferDesc;
@@ -98,6 +98,38 @@ fn without_vertex_colors_the_colour_pair_is_not_bound() {
         vec![
             (12, false, vec![(Type::Vec3, 0)]),
             (24, true, vec![(Type::Vec3, 0), (Type::Vec3, 12)]),
+            (8, false, vec![(Type::Vec2, 0)]),
+        ]
+    );
+}
+
+/// With `dashed` on, `instanceDistanceStart` / `instanceDistanceEnd` are read
+/// from one interleaved instanced buffer of stride 8 (two `f32`s at offsets 0
+/// and 4), and are absent when `dashed` is off.
+#[test]
+fn dashed_fat_line_binds_interleaved_instance_distances() {
+    let mut geometry = LineGeometry::new();
+    geometry.set_positions(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0]);
+    let mut material = MeshBasicNodeMaterial::line2(Color::from_hex(0xffffff));
+    material.dashed = true;
+    let line = Line2::new(&geometry, material.clone());
+    Line2::compute_line_distances(&line);
+    let attrs = line.borrow().payload.geometry().unwrap().attribute_descs();
+    let flow = setup(
+        &material,
+        &SetupContext {
+            geometry_attributes: attrs,
+            ..SetupContext::default()
+        },
+        None,
+    );
+    let buffers = NodeBuilder::new().build(&flow).vertex_buffers();
+    assert_eq!(
+        shape(&buffers),
+        vec![
+            (12, false, vec![(Type::Vec3, 0)]),
+            (24, true, vec![(Type::Vec3, 0), (Type::Vec3, 12)]),
+            (8, true, vec![(Type::F32, 0), (Type::F32, 4)]),
             (8, false, vec![(Type::Vec2, 0)]),
         ]
     );

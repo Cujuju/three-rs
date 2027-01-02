@@ -6,6 +6,13 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- Dashed lines: `LineDashedNodeMaterial` for `Line` and `LineSegments`, and
+  `dashed` on a `Line2NodeMaterial`, with `scale`, `dash_size`, `gap_size`,
+  `dash_offset` and a node for each. Call `compute_line_distances` on the line
+  first. `ObjectLoader` reads a `LineDashedMaterial`.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections
