@@ -8,7 +8,9 @@
 //! Regenerate with `node tests/exchange/gen.mjs` after a vendor bump.
 
 mod bvh;
+mod compressed;
 mod damaged;
+mod dds;
 mod describe;
 mod ksplat;
 mod md2;

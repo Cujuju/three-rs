@@ -105,3 +105,17 @@ export function clip( c ) {
 	};
 
 }
+
+// Bytes with no pattern, the same for the same length.
+export function noise( length ) {
+
+	let state = 1;
+	return Buffer.from( Array.from( { length }, () => ( state = Math.imul( state, 48271 ) >>> 0 ) / 2 ** 24 ) );
+
+}
+
+// `CompressedTextureLoader~TexData`.
+export const compressed = ( { width, height, format, mipmapCount, isCubemap, mipmaps } ) => ( {
+	width, height, format, mipmapCount, isCubemap: isCubemap === true,
+	mipmaps: mipmaps.map( ( m ) => [ m.width, m.height, array( m.data ) ] ),
+} );
