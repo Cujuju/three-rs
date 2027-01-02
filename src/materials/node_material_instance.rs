@@ -172,6 +172,7 @@ impl MeshBasicNodeMaterial {
             emissive: _,
             emissive_intensity,
             flat_shading,
+            combine,
             lights,
             lights_node: _,
             lighting_model,
@@ -376,6 +377,7 @@ impl MeshBasicNodeMaterial {
         pmrem_env.hash(&mut state);
         alpha_hash.hash(&mut state);
         flat_shading.hash(&mut state);
+        combine.hash(&mut state);
         lights.hash(&mut state);
         environment_specular.hash(&mut state);
         fog.hash(&mut state);

@@ -220,10 +220,9 @@ impl CubeTexture {
         self.0.borrow().color_space
     }
 
-    /// `texture.mapping = …` — the vector
-    /// [`cube_texture_base`](crate::nodes::tsl::cube_texture_base) reads the
-    /// texture along. A material's `env_map` is read along the reflection
-    /// whatever this says.
+    /// `texture.mapping = …` — the vector a material's `env_map` and
+    /// [`cube_texture_base`](crate::nodes::tsl::cube_texture_base) are read
+    /// along. A material already drawn needs its `set_needs_update()`.
     pub fn set_mapping(&self, mapping: Mapping) {
         self.0.borrow_mut().mapping = mapping;
     }

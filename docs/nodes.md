@@ -1715,13 +1715,11 @@ what `examples/dump_wgsl.rs`' `basic_envmap` has printed since rung 3;
 `webgpu_materials_envmaps`' background matches `background_cube`. Everything
 these rungs added is on the upload side.
 
-**`CubeRefractionMapping` and `EquirectangularReflectionMapping` are not
-ported.** `Mapping::CubeRefraction` exists as a constant and nothing reads it:
-`setupEnvironment()` would have to pick `refractVector()` over
-`reflectVector()` and thread `material.refractionRatio`, and an equirect env
-map would need `EquirectUVNode` and a `Texture` rather than a `CubeTexture` in
-`material.env_map`. Both are only reachable by moving the page's GUI, which the
-graded frame never does.
+**`EquirectangularReflectionMapping` is not ported.** It would need
+`EquirectUVNode` and a `Texture` rather than a `CubeTexture` in
+`material.env_map`, and is only reachable by moving the page's GUI, which the
+graded frame never does. `CubeRefractionMapping` is: `default_cube_uv` picks
+`refract_vector` over `reflect_vector`.
 
 ### A three.js mip-count quirk, reproduced on purpose
 

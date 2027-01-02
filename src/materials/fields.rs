@@ -44,6 +44,7 @@ pub(crate) enum Field {
     /// kind's program shows it.
     #[cfg_attr(not(test), allow(dead_code))]
     RefractionRatio,
+    Combine,
     EnvMap,
     PmremEnv,
     EnvNode,
@@ -140,13 +141,14 @@ pub(crate) enum Field {
 impl Field {
     /// Every field, in declaration order: what the test walks.
     #[cfg(test)]
-    pub(crate) const ALL: [Field; 92] = {
+    pub(crate) const ALL: [Field; 93] = {
         use Field::*;
         [
             Color,
             Opacity,
             Reflectivity,
             RefractionRatio,
+            Combine,
             EnvMap,
             PmremEnv,
             EnvNode,
@@ -246,6 +248,7 @@ impl Field {
             Opacity => "opacity",
             Reflectivity => "reflectivity",
             RefractionRatio => "refractionRatio",
+            Combine => "combine",
             EnvMap => "envMap",
             PmremEnv => "envMap (PMREM)",
             EnvNode => "envNode",
@@ -395,6 +398,7 @@ impl Field {
             | Opacity
             | Reflectivity
             | RefractionRatio
+            | Combine
             | AlphaTest
             | AlphaHash
             | Specular
@@ -572,6 +576,9 @@ const NORMAL: &[Field] = &[
     BumpMap,
     BumpScale,
 ];
+/// `BasicEnvironmentNode`, which Basic, Lambert and Phong wrap their `envMap`
+/// in, blended by `combine` and `reflectivity` times the `specularMap`.
+const BASIC_ENVIRONMENT: &[Field] = &[EnvMap, Reflectivity, RefractionRatio, Combine, SpecularMap];
 /// `setupLighting()`'s backdrop blend into `totalDiffuse`.
 const BACKDROP: &[Field] = &[BackdropNode, BackdropAlphaNode];
 /// An unlit flow's emissive: `emissiveNode` alone.
@@ -652,17 +659,17 @@ impl MaterialKind {
             MaterialKind::Basic => KindTable {
                 flow: Flow::Unlit,
                 // `MeshBasicNodeMaterial.setupEnvironment()`'s
-                // `BasicEnvironmentNode`, blended by `reflectivity`. Its
-                // reflect vector is along the geometry normal, flat or not:
-                // `MeshBasicNodeMaterial.setupNormal()` is "not affected by
-                // normal and bump maps", nor by `normalNode`.
+                // `BasicEnvironmentNode` reflects along the geometry normal,
+                // flat or not: `MeshBasicNodeMaterial.setupNormal()` is "not
+                // affected by normal and bump maps", nor by `normalNode`.
                 reads: &[
                     DIFFUSE,
                     AO,
                     LIGHT_MAP,
                     UNLIT_EMISSIVE,
                     BACKDROP,
-                    &[EnvMap, Reflectivity, SpecularMap, FlatShading],
+                    BASIC_ENVIRONMENT,
+                    &[FlatShading],
                 ],
                 loud: &[PmremEnv, EnvNode],
                 draw: &[],
@@ -677,16 +684,23 @@ impl MaterialKind {
                     LIT_EMISSIVE,
                     BACKDROP,
                     PHONG_SPECULAR,
+                    BASIC_ENVIRONMENT,
                 ],
-                // Phong and Lambert wrap the same environment node in their
-                // own lighting model, which is not ported.
-                loud: &[EnvMap, PmremEnv, EnvNode],
+                loud: &[PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Lambert => KindTable {
                 flow: Flow::Phong { specular: false },
-                reads: &[DIFFUSE, AO, LIGHT_MAP, NORMAL, LIT_EMISSIVE, BACKDROP],
-                loud: &[EnvMap, PmremEnv, EnvNode],
+                reads: &[
+                    DIFFUSE,
+                    AO,
+                    LIGHT_MAP,
+                    NORMAL,
+                    LIT_EMISSIVE,
+                    BACKDROP,
+                    BASIC_ENVIRONMENT,
+                ],
+                loud: &[PmremEnv, EnvNode],
                 draw: &[],
             },
             MaterialKind::Toon => KindTable {
@@ -858,6 +872,8 @@ mod tests {
     struct Markers {
         textures: HashMap<Field, Texture>,
         cubes: HashMap<Field, CubeTexture>,
+        /// An `envMap` with `CubeRefractionMapping`.
+        refraction: CubeTexture,
     }
 
     impl Markers {
@@ -869,7 +885,10 @@ mod tests {
                         .collect(),
                 )
             };
+            let refraction = cube();
+            refraction.set_mapping(crate::textures::Mapping::CubeRefraction);
             Markers {
+                refraction,
                 textures: Field::ALL
                     .iter()
                     .map(|&field| (field, Texture::new(4, 4, None)))
@@ -951,7 +970,7 @@ mod tests {
     /// vector, so its normal fields need the env map too.
     fn requires(kind: MaterialKind, field: Field) -> Vec<Field> {
         let mut fields = match field {
-            Reflectivity => vec![EnvMap],
+            Reflectivity | Combine => vec![EnvMap],
             AoMapIntensity => vec![AoMap],
             LightMapIntensity => vec![LightMap],
             BumpScale => vec![BumpMap],
@@ -979,7 +998,12 @@ mod tests {
             | ThicknessScaleNode => vec![ThicknessColorNode],
             _ => Vec::new(),
         };
-        if kind == MaterialKind::Basic && matches!(field, SpecularMap | FlatShading) {
+        let environment_only = match kind {
+            MaterialKind::Basic => matches!(field, SpecularMap | FlatShading),
+            MaterialKind::Lambert => field == SpecularMap,
+            _ => false,
+        };
+        if environment_only {
             fields.push(EnvMap);
         }
         fields
@@ -991,7 +1015,12 @@ mod tests {
             Color => m.color = c,
             Opacity => m.opacity = 0.5,
             Reflectivity => m.reflectivity = 0.5,
-            RefractionRatio => m.refraction_ratio = 0.5,
+            // Only a refraction map reads the ratio.
+            RefractionRatio => {
+                m.refraction_ratio = 0.5;
+                m.env_map = Some(t.refraction.clone());
+            }
+            Combine => m.combine = crate::materials::Combine::Add,
             EnvMap => m.env_map = Some(t.cubes[&EnvMap].clone()),
             PmremEnv => {
                 m.pmrem_env = Some(PmremHandle {
@@ -1146,7 +1175,9 @@ mod tests {
             Size => Probe::Uniform(&[U::MaterialPointSize]),
             Rotation => Probe::Uniform(&[U::MaterialRotation]),
             Linewidth => Probe::Uniform(&[U::MaterialLineWidth]),
-            AlphaHash | FlatShading | VertexColors | SizeAttenuation | WorldUnits => Probe::Changes,
+            AlphaHash | Combine | FlatShading | VertexColors | SizeAttenuation | WorldUnits => {
+                Probe::Changes
+            }
             _ => Probe::Texture,
         }
     }
@@ -1295,7 +1326,9 @@ mod tests {
                 set(&mut material, field, &t);
             }
             let expected: &[&str] = match kind {
-                MaterialKind::Basic => &["envMap (PMREM)", "envNode"],
+                MaterialKind::Basic | MaterialKind::Lambert | MaterialKind::Phong => {
+                    &["envMap (PMREM)", "envNode"]
+                }
                 MaterialKind::Standard | MaterialKind::Physical => &["envMap"],
                 MaterialKind::Normal => &["envMap", "envMap (PMREM)", "envNode", "backdropNode"],
                 _ => &["envMap", "envMap (PMREM)", "envNode"],

@@ -15,8 +15,8 @@
 //! the graded frame is the **cube reflection** path and nothing else. The
 //! equirectangular texture the page also loads is never sampled — it only
 //! becomes the background and the env map when the `Type` dropdown is moved —
-//! so it is not loaded here, and neither `EquirectangularReflectionMapping`
-//! nor `CubeRefractionMapping` is ported. `docs/webgpu_materials_envmaps-progress.md`
+//! so it is not loaded here, and `EquirectangularReflectionMapping` is not
+//! ported. `docs/webgpu_materials_envmaps-progress.md`
 //! says what that leaves out.
 //!
 //! `scene.backgroundRotation` is only touched by the three rotation toggles,
