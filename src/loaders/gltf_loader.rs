@@ -1173,6 +1173,7 @@ impl GltfLoader {
                 // the skinned branch below does.
                 let mut mesh = Mesh::of(primitive.geometry.clone(), material);
                 mesh.morph_target_influences = primitive.morph_target_influences.borrow().clone();
+                mesh.morph_target_dictionary = primitive.morph_target_dictionary.clone();
 
                 let mut object = node.borrow_mut();
                 object.object_type = "Mesh";

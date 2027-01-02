@@ -1,13 +1,10 @@
 //! Port of `three.js/src/animation/PropertyBinding.js`.
 //!
-//! Only the *parsing* half of `PropertyBinding` is ported here:
-//! [`sanitize_node_name`] and [`parse_track_name`].
-//!
-//! Deferred (needs a live `Object3D` / scene graph, owned elsewhere):
-//! `PropertyBinding` itself (`bind` / `unbind` / `getValue` / `setValue` and the
-//! `BindingType` / `Versioning` state machine), `PropertyBinding.create`,
-//! `PropertyBinding.findNode` (walks `root.children` and `root.skeleton`), and
-//! the `Composite` class (needs `AnimationObjectGroup`).
+//! The *parsing* half: [`sanitize_node_name`] and [`parse_track_name`].
+//! `findNode`, `bind`, `getValue` and `setValue` are
+//! [`SceneResolver`](crate::animation::SceneResolver)'s, and
+//! `PropertyBinding.Composite` is
+//! [`AnimationObjectGroup`](crate::animation::AnimationObjectGroup)'s.
 
 // Characters [].:/ are reserved for track binding syntax.
 // Three.js: `const _RESERVED_CHARS_RE = '\\[\\]\\.:\\/';`

@@ -6,6 +6,10 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `animation`: bind material, light, bone, texture, named morph target, child and string properties in `SceneResolver`; port `SkeletonUtils`, `MorphAnimMesh` and `MorphBlendMesh`.
+
 ### Fixed
 
 - `Skeleton::pose` divides out a bone's parent only when the parent is a bone,

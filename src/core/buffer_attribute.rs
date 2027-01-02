@@ -1086,6 +1086,7 @@ impl From<StorageBufferAttribute> for BufferAttribute {
         let item_size = storage.item_size;
         Self {
             id: AttributeId::next(),
+            name: String::new(),
             storage: Backing::Storage(storage),
             item_size,
             normalized: false,
@@ -1119,6 +1120,9 @@ enum Backing {
 pub struct BufferAttribute {
     /// `BufferAttribute.id`. Read-only in spirit; see [`AttributeId`].
     pub id: AttributeId,
+    /// `BufferAttribute.name` — empty by default. On a morph attribute it is
+    /// the target's name in `Mesh.morphTargetDictionary`.
+    pub name: String,
     /// The data, behind a `RefCell` because a geometry is shared as
     /// `Rc<BufferGeometry>` and three.js mutates attribute data in place
     /// (issue #47).
@@ -1168,6 +1172,7 @@ impl BufferAttribute {
     pub fn from_typed(array: TypedArray, item_size: usize, normalized: bool) -> Self {
         Self {
             id: AttributeId::next(),
+            name: String::new(),
             storage: Backing::Own(RefCell::new(array)),
             item_size,
             normalized,
@@ -1229,6 +1234,7 @@ impl BufferAttribute {
     ) -> Self {
         Self {
             id: AttributeId::next(),
+            name: String::new(),
             storage: Backing::Interleaved { data, offset },
             item_size,
             normalized,
@@ -1744,6 +1750,7 @@ impl Clone for BufferAttribute {
         };
         Self {
             id: AttributeId::next(),
+            name: self.name.clone(),
             storage,
             item_size: self.item_size,
             normalized: self.normalized,

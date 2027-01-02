@@ -1,26 +1,18 @@
-//! The seam where `PropertyBinding`'s getter/setter half will meet the scene
-//! graph.
+//! The seam between the mixer and what it animates.
 //!
 //! Three's `PropertyBinding` does two separable jobs: it parses a track name
 //! (`parseTrackName`, ported in [`crate::animation::property_binding`]) and it
 //! resolves that name against a live `Object3D` tree into a `getValue` /
-//! `setValue` pair, picking one of sixteen `GetterByBindingType` /
-//! `SetterByBindingTypeAndVersioning` closures depending on whether the target
-//! property is a number, an array, a `Color`/`Vector`/`Quaternion` with
-//! `fromArray`, or a morph-target-influence name, and whether it needs
-//! `needsUpdate` or `matrixWorldNeedsUpdate` flagged afterwards.
-//!
-//! The second job needs an `Object3D` tree with named property access, which
-//! this crate does not have yet (it is being built on a parallel branch). So
-//! the mixer side is written against these two traits instead:
+//! `setValue` pair. The mixer side is written against these two traits:
 //!
 //! - [`BindingTarget`] is one resolved property: read it into a flat buffer,
 //!   write it back from one. That is the whole of what `PropertyMixer` and
-//!   `AnimationAction` ever ask a binding to do — they only ever see
-//!   `getValue( buffer, offset )` and `setValue( buffer, offset )`.
+//!   `AnimationAction` ever ask a binding to do.
 //! - [`TargetResolver`] is the tree: hand it a parsed track name, get a
-//!   `BindingTarget` back. `Object3D` implements this once it exists, and
-//!   `AnimationObjectGroup` implements it by fanning out over its members.
+//!   `BindingTarget` back.
+//!   [`SceneResolver`](crate::animation::SceneResolver) implements it over an
+//!   `Object3D` root, and `AnimationObjectGroup` by fanning out over its
+//!   members.
 //!
 //! `bind` / `unbind` stay on the trait because Three's `Composite` binding and
 //! `PropertyBinding.bind()` are lazy: the first `getValue` triggers the
@@ -43,6 +35,11 @@ pub trait BindingTarget {
     /// `valueSize` — how many f64s this property occupies.
     fn value_size(&self) -> usize;
 
+    /// Whether the property is a string, which only a string track can animate.
+    fn is_text(&self) -> bool {
+        false
+    }
+
     /// `bind()`. Three resolves lazily and leaves the bound state on the
     /// binding; a target that is already resolved can leave this empty.
     fn bind(&mut self) {}
@@ -53,7 +50,8 @@ pub trait BindingTarget {
 
 /// The scene-graph side: resolve a parsed track name to a [`BindingTarget`].
 ///
-/// `Object3D` (and `AnimationObjectGroup`, over its members) implements this.
+/// [`SceneResolver`](crate::animation::SceneResolver) (and
+/// `AnimationObjectGroup`, over its members) implements this.
 /// `None` is Three's `console.error( 'THREE.PropertyBinding: Trying to update
 /// node for track: … but it wasn't found.' )` — a track that does not resolve is
 /// skipped, not fatal.
@@ -62,8 +60,7 @@ pub trait TargetResolver {
     fn resolve(&mut self, parsed: &ParsedTrackName) -> Option<Box<dyn BindingTarget>>;
 }
 
-/// A [`BindingTarget`] over a plain buffer, for tests and for the mixer work
-/// that cannot wait for the object tree: it behaves exactly as Three's
+/// A [`BindingTarget`] over a plain buffer: it behaves exactly as Three's
 /// `Direct` + `EntireArray` binding over a `Float64Array` property.
 #[derive(Clone, Debug, Default)]
 pub struct BufferTarget {

@@ -1,133 +1,52 @@
-//! The getter/setter half of `three.js/src/animation/PropertyBinding.js`, for
-//! the `Object3D` tree: `findNode` plus the `GetterByBindingType` /
-//! `SetterByBindingTypeAndVersioning` pair for the property paths glTF
-//! produces.
+//! The tree half of `three.js/src/animation/PropertyBinding.js`: `findNode`
+//! and the `objectName` / `propertyName` lookups of `bind()`.
 //!
 //! [`SceneResolver`] is the [`TargetResolver`] the mixer wants:
-//! `mixer.clipAction( clip, root ).play(); mixer.update( 0 )` writes into
-//! `position` / `quaternion` / `scale` / `morphTargetInfluences`.
-//!
-//! Only those four paths are implemented, because they are all glTF emits
-//! (`GLTFLoader`'s `PATH_PROPERTIES`). Everything else is an explicit TODO in
-//! [`SceneResolver::resolve`]: three.js also binds `material.*` (via
-//! `objectName = 'material'`), `bones[ n ]`, `.morphTargetInfluences[ name ]`
-//! by morph-target name, and any `fromArray`-able property by index.
+//! `mixer.clipAction( clip, root ).play(); mixer.update( 0 )` writes into the
+//! node, its material, its texture or its bones. The properties each of them
+//! has are in `property_access`; the reads and writes are in
+//! `property_target`.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::animation::binding_target::{BindingTarget, TargetResolver};
+use crate::animation::property_access::{material_accessor, node_accessor, texture_accessor};
 use crate::animation::property_binding::ParsedTrackName;
+use crate::animation::property_target::{Owner, PropertyTarget, RotationSync, SharedValues};
 use crate::core::ObjectRef;
-use crate::objects::{Payload, Skeleton};
+use crate::objects::Skeleton;
 
-/// Which `Object3D` property a [`NodeTarget`] is bound to. Three picks one of
-/// sixteen closures by binding type and versioning; these are the three
-/// `HasFromToArray` cases plus the `EntireArray` case, all with
-/// `Versioning.MatrixWorldNeedsUpdate` (every `Object3D` has
-/// `matrixWorldNeedsUpdate`, which is the flag Three's setter raises).
-#[derive(Clone, Debug)]
-pub(crate) enum NodeProperty {
-    /// `.position`.
-    Position,
-    /// `.quaternion`.
-    Quaternion,
-    /// `.scale`.
-    Scale,
-    /// `.morphTargetInfluences` — shared, because the influences live on the
-    /// `SkinnedMesh`/`Mesh` beside the node, not on `Object3D` itself.
-    MorphTargetInfluences(Rc<RefCell<Vec<f64>>>),
+/// Prefix used for synthetic track-binding keys on unnamed nodes, standing in
+/// for three.js' `node.uuid` fallback (`GLTFLoader._createAnimationTracks`).
+const UNNAMED_NODE_KEY_PREFIX: &str = "__three_rs_node_id_";
+
+/// Unique track-binding key for an unnamed [`ObjectRef`], without assigning a
+/// visible `Object3D::name`.
+#[allow(dead_code)]
+pub(crate) fn unnamed_node_key(id: u32) -> String {
+    format!("{UNNAMED_NODE_KEY_PREFIX}{id}")
 }
 
-/// One resolved `Object3D` property.
-pub(crate) struct NodeTarget {
-    node: ObjectRef,
-    property: NodeProperty,
-}
-
-impl NodeTarget {
-    /// The binding for `node.<property>`.
-    pub fn new(node: ObjectRef, property: NodeProperty) -> Self {
-        Self { node, property }
-    }
-}
-
-impl BindingTarget for NodeTarget {
-    fn get_value(&self, buffer: &mut [f64], offset: usize) {
-        let object = self.node.borrow();
-
-        match &self.property {
-            NodeProperty::Position => write(buffer, offset, &object.position.to_array()),
-            NodeProperty::Quaternion => write(buffer, offset, &object.quaternion.to_array()),
-            NodeProperty::Scale => write(buffer, offset, &object.scale.to_array()),
-            NodeProperty::MorphTargetInfluences(influences) => {
-                // Mesh owns a Vec that the renderer and user code see. Take
-                // its current value when saving the pre-animation pose.
-                if let Payload::Mesh(mesh) = &object.payload {
-                    if mesh.morph_target_influences.len() == influences.borrow().len() {
-                        return write(buffer, offset, &mesh.morph_target_influences);
-                    }
-                }
-                write(buffer, offset, &influences.borrow())
-            }
-        }
-    }
-
-    fn set_value(&mut self, buffer: &[f64], offset: usize) {
-        let mut object = self.node.borrow_mut();
-
-        match &self.property {
-            NodeProperty::Position => {
-                object.position.from_array(buffer, offset);
-            }
-            NodeProperty::Quaternion => {
-                object.quaternion.from_array(buffer, offset);
-                // `Quaternion.fromArray` fires `_onChangeCallback`, which is
-                // what keeps `Object3D.rotation` in step.
-                object.sync_rotation_from_quaternion();
-            }
-            NodeProperty::Scale => {
-                object.scale.from_array(buffer, offset);
-            }
-            NodeProperty::MorphTargetInfluences(influences) => {
-                let mut influences = influences.borrow_mut();
-                let n = influences.len();
-                influences.copy_from_slice(&buffer[offset..offset + n]);
-                // SkinnedMesh already shares the registered cell. Ordinary
-                // meshes own their render weights and need the same write.
-                if let Payload::Mesh(mesh) = &mut object.payload {
-                    mesh.morph_target_influences.clone_from(&influences);
-                }
-            }
-        }
-
-        // `Versioning.MatrixWorldNeedsUpdate`
-        object.matrix_world_needs_update = true;
-    }
-
-    fn value_size(&self) -> usize {
-        match &self.property {
-            NodeProperty::Position | NodeProperty::Scale => 3,
-            NodeProperty::Quaternion => 4,
-            NodeProperty::MorphTargetInfluences(influences) => influences.borrow().len(),
-        }
-    }
-}
-
-fn write(buffer: &mut [f64], offset: usize, values: &[f64]) {
-    buffer[offset..offset + values.len()].copy_from_slice(values);
-}
-
-/// `PropertyBinding`'s tree side: an `Object3D` root plus the side table of
-/// `morphTargetInfluences`, which this crate keeps beside the node rather than
-/// on it.
+/// `PropertyBinding`'s tree side: an `Object3D` root plus the values this
+/// crate keeps beside the node rather than on it.
+///
+/// A track may name any numeric, boolean or math-typed property of a node, its
+/// `.material` (or `.material[ i ]`), its `.map`, one of its `.bones[ name ]`
+/// or its `.children[ i ]`, whole or by element, under its three.js name. A
+/// string track can animate a node's `.name`.
 pub struct SceneResolver {
     root: ObjectRef,
     /// `root.skeleton`, searched by `findNode` before the subtree.
     skeleton: Option<Rc<RefCell<Skeleton>>>,
     /// `node.id` to that node's `morphTargetInfluences`.
-    morph_target_influences: HashMap<u32, Rc<RefCell<Vec<f64>>>>,
+    morph_target_influences: HashMap<u32, SharedValues>,
+    /// `node.id` and property name to a value the caller owns.
+    properties: HashMap<(u32, String), SharedValues>,
+    /// `node.id` to the ids of that node's clones in other scenes, which the
+    /// node's id key also names.
+    clones: HashMap<u32, Vec<u32>>,
 }
 
 impl SceneResolver {
@@ -137,6 +56,8 @@ impl SceneResolver {
             root,
             skeleton: None,
             morph_target_influences: HashMap::new(),
+            clones: HashMap::new(),
+            properties: HashMap::new(),
         }
     }
 
@@ -159,6 +80,38 @@ impl SceneResolver {
         self
     }
 
+    /// Let the id key of `source` find `clone` under a root without `source`.
+    #[allow(dead_code)]
+    pub(crate) fn add_clone(&mut self, source: u32, clone: u32) {
+        self.clones.entry(source).or_default().push(clone);
+    }
+
+    /// Bind `<node>.<name>` tracks to `values`, for a property that does not
+    /// live on the node: `camera.fov`, `scene.backgroundIntensity`, or one the
+    /// application invents. Copy the values back after `mixer.update()`.
+    pub fn add_property(
+        &mut self,
+        node: &ObjectRef,
+        name: &str,
+        values: Rc<RefCell<Vec<f64>>>,
+    ) -> &mut Self {
+        self.properties
+            .insert((node.borrow().id, name.to_string()), values);
+        self
+    }
+
+    /// `node.skeleton`.
+    fn skeleton_of(&self, node: &ObjectRef) -> Option<Rc<RefCell<Skeleton>>> {
+        let own = node
+            .borrow()
+            .skinned_mesh()
+            .and_then(|skin| skin.skeleton.clone());
+        own.or_else(|| {
+            self.skeleton
+                .clone()
+                .filter(|_| ObjectRef::ptr_eq(node, &self.root))
+        })
+    }
     /// `PropertyBinding.findNode( root, nodeName )`.
     pub fn find_node(&self, node_name: Option<&str>) -> Option<ObjectRef> {
         let name = match node_name {
@@ -170,7 +123,7 @@ impl SceneResolver {
         };
 
         // `// search into skeleton bones.`
-        if let Some(skeleton) = &self.skeleton {
+        if let Some(skeleton) = self.skeleton_of(&self.root) {
             if let Some(bone) = skeleton.borrow().get_bone_by_name(name) {
                 return Some(bone);
             }
@@ -197,37 +150,91 @@ fn search_node_subtree(children: &[ObjectRef], name: &str) -> Option<ObjectRef> 
     None
 }
 
+/// Properties `RenderObject.getMaterialCacheKey()` skips.
+const OUTSIDE_CACHE_KEY: [&str; 2] = ["visible", "opacity"];
+
+/// Properties `Texture.updateMatrix()` reads.
+const UV_TRANSFORM: [&str; 4] = ["offset", "repeat", "center", "rotation"];
+
+impl SceneResolver {
+    /// `node[ propertyName ]`.
+    fn node_owner(&self, node: ObjectRef, name: &str) -> Option<Owner> {
+        let id = node.borrow().id;
+        if let Some(values) = self.properties.get(&(id, name.to_string())) {
+            return Some(Owner::Shared(values.clone()));
+        }
+        if name == "morphTargetInfluences" {
+            let shared = self.morph_target_influences.get(&id).cloned();
+            return Some(Owner::Morph { node, shared });
+        }
+        Some(Owner::Node {
+            node,
+            access: node_accessor(name)?,
+            sync: match name {
+                "quaternion" => RotationSync::FromQuaternion,
+                "rotation" => RotationSync::FromEuler,
+                _ => RotationSync::None,
+            },
+        })
+    }
+
+    /// The `switch ( objectName )` of `bind()`, then `propertyName` on the
+    /// object it lands on.
+    fn owner(&self, node: ObjectRef, parsed: &ParsedTrackName) -> Option<Owner> {
+        let name = parsed.property_name.as_str();
+        let index = parsed.object_index.as_deref();
+
+        match (parsed.object_name.as_deref(), index) {
+            // `.material[opacity]` is an element of `node.material`, so
+            // three.js leaves `material.needsUpdate` alone.
+            (None, _) if name == "material" => Some(Owner::Material {
+                node,
+                index: None,
+                access: material_accessor(parsed.property_index.as_deref()?)?,
+                in_cache_key: false,
+            }),
+            (None, _) => self.node_owner(node, name),
+            (Some("material"), index) => Some(Owner::Material {
+                node,
+                index: index.map(str::parse).transpose().ok()?,
+                access: material_accessor(name)?,
+                in_cache_key: !OUTSIDE_CACHE_KEY.contains(&name),
+            }),
+            (Some("map"), None) => {
+                let map = node.borrow().material()?.map.clone()?;
+                Some(Owner::Texture {
+                    map,
+                    access: texture_accessor(name)?,
+                    moves_uv: UV_TRANSFORM.contains(&name),
+                })
+            }
+            (Some("bones"), Some(index)) => {
+                let skeleton = self.skeleton_of(&node)?;
+                let skeleton = skeleton.borrow();
+                let bone = skeleton
+                    .get_bone_by_name(index)
+                    .or_else(|| skeleton.bones.get(index.parse::<usize>().ok()?).cloned())?;
+                self.node_owner(bone, name)
+            }
+            (Some("children"), Some(index)) => {
+                let child = node.children().get(index.parse::<usize>().ok()?).cloned()?;
+                self.node_owner(child, name)
+            }
+            // `materials` needs `material.materials`, which r187 has no
+            // class for, so three.js never binds it either.
+            _ => None,
+        }
+    }
+}
+
 impl TargetResolver for SceneResolver {
     fn resolve(&mut self, parsed: &ParsedTrackName) -> Option<Box<dyn BindingTarget>> {
         let node = self.find_node(parsed.node_name.as_deref())?;
-
-        // TODO: `objectName` — Three's `material`, `materials`, `bones` and
-        // `map` cases, which re-target `targetObject` before the property
-        // lookup. glTF emits none of them.
-        if parsed.object_name.is_some() {
-            return None;
-        }
-
-        // TODO: `propertyIndex` — `.position[x]`, and
-        // `.morphTargetInfluences[ <morph target name> ]`, which Three resolves
-        // through `targetObject.morphTargetDictionary`.
-        if parsed.property_index.is_some() {
-            return None;
-        }
-
-        let property = match parsed.property_name.as_str() {
-            "position" => NodeProperty::Position,
-            "quaternion" => NodeProperty::Quaternion,
-            "scale" => NodeProperty::Scale,
-            "morphTargetInfluences" => NodeProperty::MorphTargetInfluences(
-                self.morph_target_influences.get(&node.borrow().id)?.clone(),
-            ),
-            // `THREE.PropertyBinding: Trying to update property for track: …
-            // but it wasn't found.` — TODO: `visible`, `material.*`, and the
-            // generic number/array/fromArray cases.
-            _ => return None,
-        };
-
-        Some(Box::new(NodeTarget::new(node, property)))
+        let owner = self.owner(node, parsed)?;
+        let whole_value = parsed.object_name.is_none() && parsed.property_name == "material";
+        let element = parsed.property_index.as_deref().filter(|_| !whole_value);
+        let target = PropertyTarget::new(owner, element)?;
+        // Only primitives can be written as an element.
+        (!whole_value || target.value_size() == 1).then(|| Box::new(target) as _)
     }
 }

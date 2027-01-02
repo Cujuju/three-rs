@@ -193,6 +193,11 @@ impl<M: GroupMember> MemberBinding<M> {
         }
     }
 
+    /// [`BindingTarget::is_text`], or `false` while unresolved.
+    pub fn is_text(&mut self) -> bool {
+        self.bind() && self.target.as_ref().is_some_and(|target| target.is_text())
+    }
+
     /// `valueSize`, or 0 while unresolved.
     pub fn value_size(&mut self) -> usize {
         if self.bind() {
@@ -253,6 +258,15 @@ impl<M: GroupMember + 'static> BindingTarget for Composite<M> {
         match bindings.get_mut(first) {
             Some(Some(binding)) => binding.value_size(),
             _ => 0,
+        }
+    }
+
+    fn is_text(&self) -> bool {
+        let first = self.n_cached_objects.get();
+        let mut bindings = self.bindings.borrow_mut();
+        match bindings.get_mut(first) {
+            Some(Some(binding)) => binding.is_text(),
+            _ => false,
         }
     }
 

@@ -10,7 +10,7 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | core | 29 | 22 | 2 | 2 | 3 | 85% |
 | geometries | 21 | 21 | 0 | 0 | 0 | 100% |
 | extras | 21 | 17 | 0 | 2 | 2 | 89% |
-| animation | 14 | 13 | 1 | 0 | 0 | 93% |
+| animation | 14 | 14 | 0 | 0 | 0 | 100% |
 | cameras | 6 | 6 | 0 | 0 | 0 | 100% |
 | scenes | 3 | 3 | 0 | 0 | 0 | 100% |
 | objects | 14 | 13 | 0 | 0 | 1 | 100% |
@@ -26,8 +26,8 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
-| addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| addons/other | 107 | 30 | 7 | 48 | 22 | 35% |
+| **total** | **1340** | **918** | **137** | **170** | **115** | **75%** |
 
 TSL by family:
 
@@ -259,7 +259,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `ColorKeyframeTrack` | Present | KeyframeTrack::color / TrackValueType::Color (src/animation/keyframe_track.rs:256) | tests/animation_keyframe_track.rs |  |
 | `BooleanKeyframeTrack` | Present | KeyframeTrack::boolean / TrackValueType::Bool (src/animation/keyframe_track.rs:250) | tests/animation_keyframe_track.rs |  |
 | `PropertyMixer` | Present | PropertyMixer (src/animation/property_mixer.rs:62) | tests/animation_property_mixer.rs |  |
-| `PropertyBinding` | Partial | parse_track_name (src/animation/property_binding.rs:278) + SceneResolver (src/animation/object3d_target.rs:125) | tests/animation_property_binding.rs; webgpu_skinning | binds only position/quaternion/scale/morphTargetInfluences; no material.*, bones[n], by-name morph |
+| `PropertyBinding` | Present | parse_track_name (src/animation/property_binding.rs:278) + SceneResolver (src/animation/object3d_target.rs:44) | tests/animation_property_binding.rs, tests/animation_targets.rs; webgpu_skinning | binds transforms, materials, lights, bones, textures, named morph targets, children and `.name` |
 | `KeyframeTrack` | Present | KeyframeTrack (src/animation/keyframe_track.rs:196) | tests/animation_keyframe_track.rs |  |
 | `AnimationUtils` | Present | animation_utils module fns (src/animation/animation_utils.rs) | tests/animation_animation_utils.rs | no convertArray/isTypedArray (JS-only) |
 | `AnimationObjectGroup` | Present | AnimationObjectGroup (src/animation/animation_object_group.rs:303) | tests/animation_animation_object_group.rs |  |
@@ -830,7 +830,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `SceneUtils` | Absent | — | — |  |
 | `ShadowMapViewer` | N.A. | — | — | WebGL-only |
 | `ShadowMapViewerGPU` | Absent | — | — |  |
-| `SkeletonUtils` | Absent | — | — |  |
+| `SkeletonUtils` | Present | skeleton_utils (src/addons/skeleton_utils.rs) | tests/animation_targets.rs |  |
 | `SortUtils` | Present | radix_sort (src/utils/sort_utils.rs:153) | webgpu_mesh_batch |  |
 | `UVsDebug` | N.A. | — | — | DOM canvas |
 | `WebGLTextureUtils` | N.A. | — | — | WebGL-only |
@@ -856,8 +856,8 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `Gyroscope` | Absent | — | — |  |
 | `MD2Character` | Absent | — | — |  |
 | `MD2CharacterComplex` | Absent | — | — |  |
-| `MorphAnimMesh` | Absent | — | — |  |
-| `MorphBlendMesh` | Absent | — | — |  |
+| `MorphAnimMesh` | Present | MorphAnimMesh (src/addons/morph_anim_mesh.rs) | tests/animation_targets.rs |  |
+| `MorphBlendMesh` | Present | MorphBlendMesh (src/addons/morph_blend_mesh.rs) | tests/animation_targets.rs |  |
 | `ProgressiveLightMap` | N.A. | — | — | WebGL-only |
 | `ProgressiveLightMapGPU` | Present | ProgressiveLightMap (src/addons/misc/progressive_light_map_gpu.rs:59) | tests/baking_shadowmap_frames.rs; webgpu_baking_shadowmap (ungraded: three.js fails its own reference here) |  |
 | `RollerCoaster` | Absent | — | — |  |

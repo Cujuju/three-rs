@@ -181,6 +181,16 @@ pub enum Error {
         /// The material kind it was set on.
         kind: crate::materials::MaterialKind,
     },
+    /// `SkeletonUtils` was given an object that has no skeleton.
+    MissingSkeleton {
+        /// The object's name.
+        object: String,
+    },
+    /// `MorphAnimMesh.playAnimation()` was asked for a clip it does not have.
+    UnknownAnimation {
+        /// The name asked for.
+        label: String,
+    },
 }
 
 /// What went wrong inside a glTF asset, as far as the loader reads it.
@@ -323,6 +333,13 @@ impl fmt::Display for Error {
                     "material.{field} is not supported on a {kind:?} material"
                 )
             }
+            Self::MissingSkeleton { object } => {
+                write!(f, "object {object:?} has no skeleton to retarget")
+            }
+            Self::UnknownAnimation { label } => write!(
+                f,
+                "THREE.MorphAnimMesh: animations[{label}] undefined in .playAnimation()"
+            ),
         }
     }
 }
