@@ -52,6 +52,7 @@ impl<'a> ByteView<'a> {
     }
 
     readers! {
+        u8: u8 = from_le_bytes;
         u16_le: u16 = from_le_bytes;
         i16_le: i16 = from_le_bytes;
         u32_le: u32 = from_le_bytes;

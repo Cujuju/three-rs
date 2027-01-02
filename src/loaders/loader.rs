@@ -219,6 +219,7 @@ mod implementations {
         ObjLoader => Obj,
         PlyLoader => BufferGeometry,
         StlLoader => Stl,
+        TdsLoader => ObjectRef,
         TextureLoader => Texture,
         UltraHdrLoader => Texture,
         VoxLoader => Vox,
