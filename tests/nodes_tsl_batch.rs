@@ -3027,3 +3027,118 @@ fn trace_linear_refine_is_valid() {
     validate(&refined, "traceLinear, refined");
     assert_eq!(refined.matches("for (").count(), 2, "{refined}");
 }
+
+/// `Switch` / `Case` / `Default`, one case taking two values.
+#[test]
+fn switch_case() {
+    let c = to_var(Some("c"), vec3(0.0, 0.0, 0.0));
+    let result = vec4_join(vec![c.clone(), float(1.0)]);
+    let body_of = |r: f64, g: f64, b: f64| vec![c.assign(vec3(r, g, b))];
+    let switch: NodeRef = switch(x().mul(4.0).to(Type::I32))
+        .case([0.0], body_of(1.0, 0.0, 0.0))
+        .case([1.0, 2.0], body_of(0.0, 1.0, 0.0))
+        .default_case(body_of(0.0, 0.0, 1.0))
+        .into();
+    let ours = body(&fragment(block(vec![c.clone(), switch], result)));
+    // Three names the converted expression; the port writes it out (§8).
+    let theirs = inline_let(&body(&fixture("switch_case")), "nodeConst0");
+    assert_eq!(ours, theirs);
+}
+
+/// A `Switch` after an `If` in one stack: three hangs its first `Case` off
+/// the `If`, over its `Else`; the port gives it a conditional of its own.
+#[test]
+fn switch_after_if_keeps_the_else() {
+    let c = property("c", Type::F32);
+    let statements = stack()
+        .if_(x().less_than(0.5), vec![c.assign(1.0)])
+        .else_(vec![c.assign(2.0)])
+        .switch(y())
+        .case([3.0], vec![c.assign(4.0)])
+        .into_statements();
+    assert_eq!(statements.len(), 2);
+    let ours = body(&fragment(block(
+        statements,
+        vec4_join(vec![c.clone(), float(0.0), float(0.0), float(1.0)]),
+    )));
+    for assigned in ["c = 1.0;", "c = 2.0;", "c = 4.0;"] {
+        assert!(ours.contains(assigned), "{ours}");
+    }
+}
+
+/// `If` / `ElseIf` / `Else`.
+#[test]
+fn else_if_chain() {
+    let c = to_var(Some("c"), float(0.0));
+    let chain = stack()
+        .add_to_stack(c.clone())
+        .if_(x().less_than(0.25), vec![c.assign(0.25)])
+        .else_if(x().less_than(0.5), vec![c.assign(0.5)])
+        .else_(vec![c.assign(1.0)])
+        .output(vec4_join(vec![
+            c.clone(),
+            float(0.0),
+            float(0.0),
+            float(1.0),
+        ]));
+    assert_body("else_if", chain.into());
+}
+
+/// `stack()` with an `outputNode`, read as a value.
+#[test]
+fn stack_node() {
+    let c = property("c", Type::F32);
+    let value: NodeRef = stack()
+        .add_to_stack(c.assign(x()))
+        .if_(y().greater_than(0.5), vec![c.assign(1.0)])
+        .output(c.clone())
+        .into();
+    assert_eq!(value.ty(), Type::F32);
+    assert_body(
+        "stack_node",
+        vec4_join(vec![value, float(0.0), float(0.0), float(1.0)]),
+    );
+}
+
+/// `parameter( type, name )` reads a name in scope: here a named loop index.
+#[test]
+fn parameter_reads_the_name() {
+    let c = to_var(Some("c"), float(0.0));
+    let sum = loop_range("k", int(0), int(4), |_| {
+        vec![c.assign(c.add(parameter(Type::I32, "k").to(Type::F32)))]
+    });
+    assert_body(
+        "parameter",
+        block(
+            vec![c.clone(), sum],
+            vec4_join(vec![c.clone(), float(0.0), float(0.0), float(1.0)]),
+        ),
+    );
+}
+
+/// `overloadingFn( [ … ] )`: by parameter count, then by matching types; an
+/// argument no candidate matches is converted for the first.
+#[test]
+fn overloading_fn_picks_by_arguments() {
+    let float_fn = |name, inputs, body: fn(&[NodeRef]) -> NodeRef| {
+        shader_fn(Some(name), inputs, Type::F32, body)
+    };
+    let pick = overloading_fn(vec![
+        float_fn("pick_float", vec![("a", Type::F32)], |p| p[0].mul(2.0)),
+        float_fn("pick_vec2", vec![("a", Type::Vec2)], |p| {
+            p[0].x().add(p[0].y())
+        }),
+        float_fn("pick_both", vec![("a", Type::F32), ("b", Type::F32)], |p| {
+            p[0].add(p[1].clone())
+        }),
+    ]);
+    let node = vec4_join(vec![
+        pick.call(vec![x()]),
+        pick.call(vec![uv()]),
+        pick.call(vec![x(), y()]),
+        pick.call(vec![int(1)]),
+    ]);
+    let ours = fragment(node);
+    assert_eq!(codes(&ours), codes(&fixture("overloading_fn")));
+    assert_body_of("overloading_fn", ours);
+}

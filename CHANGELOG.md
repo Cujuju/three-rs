@@ -227,6 +227,8 @@ have their own sections after the release they ship with. The format follows [Ke
   copy of a compressed texture.
 - `viewport_mip_texture` and `viewport_opaque_mip_texture`, the frame so far
   with a mip chain, each with a level to read.
+- TSL `stack` with `if_`, `else_if`, `else_`, `switch`, `case` and
+  `default_case`; `switch` on its own; `parameter`; and `overloading_fn`.
 
 ### Changed
 

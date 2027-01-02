@@ -3410,12 +3410,14 @@ impl Renderer {
             // materials transmit. `draw()` copies each before the first draw
             // that reads it.
             let item_opaque_frame =
-                material.transmits().then(|| materials::transmission::OpaqueFrame {
-                    texture: match material.side {
-                        Side::Back => crate::nodes::display::back_side_framebuffer(),
-                        _ => crate::nodes::display::opaque_framebuffer(),
-                    },
-                });
+                material
+                    .transmits()
+                    .then(|| materials::transmission::OpaqueFrame {
+                        texture: match material.side {
+                            Side::Back => crate::nodes::display::back_side_framebuffer(),
+                            _ => crate::nodes::display::opaque_framebuffer(),
+                        },
+                    });
 
             // `this._currentRenderObjectFunction( object, scene, camera,
             // geometry, material, … )`: a pass's function draws the item with
