@@ -13,8 +13,9 @@ use super::transmission;
 use super::{Blending, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
 use crate::addons::lighting::LightDataNode;
 use crate::lights::LightKind;
-use crate::math::{ColorSpace, Transfer};
+use crate::math::ColorSpace;
 use crate::nodes::builder::current_context;
+use crate::nodes::display::working_to_color_space;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::FogNode;
 use crate::nodes::tsl::*;
@@ -1346,19 +1347,21 @@ pub fn output_fragment_node(
     framebuffer: &crate::textures::Texture,
     tone_mapping: ToneMapping,
 ) -> NodeRef {
-    dithered_output_fragment_node(framebuffer, tone_mapping, false)
+    output_fragment_node_to(framebuffer, tone_mapping, ColorSpace::Srgb, false)
 }
 
-/// [`output_fragment_node`] with `renderer.dithering` given.
+/// [`output_fragment_node`] with `renderer.outputColorSpace` and
+/// `renderer.dithering` given.
 #[doc(hidden)]
-pub fn dithered_output_fragment_node(
+pub fn output_fragment_node_to(
     framebuffer: &crate::textures::Texture,
     tone_mapping: ToneMapping,
+    output_color_space: ColorSpace,
     dithering: bool,
 ) -> NodeRef {
     let coord = frag_coord().xy().div(viewport_size());
     let color = texture_uv(framebuffer, coord);
-    render_output_with_dithering(color, tone_mapping, true, dithering)
+    render_output_to(color, tone_mapping, output_color_space, true, dithering)
 }
 
 /// `RenderOutputNode.setup()` with an sRGB output space: the alpha clamp and
@@ -1424,10 +1427,7 @@ pub fn render_output_to(
     // `outputNode.toneMapping( toneMapping )` with the renderer's
     // `toneMappingExposure` uniform.
     let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), input);
-    let encoded = match output_color_space.transfer() {
-        Transfer::Srgb => vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]),
-        Transfer::Linear => mapped,
-    };
+    let encoded = working_to_color_space(mapped, output_color_space);
     let output = if premultiplied_alpha {
         premultiply_alpha(encoded)
     } else {

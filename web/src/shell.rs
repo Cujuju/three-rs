@@ -430,6 +430,7 @@ struct Page {
     surface: wgpu::Surface<'static>,
     device: wgpu::Device,
     format: wgpu::TextureFormat,
+    color_space: wgpu::SurfaceColorSpace,
     canvas: web_sys::HtmlCanvasElement,
     /// CSS pixels, the units the example's `resize()` and the controls'
     /// `set_element_size()` both speak.
@@ -519,7 +520,7 @@ impl Page {
 
         self.surface.configure(
             &self.device,
-            &surface_configuration(self.format, pixel_width, pixel_height),
+            &surface_configuration(self.format, self.color_space, pixel_width, pixel_height),
         );
     }
 }
@@ -621,13 +622,14 @@ fn no_webgpu(name: &str, reason: &str) {
 
 fn surface_configuration(
     format: wgpu::TextureFormat,
+    color_space: wgpu::SurfaceColorSpace,
     width: u32,
     height: u32,
 ) -> wgpu::SurfaceConfiguration {
     wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format,
-        color_space: wgpu::SurfaceColorSpace::Auto,
+        color_space,
         view_formats: vec![format],
         alpha_mode: wgpu::CompositeAlphaMode::Auto,
         width,
@@ -725,27 +727,7 @@ async fn run() -> Result<(), String> {
         }
     }));
 
-    let format = {
-        let caps = surface.get_capabilities(&adapter);
-        let preferred = *caps
-            .formats
-            .first()
-            .ok_or("the canvas surface supports no format")?;
-        // Present to a NON-srgb format, exactly as the viewer does: the
-        // renderer's canvas texture already holds sRGB-encoded bytes and an
-        // `-srgb` view would encode them a second time.
-        let linear = preferred.remove_srgb_suffix();
-        if caps.formats.contains(&linear) {
-            linear
-        } else {
-            preferred
-        }
-    };
-
-    surface.configure(
-        &device,
-        &surface_configuration(format, pixel_width, pixel_height),
-    );
+    let caps = surface.get_capabilities(&adapter);
 
     // Everything the example's `init()` will need, in place before it runs:
     // the device it will "create", and the bytes it will "read". The
@@ -761,6 +743,16 @@ async fn run() -> Result<(), String> {
     three_rs::testing::pin_time(Some(0.0));
     let mut example = which.init().await;
     example.animate();
+    // A canvas takes every output an example asks for, so a refusal is an
+    // error here rather than a frame in the wrong colours.
+    let (format, color_space) = example
+        .renderer()
+        .surface_output(&caps)
+        .map_err(|error| error.to_string())?;
+    surface.configure(
+        &page_device,
+        &surface_configuration(format, color_space, pixel_width, pixel_height),
+    );
     present(example.renderer(), &surface, format)?;
     report(&format!(
         "{name} — the graded frame, {pixel_width}x{pixel_height}, rendered in this browser",
@@ -776,6 +768,7 @@ async fn run() -> Result<(), String> {
         surface,
         device: page_device,
         format,
+        color_space,
         canvas: canvas.clone(),
         size: (graded_width, graded_height),
         origin_ms: None,

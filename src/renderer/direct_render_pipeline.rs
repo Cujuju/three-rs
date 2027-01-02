@@ -18,8 +18,8 @@
 use std::cell::RefCell;
 
 use crate::cameras::RenderCamera;
-use crate::materials::{render_output_with_dithering, OutputContext, ToneMapping};
-use crate::math::Color;
+use crate::materials::{render_output_to, OutputContext, ToneMapping};
+use crate::math::{Color, ColorSpace};
 use crate::nodes::node::Type;
 use crate::nodes::tsl::{output_property, uniform_value};
 use crate::nodes::NodeRef;
@@ -28,9 +28,9 @@ use crate::objects::{Background, Scene};
 use super::Renderer;
 
 /// What `DirectRenderPipeline.context` was last built from: the output
-/// node's identity, `outputColorTransform` and the renderer's tone mapping and
-/// dithering.
-type ContextKey = (usize, bool, ToneMapping, bool);
+/// node's identity, `outputColorTransform` and the renderer's tone mapping,
+/// output colour space and dithering.
+type ContextKey = (usize, bool, ToneMapping, ColorSpace, bool);
 
 /// `new DirectRenderPipeline()` — the render path with no intermediate
 /// framebuffer; see the module docs.
@@ -42,7 +42,7 @@ pub struct DirectRenderPipeline {
     /// `renderPipeline.outputColorTransform`, default true.
     pub output_color_transform: bool,
     /// `_contextNode`, and what it was built from: the output node's identity,
-    /// `outputColorTransform` and the renderer's tone mapping and dithering, as
+    /// `outputColorTransform` and the renderer's output settings, as
     /// [`RenderPipeline`](super::RenderPipeline) caches its quad's fragment
     /// node. Rebuilding it every frame would give every material a new program
     /// every frame.
@@ -80,7 +80,11 @@ impl DirectRenderPipeline {
         // `_update()` reads the renderer's tone mapping *before* `render()`
         // neutralises it, so the transform the materials bake in is the one
         // the application set.
-        let hook = self.context(renderer.tone_mapping, renderer.dithering);
+        let hook = self.context(
+            renderer.tone_mapping,
+            renderer.output_color_space(),
+            renderer.dithering,
+        );
 
         // `_getBackgroundNode( scene )`: a solid `Color` background is
         // rendered by clearing, which no shader sees — so it would miss the
@@ -104,13 +108,19 @@ impl DirectRenderPipeline {
     }
 
     /// `_updateContext()`'s `getOutput` closure, memoised.
-    fn context(&self, tone_mapping: ToneMapping, dithering: bool) -> OutputContext {
+    fn context(
+        &self,
+        tone_mapping: ToneMapping,
+        output_color_space: ColorSpace,
+        dithering: bool,
+    ) -> OutputContext {
         // `new DirectRenderPipeline( renderer, outputNode = output )`.
         let output_node = self.output_node.clone().unwrap_or_else(output_property);
         let built_for = (
             output_node.key(),
             self.output_color_transform,
             tone_mapping,
+            output_color_space,
             dithering,
         );
         let mut cell = self.context.borrow_mut();
@@ -123,9 +133,10 @@ impl DirectRenderPipeline {
             // `renderOutputNode.premultipliedAlpha =
             // builder.material.premultipliedAlpha`: one node per answer.
             let output = |premultiplied_alpha| {
-                render_output_with_dithering(
+                render_output_to(
                     output_node.clone(),
                     tone_mapping,
+                    output_color_space,
                     premultiplied_alpha,
                     dithering,
                 )

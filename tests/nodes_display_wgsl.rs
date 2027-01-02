@@ -730,9 +730,10 @@ fn ies_spot_lights_match_three() {
 fn a_dithered_output_matches_three() {
     let framebuffer = three_rs::Texture::render_target(800, 500, wgpu::TextureFormat::Rgba16Float);
     let mut material = three_rs::MeshBasicNodeMaterial::new();
-    material.fragment_node = Some(three_rs::materials::dithered_output_fragment_node(
+    material.fragment_node = Some(three_rs::materials::output_fragment_node_to(
         &framebuffer,
         three_rs::ToneMapping::None,
+        three_rs::ColorSpace::Srgb,
         true,
     ));
     let program = NodeBuilder::new().build(&setup(&material, &SetupContext::default(), None));

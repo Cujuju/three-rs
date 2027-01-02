@@ -14,7 +14,8 @@
 //! `OnAfterRenderPipeline` events: closures run around the quad's draw, which
 //! is where `TRAANode` jitters the camera and clears the jitter again.
 
-use crate::materials::{render_output_with_dithering, MeshBasicNodeMaterial, ToneMapping};
+use crate::materials::{render_output_to, MeshBasicNodeMaterial, ToneMapping};
+use crate::math::ColorSpace;
 use crate::nodes::NodeRef;
 use crate::objects::QuadMesh;
 
@@ -42,7 +43,7 @@ pub struct RenderPipeline {
     /// `renderOutput( … )` graph — happens only when either changed, with
     /// `needsUpdate` set alongside, so a steady frame's program is a cache
     /// hit rather than a rebuild.
-    built_for: Option<(usize, bool, ToneMapping, bool)>,
+    built_for: Option<(usize, bool, ToneMapping, ColorSpace, bool)>,
     /// `_contextData.onBeforePipelineCallbacks`.
     before_render: Vec<RenderPipelineHook>,
     /// `_contextData.onAfterPipelineCallbacks`.
@@ -119,16 +120,24 @@ impl RenderPipeline {
         // the one the application set — that is how the radial-blur example's
         // `NeutralToneMapping` reaches the post-processing shader.
         let tone_mapping = renderer.tone_mapping;
+        let output_color_space = renderer.output_color_space();
         let dithering = renderer.dithering;
         let built_for = (
             output_node.key(),
             self.output_color_transform,
             tone_mapping,
+            output_color_space,
             dithering,
         );
         if self.built_for != Some(built_for) {
             self.quad_mesh.material.fragment_node = Some(if self.output_color_transform {
-                render_output_with_dithering(output_node, tone_mapping, true, dithering)
+                render_output_to(
+                    output_node,
+                    tone_mapping,
+                    output_color_space,
+                    true,
+                    dithering,
+                )
             } else {
                 output_node
             });

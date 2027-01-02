@@ -125,8 +125,8 @@ pub enum ColorSpace {
     /// `DisplayP3ColorSpace` (`'display-p3'`) from `addons/math/ColorSpaces.js`:
     /// Display P3 primaries, sRGB transfer.
     ///
-    /// This and the two spaces below convert a [`Color`]. A texture or the
-    /// renderer's output given one of them gets its transfer function only,
+    /// This and the two spaces below convert a [`Color`] and the renderer's
+    /// output. A texture given one of them gets its transfer function only,
     /// and keeps Rec. 709 primaries.
     DisplayP3,
     /// `LinearDisplayP3ColorSpace` (`'display-p3-linear'`) from

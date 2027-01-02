@@ -399,6 +399,7 @@ struct Gpu {
     window: Arc<Window>,
     surface: wgpu::Surface<'static>,
     format: wgpu::TextureFormat,
+    color_space: wgpu::SurfaceColorSpace,
     size: (u32, u32),
 }
 
@@ -425,6 +426,27 @@ struct Viewer {
     last_switch: Instant,
 }
 
+/// What to configure the window's surface with. One that cannot show the
+/// scene's output gets its own default, which clamps it to sRGB.
+fn surface_output(
+    renderer: &Renderer,
+    caps: &wgpu::SurfaceCapabilities,
+) -> (wgpu::TextureFormat, wgpu::SurfaceColorSpace) {
+    renderer.surface_output(caps).unwrap_or_else(|error| {
+        eprintln!("viewer: {error}");
+        let preferred = caps.formats[0];
+        // Present to a NON-srgb format: the canvas texture already holds
+        // sRGB-encoded bytes, and an `-srgb` view would encode them twice.
+        let linear = preferred.remove_srgb_suffix();
+        let format = if caps.formats.contains(&linear) {
+            linear
+        } else {
+            preferred
+        };
+        (format, wgpu::SurfaceColorSpace::Auto)
+    })
+}
+
 impl Viewer {
     fn configure_surface(&mut self) {
         let Some(gpu) = &mut self.gpu else { return };
@@ -432,7 +454,7 @@ impl Viewer {
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format: gpu.format,
-            color_space: wgpu::SurfaceColorSpace::Auto,
+            color_space: gpu.color_space,
             view_formats: vec![gpu.format],
             alpha_mode: wgpu::CompositeAlphaMode::Auto,
             width: gpu.size.0.max(1),
@@ -463,6 +485,10 @@ impl Viewer {
             .map(|g| g.size)
             .unwrap_or(self.requested_size);
         scene.set_size(size.0, size.1);
+        if let Some(gpu) = &mut self.gpu {
+            let caps = gpu.surface.get_capabilities(scene.renderer().adapter());
+            (gpu.format, gpu.color_space) = surface_output(scene.renderer(), &caps);
+        }
         self.scene = Some(scene);
         self.timer = FrameTimer::new();
         self.configure_surface();
@@ -593,16 +619,11 @@ impl ApplicationHandler for Viewer {
         let mut scene = Example::build(self.which, Some(instance.clone()));
 
         let caps = surface.get_capabilities(scene.renderer().adapter());
-        let preferred = caps.formats[0];
-        // Present to a NON-srgb format: the canvas texture already holds
-        // sRGB-encoded bytes, and an `-srgb` view would encode them twice.
-        let linear = preferred.remove_srgb_suffix();
-        let format = if caps.formats.contains(&linear) {
-            linear
-        } else {
-            preferred
-        };
-        println!("surface formats: {:?} — using {format:?}", caps.formats);
+        let (format, color_space) = surface_output(scene.renderer(), &caps);
+        println!(
+            "surface formats: {:?} — using {format:?}, {color_space:?}",
+            caps.formats
+        );
 
         let size = window.inner_size();
         let size = (size.width.max(1), size.height.max(1));
@@ -614,6 +635,7 @@ impl ApplicationHandler for Viewer {
             window: window.clone(),
             surface,
             format,
+            color_space,
             size,
         });
         self.requested_size = size;

@@ -11,6 +11,10 @@ have their own sections after the release they ship with. The format follows [Ke
 - `math`: port `ColorSpaces` (`DisplayP3`, `LinearDisplayP3`, `LinearRec2020`, primaries, luminance coefficients and XYZ conversion matrices) alongside `ExtendedSrgb`.
 - `nodes`: `convert_color_space`, `working_to_color_space` and
   `color_space_to_working` (`ColorSpaceNode`), for every `ColorSpace`.
+- `renderer`: `set_output_color_space` converts to the Display P3 and Rec. 2020
+  gamuts, in the output pass, `RenderPipeline` and `DirectRenderPipeline`.
+  `Renderer::surface_output` gives the format and colour space a surface needs
+  to show the canvas, and `Renderer::output_color_space` reads the setting.
 
 ## [0.5.0] - 2026-12-30
 
