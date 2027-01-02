@@ -11,6 +11,10 @@ have their own sections after the release they ship with. The format follows [Ke
 - The browser shell's canvas sets `touch-action: none`, as three.js's controls
   do on their element, so a touch drag reaches the example instead of scrolling
   the page.
+- A `NaN` distance, depth, keyframe time or path coordinate no longer makes a
+  sort panic; it sorts last. `slice::sort_by` may panic when a comparator calls
+  `NaN` equal to every number, which the raycaster, the render lists,
+  `get_keyframe_order`, `ShapePath` and the triangulator's hole sort all did.
 
 ## [0.5.0] - 2026-12-30
 

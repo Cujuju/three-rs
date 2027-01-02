@@ -27,14 +27,9 @@ pub fn get_keyframe_order(times: &[f64]) -> Vec<usize> {
     let n = times.len();
     let mut result: Vec<usize> = (0..n).collect();
 
-    // `compareTime( i, j ) { return times[ i ] - times[ j ]; }`. A NaN time
-    // makes the JS comparator return NaN, which `sort` treats as "keep the
-    // current order"; `Equal` is the same instruction to a stable sort.
-    result.sort_by(|&i, &j| {
-        (times[i] - times[j])
-            .partial_cmp(&0.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    // `compareTime( i, j ) { return times[ i ] - times[ j ]; }`, with `NaN`
+    // times last.
+    result.sort_by(|&i, &j| compare_numbers(times[i], times[j]));
 
     result
 }
@@ -124,6 +119,7 @@ pub fn flatten_json(
     }
 }
 
+use crate::math::math_utils::compare_numbers;
 use crate::math::Quaternion;
 
 use super::animation_clip::{AnimationBlendMode, AnimationClip};

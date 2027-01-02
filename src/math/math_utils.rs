@@ -135,6 +135,16 @@ pub fn floor_power_of_two(value: f64) -> f64 {
     2.0f64.powf(value.log2().floor())
 }
 
+/// Orders two numbers as a comparator's `a - b` does, with every `NaN` equal to
+/// the others and after everything else. JavaScript's sort accepts a comparator
+/// that returns `NaN`; `slice::sort_by` may panic on one that calls a `NaN`
+/// equal to every number, because that is not a total order. `-0` equals `0`,
+/// which `f64::total_cmp` would tell apart.
+pub(crate) fn compare_numbers(a: f64, b: f64) -> std::cmp::Ordering {
+    a.partial_cmp(&b)
+        .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+}
+
 /// `Math.min` — differs from Rust's `f64::min` in that NaN propagates.
 pub(crate) fn js_min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
@@ -162,6 +172,34 @@ pub(crate) fn js_max(a: f64, b: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compare_numbers_is_a_total_order() {
+        use std::cmp::Ordering;
+        let samples = [
+            f64::NEG_INFINITY,
+            -1.0,
+            -0.0,
+            0.0,
+            1.0,
+            f64::INFINITY,
+            f64::NAN,
+            -f64::NAN,
+        ];
+        for a in samples {
+            for b in samples {
+                assert_eq!(compare_numbers(a, b), compare_numbers(b, a).reverse());
+                for c in samples {
+                    if compare_numbers(a, b).is_le() && compare_numbers(b, c).is_le() {
+                        assert!(compare_numbers(a, c).is_le(), "{a} {b} {c}");
+                    }
+                }
+            }
+        }
+        assert_eq!(compare_numbers(-0.0, 0.0), Ordering::Equal);
+        assert_eq!(compare_numbers(f64::INFINITY, f64::NAN), Ordering::Less);
+        assert_eq!(compare_numbers(f64::NAN, -f64::NAN), Ordering::Equal);
+    }
 
     /// The values r188's `MathUtils.seededRandom` returns under node:
     /// `seededRandom( 25 )`, two more, and the thousandth after those.
