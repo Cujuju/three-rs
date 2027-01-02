@@ -13,8 +13,9 @@ use super::transmission;
 use super::{Blending, Combine, MaterialKind, MeshBasicNodeMaterial, Side, ToneMapping};
 use crate::addons::lighting::LightDataNode;
 use crate::lights::LightKind;
-use crate::math::{ColorSpace, Transfer};
+use crate::math::ColorSpace;
 use crate::nodes::builder::current_context;
+use crate::nodes::display::working_to_color_space;
 use crate::nodes::node::{Type, UniformGroup, UniformSource};
 use crate::nodes::tsl::default_cube_uv;
 use crate::nodes::tsl::FogNode;
@@ -1438,10 +1439,7 @@ pub fn render_output_to(
     // `outputNode.toneMapping( toneMapping )` with the renderer's
     // `toneMappingExposure` uniform.
     let mapped = tone_mapping_node(tone_mapping, tone_mapping_exposure(), input);
-    let encoded = match output_color_space.transfer() {
-        Transfer::Srgb => vec4_join(vec![srgb_transfer_oetf(mapped.clone().rgb()), mapped.a()]),
-        Transfer::Linear => mapped,
-    };
+    let encoded = working_to_color_space(mapped, output_color_space);
     let output = if premultiplied_alpha {
         premultiply_alpha(encoded)
     } else {

@@ -583,7 +583,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `FrontFacingNode` | Present | front_facing / Builtin::FrontFacing (src/nodes/tsl.rs) | webgpu_loader_gltf_compressed |  |
 | `NormalMapNode` | Present | normal_map, normal_map_with (src/nodes/tsl.rs) | webgpu_lights_phong, webgpu_clearcoat, tests/nodes_normal_map_wgsl.rs |  |
 | `PassNode` | Present | pass / PassNode (src/renderer/pass.rs:157,55) | webgpu_postprocessing_bloom; webgpu_portal (a pass of a second scene with its own `backgroundNode`, read at `screenUV` inside the main render) | `.context( { getUV } )` is the narrow `sample()` (#352) |
-| `RenderOutputNode` | Present | render_output (src/materials/node_material.rs:1370) | tests/nodes_custom.rs |  |
+| `RenderOutputNode` | Present | render_output_to (src/materials/node_material.rs) | tests/nodes_custom.rs, tests/renderer_output_color_space.rs |  |
 | `ToneMappingNode` | Partial | tone_mapping_node (src/materials/node_material.rs:1457) | tests/nodes_custom.rs, tests/nodes_tsl_batch.rs (cineon_tone_mapping_node_matches), webgpu_custom_fog_background | no Custom tone mapping |
 | `ToonOutlinePassNode` | Present | toon_outline_pass (src/nodes/display/toon_outline_pass.rs:41) | webgpu_materials_toon; tests/toon_outline_frames.rs |  |
 | `ViewportDepthNode` | Present | perspective_depth_to_view_z (src/nodes/tsl.rs:1155) | webgpu_depth_texture, webgpu_backdrop_area, webgpu_backdrop_water (graded) |  |

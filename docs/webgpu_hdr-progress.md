@@ -27,7 +27,8 @@ to the bit, up to 2.73.
 
 ## What is missing
 
-The extended range stops at the canvas texture. `present_to()` draws into
-whatever surface the host configured, and wgpu's surface configuration has no
-`toneMapping: { mode: 'extended' }`, so the viewer shows this page as an SDR
-display does: white, until the intensity is lowered.
+The extended range reaches a surface that takes
+`wgpu::SurfaceColorSpace::ExtendedSrgb`, which is `toneMapping: { mode:
+'extended' }` in a browser; `Renderer::surface_output()` asks for it. Where a
+native surface has none, the viewer shows this page as an SDR display does:
+white, until the intensity is lowered.

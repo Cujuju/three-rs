@@ -128,6 +128,15 @@ pub enum Error {
         /// Why the copy cannot be made.
         reason: String,
     },
+    /// The surface given to
+    /// [`Renderer::surface_output`](crate::Renderer::surface_output) cannot
+    /// show the canvas.
+    SurfaceOutput {
+        /// `renderer.outputColorSpace`.
+        color_space: crate::math::ColorSpace,
+        /// The canvas' format, which `RendererParameters::output_type` picks.
+        canvas_format: wgpu::TextureFormat,
+    },
     /// A glTF asset the loader could not make sense of.
     Gltf(GltfError),
     /// `new KeyframeTrack()` with an empty `times` array.
@@ -342,6 +351,13 @@ impl fmt::Display for Error {
             Self::UnsupportedTextureType { what, texture_type } => {
                 write!(f, "{texture_type:?} is not a {what} texture type")
             }
+            Self::SurfaceOutput {
+                color_space,
+                canvas_format,
+            } => write!(
+                f,
+                "the surface cannot show {color_space:?} output from a {canvas_format:?} canvas"
+            ),
             Self::Gltf(error) => write!(f, "THREE.GLTFLoader: {error}"),
             Self::NoKeyframes { track } => {
                 write!(f, "no keyframes in track named {track}")

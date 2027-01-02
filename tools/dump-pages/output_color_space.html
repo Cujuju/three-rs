@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<title>output colour spaces</title>
+		<meta charset="utf-8">
+		<style>body { margin: 0; } canvas { float: left; }</style>
+	</head>
+	<body>
+		<script type="importmap">
+			{ "imports": { "three": "../build/three.webgpu.js", "three/webgpu": "../build/three.webgpu.js", "three/tsl": "../build/three.tsl.js", "three/addons/": "./jsm/" } }
+		</script>
+		<script type="module">
+
+			// One 100x100 canvas per `outputColorSpace`, left to right, each
+			// cleared to the same colour. tests/renderer_output_color_space.rs reads
+			// the output pass of each and the bytes it put in the canvas.
+
+			import * as THREE from 'three/webgpu';
+			import * as SPACES from 'three/addons/math/ColorSpaces.js';
+
+			THREE.ColorManagement.define( {
+				[ SPACES.DisplayP3ColorSpace ]: SPACES.DisplayP3ColorSpaceImpl,
+				[ SPACES.LinearDisplayP3ColorSpace ]: SPACES.LinearDisplayP3ColorSpaceImpl,
+				[ SPACES.LinearRec2020ColorSpace ]: SPACES.LinearRec2020ColorSpaceImpl
+			} );
+
+			const scene = new THREE.Scene();
+			scene.background = new THREE.Color( 1, 0.25, 0.125 );
+			const camera = new THREE.PerspectiveCamera();
+
+			const spaces = [
+				SPACES.DisplayP3ColorSpace,
+				SPACES.LinearDisplayP3ColorSpace,
+				SPACES.LinearRec2020ColorSpace,
+				THREE.SRGBColorSpace
+			];
+
+			const renderers = [];
+			for ( const space of spaces ) {
+
+				const renderer = new THREE.WebGPURenderer();
+				renderer.setSize( 100, 100 );
+				renderer.outputColorSpace = space;
+				document.body.appendChild( renderer.domElement );
+				await renderer.init();
+				renderers.push( renderer );
+
+			}
+
+			renderers[ 0 ].setAnimationLoop( () => renderers.forEach( renderer => renderer.render( scene, camera ) ) );
+
+		</script>
+	</body>
+</html>

@@ -217,6 +217,10 @@ have their own sections after the release they ship with. The format follows [Ke
 - `RenderTarget::set_store_multisampled_color_buffer` and
   `set_store_multisampled_depth_buffer`, which drop the multisampled data after
   a pass, and `set_resolve_color_buffer`.
+- `renderer`: `set_output_color_space` converts to the Display P3 and Rec. 2020
+  gamuts, in the output pass, `RenderPipeline` and `DirectRenderPipeline`.
+  `Renderer::surface_output` gives the format and colour space a surface needs
+  to show the canvas, and `Renderer::output_color_space` reads the setting.
 
 ### Changed
 

@@ -32,6 +32,7 @@ mod render_target;
 mod renderer_state;
 mod screen_reads;
 mod ssaa_pass;
+mod surface_output;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -10031,10 +10032,19 @@ impl Renderer {
                 || self.dithering)
     }
 
+    /// `renderer.outputColorSpace`.
+    pub fn output_color_space(&self) -> crate::math::ColorSpace {
+        self.output_color_space
+    }
+
     /// `renderer.outputColorSpace = …`. Setting it to the working space,
     /// `LinearSRGBColorSpace`, is what `webgpu_tsl_interoperability` does:
     /// `needsFrameBufferTarget` then answers false and the scene is drawn into
     /// the canvas with no colour-transform pass behind it.
+    ///
+    /// The canvas then holds values of that space. A window shows them
+    /// correctly on a surface configured with
+    /// [`surface_output`](Self::surface_output).
     pub fn set_output_color_space(&mut self, color_space: crate::math::ColorSpace) {
         self.output_color_space = color_space;
     }
