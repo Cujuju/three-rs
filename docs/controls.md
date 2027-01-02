@@ -29,13 +29,30 @@ a map camera over a ground that is not a port; see the README's "Addons".
   only need an `Object3D` and take a `&ObjectRef` (`&camera.node`). Transform
   takes any `TransformCamera` (perspective or orthographic), since it
   raycasts through it.
-- **Events are return values.** There is no `EventDispatcher`. Where the JS
+- **Events are values.** There is no `EventDispatcher`. Where the JS
   dispatches `change`, `update` returns the condition it dispatches on.
+  OrbitControls also queues its `start`, `change` and `end`, in order, for
+  `take_events`, as `AnimationMixer` does (`docs/api.md` decision 12).
   TransformControls dispatches from many methods, so each of them returns the
   `Vec<TransformControlsEvent>` it would have dispatched, in order.
 - **Keys.** FirstPerson and Fly share `KeyCode`; OrbitControls keeps its own
   four-arrow `Key` (inside a `KeyEvent` with modifiers). The split is
   deliberate, and Orbit's API is left as it is.
+
+## OrbitControls
+
+| JS | port |
+|---|---|
+| `pointerdown` / `pointermove` / `pointerup`, `pointercancel` | `pointer_down` / `pointer_move` / `pointer_up` with a `PointerEvent` |
+| `event.pointerType === 'touch'`, `touches` | `PointerEvent::pointer_type`, the `touches: Touches` field |
+| `wheel` / `keydown` | `wheel` / `key`, returning whether to `preventDefault()` |
+| `addEventListener( 'start' \| 'change' \| 'end', … )` | `take_events() -> Vec<ControlsEvent>` |
+| `pan`, `dollyIn`, `dollyOut`, `rotateLeft`, `rotateUp` | the same, with the camera first |
+| `cursorStyle`, `domElement.style.cursor` | `set_cursor_style(CursorStyle)`, `cursor_icon()` for the host to apply |
+
+Touch needs `touch-action: none` on the element, or the browser takes the drag
+for scrolling. Two fingers at one point, and a finger beside a held mouse
+button, give a `NaN` camera and a `TypeError` in the JS; here they move nothing.
 
 ## FirstPersonControls
 
@@ -177,6 +194,7 @@ Each port is checked against three's own class, run under node:
 | class | reference script | fixture | test | tolerance |
 |---|---|---|---|---|
 | `OrbitControls` | `tools/orbit_controls_reference.mjs` | (run live) | `tests/addons_orbit_controls.rs` | 1e-9 |
+| its events, touch, cursor and methods | `tools/controls_reference.mjs` | (run live) | `tests/addons_controls` | 1e-9 |
 | `FirstPersonControls` | `tools/first_person_controls_reference.mjs` | `tests/fixtures/first_person_controls.json` | `tests/addons_first_person_controls.rs` | 1e-9 |
 | `FlyControls` | `tools/fly_controls_reference.mjs` | `tests/fixtures/fly_controls.json` | `tests/addons_fly_controls.rs` | 1e-9 |
 | `TransformControls` | `tools/transform_controls_reference.mjs` | `tests/fixtures/transform_controls.json` | `tests/addons_transform_controls.rs` | 1e-9 |
@@ -188,6 +206,10 @@ stubs the few element properties the handlers read, calls the bound handlers
 scenarios, and records the camera's position and quaternion (and, for Fly,
 whether `change` fired) after every step. The test hard-codes the same
 scenarios, replays them through the port, and compares every number.
+
+`tools/controls_reference.mjs` is the other way round: it gives the class a stub
+element whose listeners are real, and prints its scripts with the state after
+each step, so the Rust side replays them without a copy.
 
 TransformControls records more per step: the events dispatched, the object's
 transform, `axis`, `mode`, `dragging`, `rotationAngle`, which handles are

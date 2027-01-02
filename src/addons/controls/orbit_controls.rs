@@ -1,7 +1,10 @@
 //! Port of `three.js/examples/jsm/controls/OrbitControls.js`.
 
 use std::cell::RefMut;
+use std::collections::HashMap;
 
+use super::events::{ControlsEvent, CursorIcon, EventQueue};
+use super::PointerType;
 use crate::cameras::{ArrayCamera, CameraMut, OrthographicCamera, PerspectiveCamera};
 use crate::math::{Matrix4, Quaternion, Spherical, Vector2, Vector3};
 
@@ -11,8 +14,7 @@ const EPS: f64 = 0.000001;
 
 const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 
-/// `_STATE`, minus the four `TOUCH_*` members (see the struct's docs on what
-/// is left out).
+/// `_STATE`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 enum State {
     #[default]
@@ -20,6 +22,10 @@ enum State {
     Rotate,
     Dolly,
     Pan,
+    TouchRotate,
+    TouchPan,
+    TouchDollyPan,
+    TouchDollyRotate,
 }
 
 /// Which physical button a [`PointerEvent`] carries — `event.button`'s 0, 1
@@ -74,6 +80,41 @@ impl Default for MouseButtons {
     }
 }
 
+/// `THREE.TOUCH` — what a touch gesture is bound to do.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TouchAction {
+    /// `TOUCH.ROTATE` (one-finger gesture).
+    Rotate,
+    /// `TOUCH.PAN` (one-finger gesture).
+    Pan,
+    /// `TOUCH.DOLLY_PAN` (two-finger gesture).
+    DollyPan,
+    /// `TOUCH.DOLLY_ROTATE` (two-finger gesture).
+    DollyRotate,
+    /// `touches.ONE = null` / `touches.TWO = null`, which `onTouchStart` reads
+    /// as "no action".
+    None,
+}
+
+/// `controls.touches`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Touches {
+    /// `touches.ONE`.
+    pub one: TouchAction,
+    /// `touches.TWO`.
+    pub two: TouchAction,
+}
+
+impl Default for Touches {
+    /// `{ ONE: TOUCH.ROTATE, TWO: TOUCH.DOLLY_PAN }`.
+    fn default() -> Self {
+        Self {
+            one: TouchAction::Rotate,
+            two: TouchAction::DollyPan,
+        }
+    }
+}
+
 /// A DOM `PointerEvent`, as a value.
 ///
 /// The JS class mixes the listeners into itself; here the host owns its event
@@ -91,6 +132,9 @@ pub struct PointerEvent {
     /// `event.pointerId`. A mouse always reports the same id; distinct ids are
     /// how the JS counts fingers.
     pub pointer_id: i32,
+    /// `event.pointerType`: a touch is bound by [`Touches`], anything else by
+    /// [`MouseButtons`].
+    pub pointer_type: PointerType,
     /// `event.button`.
     pub button: MouseButton,
     /// `event.clientX`, element-relative — see the struct docs.
@@ -158,6 +202,16 @@ pub struct KeyEvent {
     pub meta_key: bool,
     /// `event.shiftKey`.
     pub shift_key: bool,
+}
+
+/// `controls.cursorStyle`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorStyle {
+    /// `''`: the cursor stays the element's own.
+    #[default]
+    Unset,
+    /// `'grab'`: an open hand, closed while a pointer is down.
+    Grab,
 }
 
 /// The `isPerspectiveCamera` / `isOrthographicCamera` test the JS makes on
@@ -373,17 +427,18 @@ impl<T: OrbitCamera> OrbitCamera for RefMut<'_, T> {
 /// camera's `zoom`, within [`min_zoom`](Self::min_zoom) and
 /// [`max_zoom`](Self::max_zoom), and leaves its distance alone.
 ///
-/// # What is left out
+/// # Events
 ///
-/// - **Touch.** `_handleTouchStart*` / `_handleTouchMove*` and the two-finger
-///   dolly, pan and rotate. The `_pointers` bookkeeping that distinguishes one
-///   finger from two is here, so a second pointer is tracked and ignored
-///   rather than mistaken for a mouse drag.
-/// - **Events.** `change`, `start` and `end` are not dispatched; `update()`
-///   returns the boolean the `change` dispatch is guarded by, which is what a
-///   render-on-demand host needs.
-/// - `cursorStyle`, which is a CSS property of an element this crate does not
-///   have.
+/// The JS dispatches `start`, `change` and `end`. Here they queue, in the order
+/// the JS dispatches them, until [`take_events`](Self::take_events).
+/// [`update`](Self::update) also returns whether it dispatched `change`.
+///
+/// # What the host does
+///
+/// - Sets `touch-action: none` on its element, as `connect()` does, or the
+///   browser takes touch drags for scrolling.
+/// - Applies [`cursor_icon`](Self::cursor_icon) to its window or element, if it uses
+///   [`set_cursor_style`](Self::set_cursor_style).
 pub struct OrbitControls {
     /// `controls.enabled` (from the `Controls` base class).
     pub enabled: bool,
@@ -452,6 +507,8 @@ pub struct OrbitControls {
 
     /// `controls.mouseButtons`.
     pub mouse_buttons: MouseButtons,
+    /// `controls.touches`.
+    pub touches: Touches,
 
     // `saveState()` / `reset()`.
     target0: Vector3,
@@ -496,6 +553,12 @@ pub struct OrbitControls {
 
     /// `_pointers` — the ids currently down, in order.
     pointers: Vec<i32>,
+    /// `_pointerPositions`, which only touches have.
+    pointer_positions: HashMap<i32, Vector2>,
+
+    events: EventQueue,
+    cursor_style: CursorStyle,
+    cursor_icon: CursorIcon,
 
     /// The element's `clientWidth` / `clientHeight`.
     element_width: f64,
@@ -564,6 +627,7 @@ impl OrbitControls {
             auto_rotate_speed: 2.0,
 
             mouse_buttons: MouseButtons::default(),
+            touches: Touches::default(),
 
             target0: Vector3::ZERO,
             position0: position,
@@ -601,13 +665,49 @@ impl OrbitControls {
             perform_cursor_zoom: false,
 
             pointers: Vec::new(),
+            pointer_positions: HashMap::new(),
+
+            events: EventQueue::default(),
+            cursor_style: CursorStyle::default(),
+            cursor_icon: CursorIcon::default(),
 
             element_width: 800.0,
             element_height: 500.0,
         };
 
-        controls.update(camera, None);
+        controls.step(&mut camera.orbited_mut(), None);
+        // The JS constructor's `change` has no listener yet.
+        controls.events.take();
         controls
+    }
+
+    /// The `start`, `change` and `end` events dispatched since the last call,
+    /// oldest first.
+    ///
+    /// An event nobody takes is dropped by the second [`update`](Self::update)
+    /// after it, so a host may call this before or after its `update`, or never.
+    pub fn take_events(&mut self) -> Vec<ControlsEvent> {
+        self.events.take()
+    }
+
+    /// `controls.cursorStyle`.
+    pub fn cursor_style(&self) -> CursorStyle {
+        self.cursor_style
+    }
+
+    /// `controls.cursorStyle = style`, which also sets
+    /// [`cursor_icon`](Self::cursor_icon).
+    pub fn set_cursor_style(&mut self, style: CursorStyle) {
+        self.cursor_style = style;
+        self.cursor_icon = match style {
+            CursorStyle::Unset => CursorIcon::Unset,
+            CursorStyle::Grab => CursorIcon::Grab,
+        };
+    }
+
+    /// `domElement.style.cursor`, for the host to apply.
+    pub fn cursor_icon(&self) -> CursorIcon {
+        self.cursor_icon
     }
 
     /// The element's `clientWidth` and `clientHeight`.
@@ -656,8 +756,9 @@ impl OrbitControls {
         self.pan_offset.set(0.0, 0.0, 0.0);
 
         object.update_projection_matrix();
+        self.events.push(ControlsEvent::Change);
 
-        self.update(camera, None);
+        self.step(&mut object, None);
 
         self.state = State::None;
     }
@@ -668,11 +769,51 @@ impl OrbitControls {
     /// it: with it, the turn is frame-rate independent; without it, the JS
     /// falls back to a per-frame angle that assumes 60 fps.
     ///
-    /// Returns whether the camera or the target actually moved — the JS's
-    /// guard on dispatching `change`, which is what a page that renders on
-    /// demand rather than on a loop keys off.
+    /// Returns whether the camera or the target actually moved, which is when
+    /// it dispatches `change`: what a page that renders on demand rather than
+    /// on a loop keys off.
     pub fn update(&mut self, camera: &mut impl OrbitCamera, delta: Option<f64>) -> bool {
+        self.events.begin_update();
+        let changed = self.step(&mut camera.orbited_mut(), delta);
+        self.events.end_update();
+        changed
+    }
+
+    /// `pan( deltaX, deltaY )`, in pixels, right and down positive.
+    pub fn pan(&mut self, camera: &mut impl OrbitCamera, delta_x: f64, delta_y: f64) {
         let mut camera = camera.orbited_mut();
+        self.pan_by(delta_x, delta_y, &camera.get());
+        self.step(&mut camera, None);
+    }
+
+    /// `dollyIn( dollyScale )`: multiplies the distance by `dolly_scale`, or
+    /// divides an orthographic camera's zoom by it.
+    pub fn dolly_in(&mut self, camera: &mut impl OrbitCamera, dolly_scale: f64) {
+        self.scale_in(dolly_scale);
+        self.step(&mut camera.orbited_mut(), None);
+    }
+
+    /// `dollyOut( dollyScale )`, the inverse of [`dolly_in`](Self::dolly_in).
+    pub fn dolly_out(&mut self, camera: &mut impl OrbitCamera, dolly_scale: f64) {
+        self.scale_out(dolly_scale);
+        self.step(&mut camera.orbited_mut(), None);
+    }
+
+    /// `rotateLeft( angle )`, in radians.
+    pub fn rotate_left(&mut self, camera: &mut impl OrbitCamera, angle: f64) {
+        self.turn_left(angle);
+        self.step(&mut camera.orbited_mut(), None);
+    }
+
+    /// `rotateUp( angle )`, in radians.
+    pub fn rotate_up(&mut self, camera: &mut impl OrbitCamera, angle: f64) {
+        self.turn_up(angle);
+        self.step(&mut camera.orbited_mut(), None);
+    }
+
+    /// `update()` without the bookkeeping of the event queue, as the handlers
+    /// call it.
+    fn step(&mut self, camera: &mut OrbitedMut<'_>, delta: Option<f64>) -> bool {
         let orthographic = matches!(camera, OrbitedMut::Orthographic(_));
 
         // `this.object.up` is not const across a program's life, and the two
@@ -696,7 +837,7 @@ impl OrbitControls {
         self.spherical.set_from_vector3(&v);
 
         if self.auto_rotate && self.state == State::None {
-            self.rotate_left(self.auto_rotation_angle(delta));
+            self.turn_left(self.auto_rotation_angle(delta));
         }
 
         if self.enable_damping {
@@ -797,7 +938,7 @@ impl OrbitControls {
                 let mouse = self.mouse;
                 let before = camera.get().unproject(mouse.x, mouse.y, 0.0);
 
-                zoom_changed = self.zoom_orthographic(&mut camera);
+                zoom_changed = self.zoom_orthographic(camera);
 
                 let after = camera.get().unproject(mouse.x, mouse.y, 0.0);
 
@@ -855,7 +996,7 @@ impl OrbitControls {
                 }
             }
         } else if orthographic {
-            zoom_changed = self.zoom_orthographic(&mut camera);
+            zoom_changed = self.zoom_orthographic(camera);
         }
 
         self.scale = 1.0;
@@ -877,6 +1018,7 @@ impl OrbitControls {
             self.last_position = position;
             self.last_quaternion = quaternion;
             self.last_target_position = self.target;
+            self.events.push(ControlsEvent::Change);
             return true;
         }
 
@@ -911,11 +1053,13 @@ impl OrbitControls {
         zoom != previous_zoom
     }
 
-    fn rotate_left(&mut self, angle: f64) {
+    /// `_rotateLeft( angle )`.
+    fn turn_left(&mut self, angle: f64) {
         self.spherical_delta.theta -= angle;
     }
 
-    fn rotate_up(&mut self, angle: f64) {
+    /// `_rotateUp( angle )`.
+    fn turn_up(&mut self, angle: f64) {
         self.spherical_delta.phi -= angle;
     }
 
@@ -942,7 +1086,7 @@ impl OrbitControls {
     }
 
     /// `_pan( deltaX, deltaY )` — pixels, right and down positive.
-    fn pan(&mut self, delta_x: f64, delta_y: f64, camera: &Orbited<'_>) {
+    fn pan_by(&mut self, delta_x: f64, delta_y: f64, camera: &Orbited<'_>) {
         let (matrix, up) = (camera.matrix(), camera.up());
 
         match camera {
@@ -975,11 +1119,13 @@ impl OrbitControls {
         }
     }
 
-    fn dolly_out(&mut self, dolly_scale: f64) {
+    /// `_dollyOut( dollyScale )`.
+    fn scale_out(&mut self, dolly_scale: f64) {
         self.scale /= dolly_scale;
     }
 
-    fn dolly_in(&mut self, dolly_scale: f64) {
+    /// `_dollyIn( dollyScale )`.
+    fn scale_in(&mut self, dolly_scale: f64) {
         self.scale *= dolly_scale;
     }
 
@@ -1013,26 +1159,68 @@ impl OrbitControls {
 
     // ------------------------------------------------------------- the input
 
-    /// `onPointerDown` for a mouse pointer.
-    ///
-    /// Touch is not ported: a second pointer is tracked and then ignored,
-    /// rather than starting a two-finger gesture.
+    /// `onPointerDown`.
     pub fn pointer_down(&mut self, camera: &mut impl OrbitCamera, event: &PointerEvent) {
-        if !self.enabled {
-            return;
-        }
-
-        if self.pointers.contains(&event.pointer_id) {
+        if !self.enabled || self.pointers.contains(&event.pointer_id) {
             return;
         }
         self.pointers.push(event.pointer_id);
 
-        // `onMouseDown`: a second button while one is held does not restart
-        // the gesture, exactly as the JS's `_isTrackingPointer` guard.
-        if self.pointers.len() > 1 {
+        if event.pointer_type == PointerType::Touch {
+            self.touch_start(event.pointer_id, client(event));
+        } else {
+            self.mouse_down(&camera.orbited(), event);
+        }
+
+        if self.cursor_style == CursorStyle::Grab {
+            self.cursor_icon = CursorIcon::Grabbing;
+        }
+    }
+
+    /// `onPointerMove`. The JS listens for it only while a pointer is down.
+    pub fn pointer_move(&mut self, camera: &mut impl OrbitCamera, event: &PointerEvent) {
+        if !self.enabled || self.pointers.is_empty() {
             return;
         }
 
+        let mut camera = camera.orbited_mut();
+        if event.pointer_type == PointerType::Touch {
+            self.touch_move(&mut camera, event);
+        } else {
+            self.mouse_move(&mut camera, event);
+        }
+    }
+
+    /// `onPointerUp`, which `pointercancel` calls too. The JS listens for it
+    /// only while a pointer is down.
+    pub fn pointer_up(&mut self, event: &PointerEvent) {
+        if self.pointers.is_empty() {
+            return;
+        }
+        self.pointers.retain(|id| *id != event.pointer_id);
+        self.pointer_positions.remove(&event.pointer_id);
+
+        match self.pointers[..] {
+            [] => {
+                self.events.push(ControlsEvent::End);
+                self.state = State::None;
+                if self.cursor_style == CursorStyle::Grab {
+                    self.cursor_icon = CursorIcon::Grab;
+                }
+            }
+            // The finger still down starts a gesture of its own. The JS throws
+            // if that is a mouse, which has no tracked position.
+            [id] => {
+                if let Some(&position) = self.pointer_positions.get(&id) {
+                    self.touch_start(id, position);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `onMouseDown`.
+    fn mouse_down(&mut self, camera: &Orbited<'_>, event: &PointerEvent) {
         let action = match event.button {
             MouseButton::Left => self.mouse_buttons.left,
             MouseButton::Middle => self.mouse_buttons.middle,
@@ -1047,7 +1235,7 @@ impl OrbitControls {
                 if !self.enable_zoom {
                     return;
                 }
-                self.update_zoom_parameters(event.client_x, event.client_y, &camera.orbited());
+                self.update_zoom_parameters(event.client_x, event.client_y, camera);
                 self.dolly_start.set(event.client_x, event.client_y);
                 self.state = State::Dolly;
             }
@@ -1083,31 +1271,21 @@ impl OrbitControls {
             }
             MouseAction::None => self.state = State::None,
         }
+
+        if self.state != State::None {
+            self.events.push(ControlsEvent::Start);
+        }
     }
 
-    /// `onPointerMove` for a mouse pointer.
-    pub fn pointer_move(&mut self, camera: &mut impl OrbitCamera, event: &PointerEvent) {
-        if !self.enabled {
-            return;
-        }
-
+    /// `onMouseMove`.
+    fn mouse_move(&mut self, camera: &mut OrbitedMut<'_>, event: &PointerEvent) {
         match self.state {
             State::Rotate => {
                 if !self.enable_rotate {
                     return;
                 }
-                self.rotate_end.set(event.client_x, event.client_y);
-                let (end, start) = (self.rotate_end, self.rotate_start);
-                self.rotate_delta.sub_vectors(&end, &start);
-                self.rotate_delta.multiply_scalar(self.rotate_speed);
-
-                let height = self.element_height;
-                // "yes, height" — both axes.
-                self.rotate_left(TWO_PI * self.rotate_delta.x / height);
-                self.rotate_up(TWO_PI * self.rotate_delta.y / height);
-
-                self.rotate_start = self.rotate_end;
-                self.update(camera, None);
+                self.rotate_to(client(event));
+                self.step(camera, None);
             }
             State::Dolly => {
                 if !self.enable_zoom {
@@ -1118,9 +1296,9 @@ impl OrbitControls {
                 self.dolly_delta.sub_vectors(&end, &start);
 
                 if self.dolly_delta.y > 0.0 {
-                    self.dolly_out(self.zoom_scale(self.dolly_delta.y));
+                    self.scale_out(self.zoom_scale(self.dolly_delta.y));
                 } else if self.dolly_delta.y < 0.0 {
-                    self.dolly_in(self.zoom_scale(self.dolly_delta.y));
+                    self.scale_in(self.zoom_scale(self.dolly_delta.y));
                 }
 
                 self.dolly_start = self.dolly_end;
@@ -1129,36 +1307,150 @@ impl OrbitControls {
                     // update() resets the cursor zoom, so keep zooming towards
                     // the position where the drag started
                     self.perform_cursor_zoom = true;
-                    self.update_dolly_direction(&camera.orbited());
+                    self.update_dolly_direction(&camera.get());
                 }
 
-                self.update(camera, None);
+                self.step(camera, None);
             }
             State::Pan => {
                 if !self.enable_pan {
                     return;
                 }
-                self.pan_end.set(event.client_x, event.client_y);
-                let (end, start) = (self.pan_end, self.pan_start);
-                self.pan_delta.sub_vectors(&end, &start);
-                self.pan_delta.multiply_scalar(self.pan_speed);
-
-                self.pan(self.pan_delta.x, self.pan_delta.y, &camera.orbited());
-
-                self.pan_start = self.pan_end;
-                self.update(camera, None);
+                self.pan_to(client(event), &camera.get());
+                self.step(camera, None);
             }
-            State::None => {}
+            _ => {}
         }
     }
 
-    /// `onPointerUp`.
-    pub fn pointer_up(&mut self, event: &PointerEvent) {
-        self.pointers.retain(|id| *id != event.pointer_id);
+    /// `onTouchStart`.
+    fn touch_start(&mut self, pointer_id: i32, position: Vector2) {
+        self.pointer_positions.insert(pointer_id, position);
 
-        if self.pointers.is_empty() {
-            self.state = State::None;
+        self.state = match self.pointers.len() {
+            1 => match self.touches.one {
+                TouchAction::Rotate if self.enable_rotate => {
+                    self.rotate_start = position;
+                    State::TouchRotate
+                }
+                TouchAction::Pan if self.enable_pan => {
+                    self.pan_start = position;
+                    State::TouchPan
+                }
+                _ => State::None,
+            },
+            2 => {
+                let other = self.other_pointer_position(pointer_id);
+                let centre = midpoint(position, other);
+                let next = match self.touches.two {
+                    TouchAction::DollyPan if self.enable_zoom || self.enable_pan => {
+                        if self.enable_pan {
+                            self.pan_start = centre;
+                        }
+                        State::TouchDollyPan
+                    }
+                    TouchAction::DollyRotate if self.enable_zoom || self.enable_rotate => {
+                        if self.enable_rotate {
+                            self.rotate_start = centre;
+                        }
+                        State::TouchDollyRotate
+                    }
+                    // Both halves are disabled: the one-finger gesture goes on.
+                    TouchAction::DollyPan | TouchAction::DollyRotate => return,
+                    _ => State::None,
+                };
+                if self.enable_zoom && next != State::None {
+                    self.dolly_start.set(0.0, position.distance_to(&other));
+                }
+                next
+            }
+            _ => State::None,
+        };
+
+        if self.state != State::None {
+            self.events.push(ControlsEvent::Start);
         }
+    }
+
+    /// `onTouchMove`.
+    fn touch_move(&mut self, camera: &mut OrbitedMut<'_>, event: &PointerEvent) {
+        let position = client(event);
+        self.pointer_positions.insert(event.pointer_id, position);
+
+        let (dolly, turn, pan) = match self.state {
+            State::TouchRotate => (false, self.enable_rotate, false),
+            State::TouchPan => (false, false, self.enable_pan),
+            State::TouchDollyPan => (self.enable_zoom, false, self.enable_pan),
+            State::TouchDollyRotate => (self.enable_zoom, self.enable_rotate, false),
+            _ => {
+                self.state = State::None;
+                return;
+            }
+        };
+        if !(dolly || turn || pan) {
+            return;
+        }
+
+        let (at, spread) = if self.pointers.len() == 1 {
+            (position, 0.0)
+        } else {
+            let other = self.other_pointer_position(event.pointer_id);
+            (midpoint(position, other), position.distance_to(&other))
+        };
+        if dolly {
+            self.dolly_end.set(0.0, spread);
+            // Two fingers at one point are a `NaN` camera in the JS.
+            if self.dolly_start.y > 0.0 && self.dolly_end.y > 0.0 {
+                self.scale_out((self.dolly_end.y / self.dolly_start.y).powf(self.zoom_speed));
+            }
+            self.dolly_start = self.dolly_end;
+            self.update_zoom_parameters(at.x, at.y, &camera.get());
+        }
+        if turn {
+            self.rotate_to(at);
+        }
+        if pan {
+            self.pan_to(at, &camera.get());
+        }
+        self.step(camera, None);
+    }
+
+    /// `_getSecondPointerPosition( event )`. The JS throws where the other
+    /// pointer is a mouse, which has no tracked position; here it is this one's.
+    fn other_pointer_position(&self, pointer_id: i32) -> Vector2 {
+        let other = self.pointers.iter().find(|id| **id != pointer_id);
+        other
+            .and_then(|id| self.pointer_positions.get(id))
+            .or_else(|| self.pointer_positions.get(&pointer_id))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// `_handleMouseMoveRotate` and `_handleTouchMoveRotate`, to a point.
+    fn rotate_to(&mut self, point: Vector2) {
+        self.rotate_end = point;
+        let (end, start) = (self.rotate_end, self.rotate_start);
+        self.rotate_delta.sub_vectors(&end, &start);
+        self.rotate_delta.multiply_scalar(self.rotate_speed);
+
+        // "yes, height", for both axes.
+        let height = self.element_height;
+        self.turn_left(TWO_PI * self.rotate_delta.x / height);
+        self.turn_up(TWO_PI * self.rotate_delta.y / height);
+
+        self.rotate_start = self.rotate_end;
+    }
+
+    /// `_handleMouseMovePan` and `_handleTouchMovePan`, to a point.
+    fn pan_to(&mut self, point: Vector2, camera: &Orbited<'_>) {
+        self.pan_end = point;
+        let (end, start) = (self.pan_end, self.pan_start);
+        self.pan_delta.sub_vectors(&end, &start);
+        self.pan_delta.multiply_scalar(self.pan_speed);
+
+        self.pan_by(self.pan_delta.x, self.pan_delta.y, camera);
+
+        self.pan_start = self.pan_end;
     }
 
     /// `onMouseWheel` — the wheel dollies unless a drag is already running.
@@ -1170,6 +1462,8 @@ impl OrbitControls {
         if !self.enabled || !self.enable_zoom || self.state != State::None {
             return false;
         }
+
+        self.events.push(ControlsEvent::Start);
 
         // `_customWheelEvent( event )`.
         let mut delta_y = event.delta_y;
@@ -1189,12 +1483,13 @@ impl OrbitControls {
         self.update_zoom_parameters(event.client_x, event.client_y, &camera.orbited());
 
         if delta_y < 0.0 {
-            self.dolly_in(self.zoom_scale(delta_y));
+            self.scale_in(self.zoom_scale(delta_y));
         } else if delta_y > 0.0 {
-            self.dolly_out(self.zoom_scale(delta_y));
+            self.scale_out(self.zoom_scale(delta_y));
         }
 
-        self.update(camera, None);
+        self.step(&mut camera.orbited_mut(), None);
+        self.events.push(ControlsEvent::End);
         true
     }
 
@@ -1216,45 +1511,55 @@ impl OrbitControls {
             Key::ArrowUp => {
                 if modified {
                     if self.enable_rotate {
-                        self.rotate_up(key_rotate);
+                        self.turn_up(key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(0.0, self.key_pan_speed, &camera.orbited());
+                    self.pan_by(0.0, self.key_pan_speed, &camera.orbited());
                 }
             }
             Key::ArrowDown => {
                 if modified {
                     if self.enable_rotate {
-                        self.rotate_up(-key_rotate);
+                        self.turn_up(-key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(0.0, -self.key_pan_speed, &camera.orbited());
+                    self.pan_by(0.0, -self.key_pan_speed, &camera.orbited());
                 }
             }
             Key::ArrowLeft => {
                 if modified {
                     if self.enable_rotate {
-                        self.rotate_left(key_rotate);
+                        self.turn_left(key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(self.key_pan_speed, 0.0, &camera.orbited());
+                    self.pan_by(self.key_pan_speed, 0.0, &camera.orbited());
                 }
             }
             Key::ArrowRight => {
                 if modified {
                     if self.enable_rotate {
-                        self.rotate_left(-key_rotate);
+                        self.turn_left(-key_rotate);
                     }
                 } else if self.enable_pan {
-                    self.pan(-self.key_pan_speed, 0.0, &camera.orbited());
+                    self.pan_by(-self.key_pan_speed, 0.0, &camera.orbited());
                 }
             }
         }
 
-        self.update(camera, None);
+        self.step(&mut camera.orbited_mut(), None);
         true
     }
 }
 
 /// `_TILT_LIMIT = Math.cos( 70 * DEG2RAD )`.
 const TILT_LIMIT: f64 = 0.342_020_143_325_668_9;
+
+/// `event.clientX` and `clientY`. The JS reads a touch's `pageX` and `pageY`,
+/// which are the same in element coordinates.
+fn client(event: &PointerEvent) -> Vector2 {
+    Vector2::new(event.client_x, event.client_y)
+}
+
+fn midpoint(a: Vector2, b: Vector2) -> Vector2 {
+    Vector2::new(0.5 * (a.x + b.x), 0.5 * (a.y + b.y))
+}

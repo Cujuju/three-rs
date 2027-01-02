@@ -1,0 +1,146 @@
+// Runs one scenario: builds the camera and the controls, makes each scripted
+// call, and records the state after it.
+
+import { createDom, LEFT, TOP } from './dom.mjs';
+
+const WIDTH = 800;
+const HEIGHT = 500;
+
+const BUTTONS = { left: 0, middle: 1, right: 2, other: 3 };
+const DELTA_MODES = { pixel: 0, line: 1, page: 2 };
+
+const EVENTS = [ 'start', 'change', 'end' ];
+
+function createCamera( THREE, { type = 'perspective', position = [ 3, 4, 5 ], up = [ 0, 1, 0 ], zoom = 1, lookAt, parent } ) {
+
+	const camera = type === 'perspective'
+		? new THREE.PerspectiveCamera( 45, WIDTH / HEIGHT, 0.25, 200 )
+		: new THREE.OrthographicCamera( - 8, 8, 5, - 5, 0.1, 200 );
+	camera.position.set( ...position );
+	camera.up.set( ...up );
+	camera.zoom = zoom;
+	camera.updateProjectionMatrix();
+	if ( parent ) {
+
+		const node = new THREE.Object3D();
+		node.position.set( ...parent.position );
+		node.quaternion.set( ...parent.quaternion ).normalize();
+		node.add( camera );
+		node.updateMatrixWorld();
+
+	}
+
+	if ( lookAt ) camera.lookAt( ...lookAt );
+	camera.updateMatrixWorld();
+	return camera;
+
+}
+
+function constant( THREE, field, value ) {
+
+	if ( field.startsWith( 'mouseButtons.' ) ) return THREE.MOUSE[ value ] ?? null;
+	if ( field.startsWith( 'touches.' ) ) return THREE.TOUCH[ value ] ?? null;
+	return value;
+
+}
+
+function assign( THREE, root, field, value ) {
+
+	const keys = field.split( '.' );
+	const last = keys.pop();
+	const owner = keys.reduce( ( o, k ) => o[ k ], root );
+	if ( ! ( last in owner ) ) throw new Error( `no field ${ field }` );
+	if ( owner[ last ]?.isVector3 ) owner[ last ].set( ...value );
+	else owner[ last ] = constant( THREE, field, value );
+
+}
+
+export function runScenario( THREE, Class, control, setup, script ) {
+
+	const dom = createDom( WIDTH, HEIGHT );
+	const camera = createCamera( THREE, setup.camera ?? {} );
+	const controls = new Class( camera, dom.element );
+	if ( controls.listenToKeyEvents ) controls.listenToKeyEvents( dom.window );
+
+	const events = [];
+	for ( const type of EVENTS ) {
+
+		controls.addEventListener( type, () => events.push( type ) );
+
+	}
+
+	const pointerEvent = ( { id = 1, type = 'mouse', button = 'left', x, y, ctrl = false, meta = false, shift = false } ) => ( {
+		pointerId: id, pointerType: type, button: BUTTONS[ button ],
+		clientX: x + LEFT, clientY: y + TOP, pageX: x + LEFT, pageY: y + TOP,
+		ctrlKey: ctrl, metaKey: meta, shiftKey: shift
+	} );
+	const pointer = ( op, a ) => dom.dispatch( `pointer${ op }`, pointerEvent( a ) );
+
+	const ops = {
+		down: ( a ) => pointer( 'down', a ),
+		move: ( a ) => pointer( 'move', a ),
+		up: ( a ) => pointer( 'up', a ),
+		cancel: ( a ) => pointer( 'cancel', a ),
+		wheel: ( { x = 0, y = 0, dx = 0, dy, mode = 'pixel', ctrl = false, meta = false, shift = false } ) => dom.dispatch( 'wheel', {
+			clientX: x + LEFT, clientY: y + TOP, deltaX: dx, deltaY: dy, deltaMode: DELTA_MODES[ mode ],
+			ctrlKey: ctrl, metaKey: meta, shiftKey: shift, preventDefault: () => {}
+		} ),
+		keydown: ( { code, shift = false } ) => dom.dispatch( 'keydown', { code, ctrlKey: false, metaKey: false, shiftKey: shift, altKey: false, preventDefault: () => {} } ),
+		keyup: ( { code } ) => dom.dispatch( 'keyup', { code } ),
+		// `controls.<field> = value`
+		set: ( { field, value } ) => assign( THREE, controls, field, value ),
+		// `controls.<method>( …args )`
+		call: ( { method, args = [] } ) => void controls[ method ]( ...args ),
+		update: ( { delta = null } = {} ) => controls.update( ...( delta === null ? [] : [ delta ] ) ),
+		camera: ( { field, value } ) => assign( THREE, camera, field, value ),
+		// What a renderer does to the matrices.
+		render: () => {
+
+			( camera.parent ?? camera ).updateMatrixWorld();
+
+		}
+	};
+
+	const state = ( returned ) => {
+
+		const s = {
+			position: camera.position.toArray(),
+			quaternion: camera.quaternion.toArray(),
+			rotation: camera.rotation.toArray().slice( 0, 3 ),
+			up: camera.up.toArray(),
+			zoom: camera.zoom,
+			projection: camera.projectionMatrix.elements[ 0 ],
+			returned: typeof returned === 'boolean' ? returned : null,
+			cursor: dom.element.style.cursor,
+			events: events.splice( 0 )
+		};
+		if ( controls.target ) s.target = controls.target.toArray();
+		if ( controls.getDistance ) {
+
+			s.distance = controls.getDistance();
+			s.polar = controls.getPolarAngle();
+			s.azimuth = controls.getAzimuthalAngle();
+
+		}
+
+		return s;
+
+	};
+
+	const recorded = [];
+	let previous = {};
+	const record = ( op, args, returned ) => {
+
+		const now = state( returned );
+		const changed = Object.fromEntries( Object.entries( now ).filter( ( [ k, v ] ) => JSON.stringify( v ) !== JSON.stringify( previous[ k ] ) ) );
+		if ( JSON.stringify( now ).includes( 'null,' ) && /\[null|null\]/.test( JSON.stringify( now ) ) ) throw new Error( `NaN after ${ op } ${ JSON.stringify( args ) }` );
+		previous = now;
+		recorded.push( [ op, args, changed ] );
+
+	};
+
+	record( 'start', {} );
+	for ( const [ op, args = {} ] of script ) record( op, args, ops[ op ]( args ) );
+	return recorded;
+
+}

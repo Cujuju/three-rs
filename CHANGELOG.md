@@ -6,6 +6,14 @@ have their own sections after the release they ship with. The format follows [Ke
 
 ## [Unreleased]
 
+### Added
+
+- `OrbitControls` touch gestures, with `touches` to bind them; its `start`,
+  `change` and `end` events, from `take_events`; `pan`, `dolly_in`,
+  `dolly_out`, `rotate_left` and `rotate_up`; and `set_cursor_style`, whose
+  cursor the host applies from `cursor_icon`. A `PointerEvent` carries a
+  `pointer_type`, so a literal without `..Default::default()` needs the field.
+
 ## [0.5.0] - 2026-12-30
 
 Ships with `sdf-text` 0.5.0 and `three-rs-controls` 0.5.0; their sections

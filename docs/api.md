@@ -527,6 +527,10 @@ shape its events need:
   so a change it makes is first seen by the next `update()`. Clearing on
   `update()` keeps a caller that never drains from growing the queue, and
   matches three, where an event with no listener at dispatch time is gone.
+- **`OrbitControls`** queues a `ControlsEvent`, `Start`, `Change` or `End`, for
+  the same reasons, with its own `take_events()`. Its input handlers dispatch
+  too, between updates, so an event is dropped by the second `update()` after
+  it: a caller may drain before or after its `update()`.
 - **`dispose`** is `Drop`. A texture, render target or geometry is an `Rc`
   handle and the renderer frees what it made for it once the last handle is
   gone (`docs/scene-graph.md`, "Identity and eviction"); a material ages out.

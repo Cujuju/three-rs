@@ -23,11 +23,11 @@ This matrix judges every exported name in three.js r188 (ef8cc643) — `src/`, t
 | renderers | 41 | 12 | 7 | 4 | 18 | 52% |
 | nodes | 142 | 106 | 26 | 4 | 6 | 78% |
 | tsl | 702 | 589 | 55 | 33 | 25 | 87% |
-| addons/controls | 11 | 1 | 6 | 4 | 0 | 9% |
+| addons/controls | 11 | 2 | 5 | 4 | 0 | 18% |
 | addons/loaders | 73 | 12 | 5 | 56 | 0 | 16% |
 | addons/postprocessing | 24 | 0 | 0 | 0 | 24 | — |
 | addons/other | 107 | 27 | 7 | 51 | 22 | 32% |
-| **total** | **1340** | **914** | **138** | **173** | **115** | **75%** |
+| **total** | **1340** | **915** | **137** | **173** | **115** | **75%** |
 
 TSL by family:
 
@@ -655,7 +655,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 
 ## addons/controls
 
-11 rows: 1 Present, 6 Partial, 4 Absent, 0 N.A..
+11 rows: 2 Present, 5 Partial, 4 Absent, 0 N.A..
 
 | three.js name | verdict | three-rs symbol | verified by | note |
 |---|---|---|---|---|
@@ -664,7 +664,7 @@ Ported, `#[ignore]`d. Each row gives three's own score against its reference JPE
 | `FirstPersonControls` | Present | addons::controls::FirstPersonControls (src/addons/controls/first_person_controls.rs:53) | tests/addons_first_person_controls.rs (three's class under node, 7 scenarios, 1e-9) | DOM listener bookkeeping (connect/disconnect/dispose, contextmenu) replaced by input methods; see docs/controls.md |
 | `FlyControls` | Partial | addons::controls::FlyControls (src/addons/controls/fly_controls.rs:88) | tests/addons_fly_controls.rs (three's class under node, 5 scenarios, 1e-9) | no change event (update() returns its condition); DOM listener bookkeeping replaced by input methods; the `domElement === document` branch of _getContainerDimensions (window.innerWidth/innerHeight, zero offset) dropped, the host passes the size via set_element_size |
 | `MapControls` | Partial | three_rs_controls::MapControls (addons/controls/src/map_controls.rs) | addons/controls unit tests | own ground-grab design, not a port; JS preset (OrbitControls screenSpacePanning=false, LEFT=PAN) not provided |
-| `OrbitControls` | Partial | addons::controls::OrbitControls (src/addons/controls/orbit_controls.rs:387) | tests/addons_orbit_controls.rs; webgpu_loader_gltf et al. | no touch gestures, no change/start/end events |
+| `OrbitControls` | Present | addons::controls::OrbitControls (src/addons/controls/orbit_controls.rs) | tests/addons_orbit_controls.rs, tests/addons_controls (three's class under node, 1e-9); webgpu_loader_gltf et al. | DOM listener bookkeeping replaced by input methods; events queued for take_events; see docs/controls.md |
 | `PointerLockControls` | Absent | — | — |  |
 | `TrackballControls` | Absent | — | — |  |
 | `TransformControls` | Partial | addons::controls::TransformControls (src/addons/controls/transform_controls.rs:1153) | tests/addons_transform_controls.rs (three's class under node, 18 scenarios, 1e-9; gizmo graph compared node for node) | drag math and gizmo/picker/helper graph match three; `toneMapped: false` dropped (no tone-mapping switch on the port's materials); `enabled`, `show*`, `min*`/`max*` are plain fields that dispatch no `-changed`/`change`; events returned as values, DOM listeners replaced by input methods, the host calls update(camera) where three's renderer runs the helper's updateMatrixWorld; see docs/controls.md |
@@ -1797,7 +1797,7 @@ Every graded example passes, so graded examples cannot rank the gaps. The rankin
 1. **The meshlet pipelines** (9 pages import `MeshletDrawingPipeline`, 5 of them `VisibilityBufferDrawingPipeline` too). New at r188 and Absent. The largest group of pages behind one addon.
 2. **`ClusteredLighting`**, **`CityGenerator`**, **`SkeletonUtils`** and **`PointerLockControls`** (2 pages each), then one page each for Gaussian splats, the VDB, MaterialX and JPEG XL loaders, `SkyscraperGenerator`, `Sculptor` and the ShaderToy transpiler. Three pages need a library from outside three: `three-mesh-bvh` for `webgpu_baking_vertex` and (through `RayTracedRadiosity`) `webgpu_baking_lightmap`, and `three-gpu-pathtracer` as well for `webgpu_renderer_pathtracer`.
 3. **Pages whose main addon is already here.** `FirstPersonControls` (6), `SkyMesh` (6), `BloomNode` (4), `ImprovedNoise` (3), `TRAANode` (3), `LightProbeGrid` (3) and `ImpostorAtlas` (2) are Present, so what is left on those pages is mostly the page itself or an addon named above.
-4. **EventDispatcher** (issues 153, 159). 10 of the 254 pages subscribe to `change`, `finished`, `start` or `end`. In ordinary use these are render-on-demand behind OrbitControls and chaining animation clips when one ends. The scene graph's `added`/`removed`/`childadded`/`childremoved` are a typed `SceneEvent` (#159), and `AnimationMixer`'s `loop`/`finished` are a `MixerEvent` queue drained with `take_events()` (#326), so chaining clips works; `OrbitControls` still fires nothing.
+4. **EventDispatcher** (issues 153, 159). 10 of the 254 pages subscribe to `change`, `finished`, `start` or `end`. In ordinary use these are render-on-demand behind OrbitControls and chaining animation clips when one ends. The scene graph's `added`/`removed`/`childadded`/`childremoved` are a typed `SceneEvent` (#159), and `AnimationMixer`'s `loop`/`finished` are a `MixerEvent` queue drained with `take_events()` (#326), so chaining clips works; `OrbitControls`' `start`/`change`/`end` are a `ControlsEvent` queue drained the same way.
 
 16 of the 29 pages also import `LoadingScreen`, a DOM overlay a port leaves out.
 
